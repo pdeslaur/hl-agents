@@ -16,7 +16,6 @@ ENV GOPATH=/usr/local/go-tools
 ENV PATH="/usr/local/go-tools/bin:${PATH}"
 
 RUN go install cuelang.org/go/cmd/cue@latest \
-    && go install github.com/pdeslaur/gh-sts@latest \
     && rm -rf /root/.cache /usr/local/go-tools/pkg
 
 RUN npm install -g @anthropic-ai/claude-code \
