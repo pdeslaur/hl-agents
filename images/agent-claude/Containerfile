@@ -5,7 +5,7 @@ RUN apk add --no-cache \
     ca-certificates-bundle \
     curl \
     git \
-    github-cli \
+    gh \
     go \
     jq \
     nodejs \
