@@ -15,7 +15,7 @@ hosts: mini01: {
 		"fleet": fleet.#Fleet & {
 			agents: {
 				"homelab-claude": {
-					image:    "ghcr.io/pdeslaur/hl-agents/agent-claude:latest"
+					image:    "ghcr.io/pdeslaur/agent-claude:latest"
 					command:  ["claude"]
 					repos:    ["pdeslaur/homelab", "pdeslaur/hl"]
 					ttl:      "30m"
