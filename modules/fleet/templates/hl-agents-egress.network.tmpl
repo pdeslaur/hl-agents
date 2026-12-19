@@ -1,0 +1,8 @@
+[Unit]
+Description=Egress bridge network for hl-agents-proxy
+
+[Network]
+NetworkName={{.Network}}-egress
+
+[Install]
+WantedBy=default.target

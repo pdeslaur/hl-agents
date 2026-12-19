@@ -1,0 +1,12 @@
+[Unit]
+Description=Rex persistent terminal server for hl-agents
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart={{.RexPath}} server run
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,119 @@
+package fleet
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/pdeslaur/hl/bundle"
+	"github.com/pdeslaur/hl/modules"
+)
+
+func TestRender(t *testing.T) {
+	var bnd bundle.Bundle
+	b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+	f := &Fleet{
+		User:       "agents",
+		UID:        3000,
+		Home:       "/var/lib/hl-agents",
+		Network:    "hl-agents",
+		ProxyPort:  3128,
+		ProxyImage: "ghcr.io/pdeslaur/hl-agents/proxy:latest",
+		Rex: bundle.Artifact{
+			URL:     "https://example.com/rex.tar.gz",
+			SHA256:  strings.Repeat("a", 64),
+			Extract: "rex",
+		},
+		Agents: map[string]Agent{
+			"homelab-sweeper": {
+				Image:    "ghcr.io/pdeslaur/agent-claude:latest",
+				Command:  []string{"claude"},
+				Repos:    []string{"pdeslaur/homelab"},
+				TTL:      "30m",
+				DailyCap: 5,
+				KeepOpen: true,
+				OAuth: &OAuthMount{
+					HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
+					GuestPath: "/root/.claude/.credentials.json",
+				},
+			},
+		},
+	}
+
+	host := modules.Host{
+		Name: "mini01",
+		Platform: bundle.Platform{
+			Arch:     "amd64",
+			Init:     bundle.Systemd,
+			Packages: bundle.Transactional,
+			LSM:      bundle.SELinux,
+		},
+	}
+
+	if err := f.Render(host, b); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+
+	if len(bnd.Packages) != 2 || bnd.Packages[0] != "podman" || bnd.Packages[1] != "crun-krun" {
+		t.Errorf("packages = %v, want [podman crun-krun]", bnd.Packages)
+	}
+	if len(bnd.Users) != 1 || bnd.Users[0].Name != "agents" || !bnd.Users[0].Linger {
+		t.Errorf("users = %+v", bnd.Users)
+	}
+	wantUnits := []string{
+		"hl-agents-network.service",
+		"hl-agents-egress-network.service",
+		"hl-agents-proxy.service",
+		"rex-server.service",
+		"hl-agentd.service",
+	}
+	if len(bnd.Units) != len(wantUnits) {
+		t.Fatalf("units = %+v, want %v", bnd.Units, wantUnits)
+	}
+	for i, want := range wantUnits {
+		if bnd.Units[i].Name != want {
+			t.Errorf("unit[%d] = %q, want %q", i, bnd.Units[i].Name, want)
+		}
+	}
+
+	var foundCfg, foundNet, foundProxy bool
+	for _, file := range bnd.Files {
+		switch file.Path {
+		case "/var/lib/hl-agents/config/fleet.json":
+			foundCfg = true
+			var cfg Config
+			if err := json.Unmarshal([]byte(file.Parts[0].Text), &cfg); err != nil {
+				t.Fatalf("unmarshal fleet.json: %v", err)
+			}
+			if cfg.Host != "mini01" || cfg.ProxyPort != 3128 || cfg.StateDir != "/var/lib/hl-agents/state" {
+				t.Errorf("cfg = %+v", cfg)
+			}
+			if _, ok := cfg.Agents["homelab-sweeper"]; !ok {
+				t.Errorf("missing homelab-sweeper in %+v", cfg.Agents)
+			}
+		case "/var/lib/hl-agents/.config/containers/systemd/hl-agents.network":
+			foundNet = true
+			if !strings.Contains(file.Parts[0].Text, "Internal=true") {
+				t.Errorf("expected Internal=true in hl-agents.network: %s", file.Parts[0].Text)
+			}
+		case "/var/lib/hl-agents/.config/containers/systemd/hl-agents-proxy.container":
+			foundProxy = true
+			if !strings.Contains(file.Parts[0].Text, "Image=ghcr.io/pdeslaur/hl-agents/proxy:latest") {
+				t.Errorf("unexpected proxy container: %s", file.Parts[0].Text)
+			}
+		}
+	}
+	if !foundCfg || !foundNet || !foundProxy {
+		t.Errorf("missing rendered files: cfg=%v net=%v proxy=%v", foundCfg, foundNet, foundProxy)
+	}
+}
+
+func TestRenderRejectsNonSystemd(t *testing.T) {
+	var bnd bundle.Bundle
+	b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+	f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents"}
+	err := f.Render(modules.Host{Name: "kvm01", Platform: bundle.Platform{Init: bundle.InitD}}, b)
+	if err == nil {
+		t.Fatal("expected error for non-systemd host")
+	}
+}

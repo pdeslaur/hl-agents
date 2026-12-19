@@ -1,0 +1,9 @@
+[Unit]
+Description=Internal network for hl-agents microVMs
+
+[Network]
+NetworkName={{.Network}}
+Internal=true
+
+[Install]
+WantedBy=default.target

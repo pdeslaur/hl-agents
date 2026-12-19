@@ -1,0 +1,167 @@
+// Command hl-agentctl talks to hl-agentd over its Unix socket to list agents,
+// inspect runs, and dispatch microVM tasks.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/pdeslaur/hl-agents/internal/dispatcher"
+)
+
+func main() {
+	defaultSock := os.Getenv("HL_AGENTD_SOCK")
+	if defaultSock == "" {
+		defaultSock = "/var/lib/hl-agents/hl-agentd.sock"
+	}
+
+	sock := flag.String("sock", defaultSock, "path to hl-agentd Unix socket")
+	flag.Parse()
+
+	args := flag.Args()
+	if len(args) == 0 {
+		usage()
+		os.Exit(2)
+	}
+
+	client := unixClient(*sock)
+	var err error
+	switch args[0] {
+	case "agents":
+		err = cmdAgents(client)
+	case "runs":
+		err = cmdRuns(client)
+	case "run":
+		err = cmdRun(client, args[1:])
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: hl-agentctl [-sock PATH] <agents|runs|run>")
+	fmt.Fprintln(os.Stderr, "  agents")
+	fmt.Fprintln(os.Stderr, "  runs")
+	fmt.Fprintln(os.Stderr, "  run <agent> [-repo owner/name] [-label name] [-async] [-- command...]")
+}
+
+func unixClient(sock string) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+			},
+		},
+	}
+}
+
+func cmdAgents(c *http.Client) error {
+	resp, err := c.Get("http://unix/agents")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	var agents map[string]dispatcher.AgentStatus
+	if err := json.NewDecoder(resp.Body).Decode(&agents); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(agents))
+	for k := range agents {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "AGENT\tQUOTA\tRUNNING\tSCHEDULE\tREPOS")
+	for _, name := range names {
+		a := agents[name]
+		sched := a.Schedule
+		if sched == "" {
+			sched = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%d/%d\t%v\t%s\t%s\n", name, a.UsedToday, a.DailyCap, a.Running, sched, strings.Join(a.Repos, ","))
+	}
+	return tw.Flush()
+}
+
+func cmdRuns(c *http.Client) error {
+	resp, err := c.Get("http://unix/runs")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	var runs []dispatcher.RunRecord
+	if err := json.NewDecoder(resp.Body).Decode(&runs); err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "LABEL\tAGENT\tREPO\tSTATUS\tEXIT\tSESSION")
+	for _, r := range runs {
+		repo := r.Repo
+		if repo == "" {
+			repo = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", r.Label, r.Agent, repo, r.Status, r.ExitCode, r.SessionID)
+	}
+	return tw.Flush()
+}
+
+func cmdRun(c *http.Client, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("agent name is required")
+	}
+	agent := args[0]
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	repo := fs.String("repo", "", "target repository (owner/name)")
+	label := fs.String("label", "", "custom Rex session label")
+	async := fs.Bool("async", false, "return immediately without waiting for completion")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+
+	reqBody := dispatcher.DispatchRequest{
+		Agent:   agent,
+		Repo:    *repo,
+		Label:   *label,
+		Async:   *async,
+		Command: fs.Args(),
+	}
+	raw, err := json.Marshal(reqBody)
+	if err != nil {
+		return err
+	}
+	resp, err := c.Post("http://unix/runs", "application/json", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	fmt.Println(strings.TrimSpace(string(b)))
+	return nil
+}

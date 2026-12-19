@@ -1,0 +1,415 @@
+// Package dispatcher coordinates agent run requests, daily quota enforcement,
+// git worktrees, scheduled sweeps, and the local Unix socket API.
+package dispatcher
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/quota"
+	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/worktree"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+// DispatchRequest is the JSON payload for POST /runs.
+type DispatchRequest struct {
+	Agent   string   `json:"agent"`
+	Repo    string   `json:"repo,omitempty"`
+	Label   string   `json:"label,omitempty"`
+	WorkDir string   `json:"workDir,omitempty"`
+	Command []string `json:"command,omitempty"`
+	Async   bool     `json:"async,omitempty"`
+}
+
+// RunRecord tracks the lifecycle and outcome of a dispatched microVM run.
+type RunRecord struct {
+	Label      string     `json:"label"`
+	Agent      string     `json:"agent"`
+	Repo       string     `json:"repo,omitempty"`
+	Status     string     `json:"status"` // running, succeeded, failed
+	SessionID  string     `json:"sessionId,omitempty"`
+	BlockID    string     `json:"blockId,omitempty"`
+	ExitCode   int        `json:"exitCode"`
+	Error      string     `json:"error,omitempty"`
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+// AgentStatus is returned by GET /agents.
+type AgentStatus struct {
+	fleet.Agent
+	UsedToday int  `json:"usedToday"`
+	Running   bool `json:"running"`
+}
+
+// ErrQuotaExceeded is returned when an agent has reached its dailyCap.
+var ErrQuotaExceeded = errors.New("daily quota exceeded")
+
+// Server handles agent dispatch requests and scheduled sweeps.
+type Server struct {
+	Config    fleet.Config
+	Runner    runner.Runner
+	Quotas    *quota.Store
+	Worktrees *worktree.Manager
+	ProxyHost string
+	ProxyURL  string
+
+	mu      sync.Mutex
+	runs    []*RunRecord
+	running map[string]int
+}
+
+const maxRunHistory = 100
+
+// Handler returns the HTTP handler for the dispatcher API.
+func (s *Server) Handler(baseCtx context.Context) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /agents", s.handleListAgents)
+	mux.HandleFunc("GET /runs", s.handleListRuns)
+	mux.HandleFunc("POST /runs", func(w http.ResponseWriter, r *http.Request) {
+		s.handleDispatch(baseCtx, w, r)
+	})
+	return mux
+}
+
+// StartScheduler starts background tickers for agents with a duration Schedule.
+func (s *Server) StartScheduler(ctx context.Context) {
+	log := clog.FromContext(ctx)
+	for name, agent := range s.Config.Agents {
+		if agent.Schedule == "" {
+			continue
+		}
+		interval, err := time.ParseDuration(agent.Schedule)
+		if err != nil || interval <= 0 {
+			log.Warn("ignoring invalid agent schedule", "agent", name, "schedule", agent.Schedule)
+			continue
+		}
+		go s.runScheduleLoop(ctx, name, interval)
+	}
+}
+
+func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval time.Duration) {
+	log := clog.FromContext(ctx)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	log.Info("scheduled agent enabled", "agent", agentName, "interval", interval.String())
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if s.isRunning(agentName) {
+				log.Info("skipping scheduled run: agent already running", "agent", agentName)
+				continue
+			}
+			rec, err := s.Dispatch(ctx, DispatchRequest{Agent: agentName})
+			if errors.Is(err, ErrQuotaExceeded) {
+				log.Info("skipping scheduled run: daily quota reached", "agent", agentName)
+				continue
+			}
+			if err != nil {
+				log.Error("scheduled run failed", "agent", agentName, "err", err)
+				continue
+			}
+			log.Info("scheduled run completed", "agent", agentName, "label", rec.Label, "status", rec.Status, "exit", rec.ExitCode)
+		}
+	}
+}
+
+func (s *Server) handleListAgents(w http.ResponseWriter, _ *http.Request) {
+	counts := map[string]int{}
+	if s.Quotas != nil {
+		counts = s.Quotas.Counts()
+	}
+	s.mu.Lock()
+	out := make(map[string]AgentStatus, len(s.Config.Agents))
+	for name, a := range s.Config.Agents {
+		out[name] = AgentStatus{
+			Agent:     a,
+			UsedToday: counts[name],
+			Running:   s.running[name] > 0,
+		}
+	}
+	s.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) handleListRuns(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	out := make([]RunRecord, 0, len(s.runs))
+	for i := len(s.runs) - 1; i >= 0; i-- {
+		out = append(out, *s.runs[i])
+	}
+	s.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) handleDispatch(baseCtx context.Context, w http.ResponseWriter, r *http.Request) {
+	var req DispatchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if req.Async {
+		rec, err := s.DispatchAsync(baseCtx, req)
+		if err != nil {
+			writeDispatchError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(rec)
+		return
+	}
+
+	rec, err := s.Dispatch(r.Context(), req)
+	if err != nil {
+		writeDispatchError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(rec)
+}
+
+func writeDispatchError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrQuotaExceeded):
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+	case errors.Is(err, errUnknownAgent):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, errInvalidRequest):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+var (
+	errUnknownAgent   = errors.New("unknown agent")
+	errInvalidRequest = errors.New("invalid request")
+)
+
+type preparedRun struct {
+	agent   fleet.Agent
+	repo    string
+	label   string
+	command []string
+	workDir string
+	ttl     time.Duration
+	record  *RunRecord
+}
+
+func (s *Server) prepare(req DispatchRequest) (*preparedRun, error) {
+	agent, ok := s.Config.Agents[req.Agent]
+	if !ok {
+		return nil, fmt.Errorf("%w %q", errUnknownAgent, req.Agent)
+	}
+
+	repo := req.Repo
+	if repo == "" && len(agent.Repos) == 1 {
+		repo = agent.Repos[0]
+	}
+	if repo != "" && !slices.Contains(agent.Repos, repo) {
+		return nil, fmt.Errorf("%w: repo %q not allowed for agent %q", errInvalidRequest, repo, req.Agent)
+	}
+
+	if s.Quotas != nil {
+		_, allowed, err := s.Quotas.TryConsume(req.Agent, agent.DailyCap)
+		if err != nil {
+			return nil, fmt.Errorf("check quota: %w", err)
+		}
+		if !allowed {
+			return nil, fmt.Errorf("%w: agent %q reached dailyCap %d", ErrQuotaExceeded, req.Agent, agent.DailyCap)
+		}
+	}
+
+	ttl, err := time.ParseDuration(agent.TTL)
+	if err != nil || ttl <= 0 {
+		ttl = 30 * time.Minute
+	}
+	label := req.Label
+	if label == "" {
+		label = fmt.Sprintf("%s-%d", req.Agent, time.Now().Unix())
+	}
+	cmd := agent.Command
+	if len(req.Command) > 0 {
+		cmd = req.Command
+	}
+
+	rec := &RunRecord{
+		Label:     label,
+		Agent:     req.Agent,
+		Repo:      repo,
+		Status:    "running",
+		StartedAt: time.Now().UTC(),
+	}
+	s.recordStart(rec)
+
+	return &preparedRun{
+		agent:   agent,
+		repo:    repo,
+		label:   label,
+		command: cmd,
+		workDir: req.WorkDir,
+		ttl:     ttl,
+		record:  rec,
+	}, nil
+}
+
+// Dispatch validates, consumes quota, and runs an agent synchronously.
+func (s *Server) Dispatch(ctx context.Context, req DispatchRequest) (RunRecord, error) {
+	p, err := s.prepare(req)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	s.execute(ctx, p)
+	s.mu.Lock()
+	out := *p.record
+	s.mu.Unlock()
+	return out, nil
+}
+
+// DispatchAsync validates, consumes quota, and runs an agent in the background.
+func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRecord, error) {
+	p, err := s.prepare(req)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	s.mu.Lock()
+	initial := *p.record
+	s.mu.Unlock()
+
+	go s.execute(ctx, p)
+	return initial, nil
+}
+
+func (s *Server) execute(ctx context.Context, p *preparedRun) {
+	defer s.recordEnd(p.record)
+	log := clog.FromContext(ctx)
+
+	workDir := p.workDir
+	var cleanup func() error
+	if workDir == "" {
+		if p.repo != "" && s.Worktrees != nil {
+			var err error
+			workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.label)
+			if err != nil {
+				s.finish(p.record, "failed", 1, err)
+				return
+			}
+		} else {
+			workDir = filepath.Join(s.Config.WorkDir, p.label)
+			if err := os.MkdirAll(workDir, 0o750); err != nil {
+				s.finish(p.record, "failed", 1, err)
+				return
+			}
+		}
+	}
+	if cleanup != nil {
+		defer func() {
+			if err := cleanup(); err != nil {
+				log.Warn("cleanup worktree failed", "label", p.label, "err", err)
+			}
+		}()
+	}
+
+	var oauth *runner.OAuthMount
+	if p.agent.OAuth != nil {
+		oauth = &runner.OAuthMount{
+			HostPath:  p.agent.OAuth.HostPath,
+			GuestPath: p.agent.OAuth.GuestPath,
+		}
+	}
+
+	proxyURL := s.ProxyURL
+	if proxyURL == "" {
+		host := s.ProxyHost
+		if host == "" {
+			host = "hl-agents-proxy"
+		}
+		proxyURL = fmt.Sprintf("http://%s:x@%s:%d", p.record.Agent, host, s.Config.ProxyPort)
+	}
+
+	res, err := s.Runner.Run(ctx, runner.RunRequest{
+		Label:    p.label,
+		Image:    p.agent.Image,
+		Command:  p.command,
+		WorkDir:  workDir,
+		Network:  s.Config.Network,
+		ProxyURL: proxyURL,
+		TTL:      p.ttl,
+		KeepOpen: p.agent.KeepOpen,
+		OAuth:    oauth,
+	})
+
+	s.mu.Lock()
+	p.record.SessionID = res.SessionID
+	p.record.BlockID = res.BlockID
+	s.mu.Unlock()
+
+	if err != nil || res.ExitCode != 0 {
+		s.finish(p.record, "failed", res.ExitCode, err)
+		return
+	}
+	s.finish(p.record, "succeeded", 0, nil)
+}
+
+func (s *Server) recordStart(rec *RunRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running == nil {
+		s.running = map[string]int{}
+	}
+	s.running[rec.Agent]++
+	s.runs = append(s.runs, rec)
+	if len(s.runs) > maxRunHistory {
+		s.runs = s.runs[len(s.runs)-maxRunHistory:]
+	}
+}
+
+func (s *Server) recordEnd(rec *RunRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running[rec.Agent] > 0 {
+		s.running[rec.Agent]--
+	}
+}
+
+func (s *Server) finish(rec *RunRecord, status string, exitCode int, err error) {
+	now := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec.Status = status
+	rec.ExitCode = exitCode
+	rec.FinishedAt = &now
+	if err != nil {
+		rec.Error = err.Error()
+	}
+}
+
+func (s *Server) isRunning(agent string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running[agent] > 0
+}

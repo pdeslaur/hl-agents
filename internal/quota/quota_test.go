@@ -1,0 +1,47 @@
+package quota
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestStoreEnforcesCapPersistsAndRollsOver(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "quota.json")
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	s, err := openWithClock(path, clock)
+	if err != nil {
+		t.Fatalf("openWithClock: %v", err)
+	}
+
+	for want := 1; want <= 2; want++ {
+		used, ok, err := s.TryConsume("sweeper", 2)
+		if err != nil || !ok || used != want {
+			t.Fatalf("TryConsume #%d = (%d, %v, %v), want (%d, true, nil)", want, used, ok, err, want)
+		}
+	}
+
+	used, ok, err := s.TryConsume("sweeper", 2)
+	if err != nil || ok || used != 2 {
+		t.Fatalf("TryConsume at cap = (%d, %v, %v), want (2, false, nil)", used, ok, err)
+	}
+
+	// Reopening on the same day preserves counts.
+	reopened, err := openWithClock(path, clock)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if got := reopened.Counts()["sweeper"]; got != 2 {
+		t.Fatalf("reopened count = %d, want 2", got)
+	}
+
+	// Advancing to the next UTC day resets counts.
+	now = now.Add(24 * time.Hour)
+	used, ok, err = reopened.TryConsume("sweeper", 2)
+	if err != nil || !ok || used != 1 {
+		t.Fatalf("TryConsume next day = (%d, %v, %v), want (1, true, nil)", used, ok, err)
+	}
+}

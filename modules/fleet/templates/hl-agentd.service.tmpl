@@ -1,0 +1,18 @@
+[Unit]
+Description=hl-agentd microVM dispatcher
+After=rex-server.service hl-agents-proxy.service
+Wants=rex-server.service hl-agents-proxy.service
+
+[Service]
+Type=simple
+Environment=FLEET_CONFIG={{.ConfigPath}}
+Environment=REX_BIN={{.RexPath}}
+Environment=KRUN_BIN=/usr/bin/krun
+Environment=PODMAN_BIN=/usr/bin/podman
+Environment=API_SOCK={{.SockPath}}
+ExecStart={{.AgentdPath}}
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

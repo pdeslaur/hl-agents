@@ -1,0 +1,24 @@
+[Unit]
+Description=hl-agents HTTP/CONNECT egress proxy
+After={{.Network}}-network.service {{.Network}}-egress-network.service
+Requires={{.Network}}-network.service {{.Network}}-egress-network.service
+
+[Container]
+ContainerName=hl-agents-proxy
+Image={{.ProxyImage}}
+Network={{.Network}}.network
+Network={{.Network}}-egress.network
+Environment=PROXY_ADDR=:{{.ProxyPort}}
+Environment=FLEET_CONFIG=/config/fleet.json
+Volume={{.ConfigPath}}:/config/fleet.json:ro,Z
+AutoUpdate=registry
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,51 @@
+package fleet
+
+import "github.com/pdeslaur/hl/schema"
+
+// #OAuthMount mounts a host credential file read-only into the microVM.
+#OAuthMount: {
+	hostPath:  string & =~"^/"
+	guestPath: string & =~"^/"
+}
+
+// #Agent defines one declarative agent profile compiled into fleet.json.
+#Agent: {
+	image: schema.#Image
+	command: [...string] | *["claude"]
+	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
+	ttl:      *"30m" | string
+	dailyCap: *10 | (int & >=1)
+	keepOpen: *true | bool
+	oauth?:   #OAuthMount
+	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
+	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
+	allowHosts?: [...string]
+	schedule?: string
+}
+
+// #Fleet is a host module that configures crun-krun, a lingering Rex Server,
+// and the hl-agentd dispatcher on a systemd host.
+#Fleet: {
+	module: "agents.fleet"
+
+	user:       *"agents" | string
+	uid:        *3000 | (int & >=1000)
+	home:       *"/var/lib/hl-agents" | (string & =~"^/")
+	network:    *"hl-agents" | string
+	proxyPort:  *3128 | (int & >=1024 & <=65535)
+	proxyImage: schema.#Image | *"ghcr.io/pdeslaur/hl-agents/proxy:latest"
+
+	// Rex release binary installed to /usr/local/bin/rex.
+	rex: schema.#Artifact | *{
+		url:     "https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz"
+		sha256:  "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac"
+		extract: "rex"
+	}
+
+	// Optional hl-agentd release binary installed to <home>/bin/hl-agentd.
+	// When omitted, the host unit expects <home>/bin/hl-agentd to be provisioned
+	// separately (e.g. during local development).
+	dispatcher?: schema.#Artifact
+
+	agents: [Name=string]: #Agent
+}
