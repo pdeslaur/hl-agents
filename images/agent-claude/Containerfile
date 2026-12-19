@@ -1,0 +1,33 @@
+FROM cgr.dev/chainguard/wolfi-base:latest
+
+RUN apk add --no-cache \
+    bash \
+    ca-certificates-bundle \
+    curl \
+    git \
+    github-cli \
+    go \
+    jq \
+    nodejs \
+    npm \
+    openssh-client
+
+ENV GOPATH=/usr/local/go-tools
+ENV PATH="/usr/local/go-tools/bin:${PATH}"
+
+RUN go install cuelang.org/go/cmd/cue@latest \
+    && go install github.com/pdeslaur/gh-sts@latest \
+    && rm -rf /root/.cache /usr/local/go-tools/pkg
+
+RUN npm install -g @anthropic-ai/claude-code \
+    && npm cache clean --force
+
+# Skip first-run onboarding wizard inside ephemeral microVMs.
+RUN mkdir -p /root/.claude \
+    && printf '{"hasCompletedOnboarding":true}\n' > /root/.claude.json
+
+ENV TERM=xterm-256color
+ENV COLORTERM=truecolor
+WORKDIR /work
+
+CMD ["claude"]
