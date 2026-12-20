@@ -20,6 +20,8 @@ hl-agents isolates agents with two things: a microVM around each run, and a prox
 | Its own [transcript]({{< relref "/guides/transcripts" >}}) folder | Read and write. It's kept after the run. |
 | Other runs' transcripts | Not mounted |
 | The GitHub token, with `stsIdentity` | Full use, until it expires |
+| Its own question folder, with `questionIdentity` | Read and write. What it writes there can be [posted on its issue]({{< relref "/guides/questions" >}}). Deleted after the run. |
+| The `questionIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | The public internet | Open by default, through the proxy |
 | Private, loopback, link-local, multicast and Tailscale addresses | Blocked by the proxy |
 | The rest of the host's files | Not mounted |
@@ -38,6 +40,8 @@ hl-agents isolates agents with two things: a microVM around each run, and a prox
 **The SPIRE socket stays on the host.** Only `hl-agentd` uses it. The microVM receives only the resulting GitHub token, but it can use that token for everything the [trust policy]({{< relref "/guides/github-tokens#what-the-token-covers" >}}) allows, on every repository the policy covers.
 
 **Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/transcripts#how-long-transcripts-are-kept" >}}) says. Only the fleet user can read them.
+
+**Questions are published.** With [`questionIdentity`]({{< relref "/guides/questions" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. `hl-agentd` neutralizes mentions and HTML comments, but it can't tell whether the text holds private details.
 
 **Read only doesn't mean secret.** An agent can't change the file you mount with `oauth`, but it can read it and send it somewhere.
 

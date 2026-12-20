@@ -18,6 +18,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
@@ -60,6 +61,11 @@ func main() {
 		log.Fatalf("open quota store: %v", err)
 	}
 
+	questions, err := question.Open(dispatcher.QuestionsFile(stateDir))
+	if err != nil {
+		log.Fatalf("open question store: %v", err)
+	}
+
 	var ghAuth githubauth.Minter
 	if env.SPIFFESocket != "" {
 		ghAuth = &githubauth.SPIREMinter{
@@ -83,6 +89,7 @@ func main() {
 		GitHubAuth: ghAuth,
 		ProxyHost:  env.ProxyHost,
 		ProxyURL:   env.ProxyURL,
+		Questions:  questions,
 	}
 	srv.StartScheduler(ctx)
 	srv.StartTranscriptPruner(ctx)

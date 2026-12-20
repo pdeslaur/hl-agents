@@ -71,13 +71,31 @@ type Agent struct {
 	KeepOpen      bool        `json:"keepOpen"`
 	OAuth         *OAuthMount `json:"oauth,omitempty"`
 	STSIdentity   string      `json:"stsIdentity,omitempty"`
-	AllowHosts    []string    `json:"allowHosts,omitempty"`
-	Schedule      string      `json:"schedule,omitempty"`
-	Trigger       *Trigger    `json:"trigger,omitempty"`
-	Prompt        string      `json:"prompt,omitempty"`
+	// QuestionIdentity is the octo-sts identity hl-agentd posts the agent's
+	// questions with. Its token stays on the host. Questions are off without it.
+	QuestionIdentity string   `json:"questionIdentity,omitempty"`
+	AllowHosts       []string `json:"allowHosts,omitempty"`
+	Schedule         string   `json:"schedule,omitempty"`
+	Trigger          *Trigger `json:"trigger,omitempty"`
+	Prompt           string   `json:"prompt,omitempty"`
 
 	// TranscriptPath is where the agent writes its transcripts in the guest.
 	TranscriptPath string `json:"transcriptPath,omitempty"`
+}
+
+// CheckQuestionIdentity rejects a questionIdentity that the microVM would get
+// a token for, or that has no issues to ask on.
+func (a Agent) CheckQuestionIdentity() error {
+	if a.QuestionIdentity == "" {
+		return nil
+	}
+	if a.QuestionIdentity == a.STSIdentity {
+		return fmt.Errorf("questionIdentity must differ from stsIdentity, whose token the microVM gets")
+	}
+	if a.Trigger == nil || a.Trigger.GitHubIssues == nil {
+		return fmt.Errorf("questionIdentity needs a githubIssues trigger")
+	}
+	return nil
 }
 
 // Fleet mirrors #Fleet in fleet.cue.
@@ -127,6 +145,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			if _, err := template.New("prompt").Parse(a.Prompt); err != nil {
 				return fmt.Errorf("agent %q invalid prompt template: %w", name, err)
 			}
+		}
+		if err := a.CheckQuestionIdentity(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
 		}
 	}
 

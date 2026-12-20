@@ -75,6 +75,24 @@ func (s *Store) TryConsume(agent string, dailyCap int) (int, bool, error) {
 	return used + 1, true, nil
 }
 
+// Reset sets key's count for today back to zero.
+func (s *Store) Reset(key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.rolloverLocked()
+	used, ok := s.st.Counts[key]
+	if !ok {
+		return nil
+	}
+	delete(s.st.Counts, key)
+	if err := s.saveLocked(); err != nil {
+		s.st.Counts[key] = used
+		return err
+	}
+	return nil
+}
+
 // Counts returns a snapshot of today's run counts by agent.
 func (s *Store) Counts() map[string]int {
 	s.mu.Lock()

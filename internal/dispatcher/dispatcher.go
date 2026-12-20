@@ -17,6 +17,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -37,6 +38,9 @@ type DispatchRequest struct {
 
 	// attemptKey counts the run against its work item's dailyAttempts.
 	attemptKey string
+	// issue is the issue the run was started for, the only one it can ask a
+	// question on.
+	issue int
 }
 
 // RunRecord tracks the lifecycle and outcome of a dispatched microVM run.
@@ -88,6 +92,15 @@ type Server struct {
 	SourceFor  func(*fleet.Trigger) (reconcile.Source, error)
 	ProxyHost  string
 	ProxyURL   string
+
+	// Questions keeps the questions agents asked on their issues. Agents can
+	// only ask with it and a questionIdentity.
+	Questions *question.Store
+	// IssueAPI posts questions and reads answers. It defaults to GitHub.
+	IssueAPI question.API
+	// questionPoll is how often a run's question file is read while it's
+	// going, defaultQuestionPoll when zero.
+	questionPoll time.Duration
 
 	mu         sync.Mutex
 	runs       []*RunRecord
@@ -393,12 +406,32 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		}
 	}
 
+	questions := s.questionsOn(agent)
+	var answered map[string]bool
+	if questions {
+		answered = s.sweepQuestions(ctx, agentName, agent)
+	}
 	skip := func(repo, label string) bool {
+		if questions && s.questionOpen(ctx, agentName, repo, label) {
+			return true
+		}
 		return s.attemptsUsed(ctx, agentName, agent, repo, label)
 	}
-	item, err := src.Next(ctx, agent.Repos, tokenFor, skip)
-	if err != nil {
-		return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
+	var item *reconcile.WorkItem
+	if len(answered) > 0 {
+		// An issue that was just answered goes first, if it still matches.
+		item, err = src.Next(ctx, agent.Repos, tokenFor, func(repo, label string) bool {
+			return !answered[repo+" "+label] || skip(repo, label)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
+		}
+	}
+	if item == nil {
+		item, err = src.Next(ctx, agent.Repos, tokenFor, skip)
+		if err != nil {
+			return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
+		}
 	}
 	if item == nil {
 		return nil, nil
@@ -423,7 +456,15 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		Async:   async,
 
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
+		issue:      issueNumber(item),
 	})
+}
+
+func issueNumber(item *reconcile.WorkItem) int {
+	if item.Issue == nil {
+		return 0
+	}
+	return item.Issue.Number
 }
 
 func writeDispatchError(w http.ResponseWriter, err error) {
@@ -451,6 +492,7 @@ type preparedRun struct {
 	command []string
 	workDir string
 	ttl     time.Duration
+	issue   int
 	record  *RunRecord
 	// transcripts is the run's transcript folder, nil when the fleet has no
 	// state directory.
@@ -526,6 +568,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		command: cmd,
 		workDir: req.WorkDir,
 		ttl:     ttl,
+		issue:   req.issue,
 		record:  rec,
 
 		transcripts: tr,
@@ -696,6 +739,29 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		proxyURL = fmt.Sprintf("http://%s:x@%s:%d", p.record.Agent, host, s.Config.ProxyPort)
 	}
 
+	var questionDir string
+	stopWatch := func() {}
+	if q := s.openQuestions(ctx, p, ghToken); q != nil {
+		defer q.close(ctx)
+		questionDir = q.dir
+		command = append(slices.Clone(command), question.Args()...)
+		interval := s.questionPoll
+		if interval <= 0 {
+			interval = defaultQuestionPoll
+		}
+		stop, watched := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(watched)
+			q.watch(ctx, interval, stop)
+		}()
+		// The last read happens once the run is over, after the watch stops.
+		stopWatch = func() {
+			close(stop)
+			<-watched
+			q.check(ctx, true)
+		}
+	}
+
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
 		Label:    p.label,
 		Image:    p.agent.Image,
@@ -709,9 +775,12 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		UsageDir: usageDir,
 		ExtraEnv: extraEnv,
 
+		QuestionDir: questionDir,
+
 		Transcripts:   transcripts,
 		ContainerName: p.record.ContainerName,
 	})
+	stopWatch()
 
 	s.mu.Lock()
 	p.record.SessionID = res.SessionID

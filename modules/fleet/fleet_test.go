@@ -274,3 +274,28 @@ func TestRenderRejectsInvalidPromptTemplate(t *testing.T) {
 		t.Fatalf("expected invalid prompt template error, got %v", err)
 	}
 }
+
+func TestRenderChecksQuestionIdentity(t *testing.T) {
+	trigger := &Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}
+	for name, tc := range map[string]struct {
+		agent Agent
+		want  string
+	}{
+		"same as stsIdentity": {Agent{STSIdentity: "agents", QuestionIdentity: "agents", Trigger: trigger}, "must differ from stsIdentity"},
+		"without a trigger":   {Agent{STSIdentity: "agents", QuestionIdentity: "questions"}, "needs a githubIssues trigger"},
+		"valid":               {Agent{STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
+		"off":                 {Agent{STSIdentity: "agents"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.agent.Image = "ghcr.io/pdeslaur/agent-claude:latest"
+			tc.agent.Prompt = "Fix it"
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
@@ -37,6 +38,9 @@ type RunRequest struct {
 	OAuth    *OAuthMount
 	// UsageDir is mounted at usage.GuestDir for the agent to report its usage.
 	UsageDir string
+	// QuestionDir is mounted at question.GuestDir for the agent to write its
+	// question to, and its path in the guest is set as question.EnvVar.
+	QuestionDir string
 	// Transcripts mounts the run's own transcript folder read-write.
 	Transcripts *TranscriptMount
 	// ContainerName names the container, so its logs can be found after it's
@@ -92,6 +96,11 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	}
 	if req.Image == "" {
 		return RunResult{}, errors.New("run image is required")
+	}
+	if req.QuestionDir != "" {
+		if err := checkMountPath(req.QuestionDir); err != nil {
+			return RunResult{}, fmt.Errorf("question folder: %w", err)
+		}
 	}
 	if t := req.Transcripts; t != nil {
 		if err := checkMountPath(t.HostDir); err != nil {
@@ -181,6 +190,9 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	}
 	if req.UsageDir != "" {
 		args = append(args, "-v", req.UsageDir+":"+usage.GuestDir+":z")
+	}
+	if req.QuestionDir != "" {
+		args = append(args, "-v", req.QuestionDir+":"+question.GuestDir+":Z", "-e", question.EnvVar+"="+question.GuestFile)
 	}
 	if t := req.Transcripts; t != nil {
 		// Z gives the folder a label private to this container.
