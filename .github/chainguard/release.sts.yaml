@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/octo-sts/app/refs/heads/main/pkg/octosts/octosts.TrustPolicy.json
+# Allows release-please on main to open release PRs that trigger CI, and to tag
+# and create releases.
+issuer: https://token.actions.githubusercontent.com
+# GitHub names the owner and repository with their IDs in the subject.
+subject: repo:pdeslaur@1692704/hl-agents@1503772324:ref:refs/heads/main
+claim_pattern:
+    event_name: push
+    job_workflow_ref: pdeslaur/hl-agents/\.github/workflows/release-please\.yaml@refs/heads/main
+
+permissions:
+    contents: write
+    issues: write
+    pull_requests: write
