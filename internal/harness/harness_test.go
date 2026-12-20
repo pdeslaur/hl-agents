@@ -28,6 +28,9 @@ func TestClaudeCommand(t *testing.T) {
 	if got := cli.TranscriptPath(); got != "/root/.claude/projects" {
 		t.Errorf("TranscriptPath() = %q", got)
 	}
+	if got := cli.SkillsPath(); got != "/root/.claude/skills" {
+		t.Errorf("SkillsPath() = %q", got)
+	}
 
 	// Nothing asked: the command and prompt, as they are.
 	base := []string{"claude", "-p"}

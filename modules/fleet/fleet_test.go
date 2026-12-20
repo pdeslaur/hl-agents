@@ -327,3 +327,26 @@ func TestRenderChecksCLI(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderChecksSkills(t *testing.T) {
+	for name, tc := range map[string]struct {
+		skills map[string]map[string]string
+		want   string
+	}{
+		"none":        {nil, ""},
+		"valid":       {map[string]map[string]string{"issue": {"SKILL.md": "Write issues like this."}}, ""},
+		"no SKILL.md": {map[string]map[string]string{"issue": {"notes.md": "x"}}, `skill "issue" has no SKILL.md`},
+		"path name":   {map[string]map[string]string{"../issue": {"SKILL.md": "x"}}, `"../issue" is not a plain name`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := Agent{Image: "ghcr.io/pdeslaur/agent-claude:latest", Skills: tc.skills}
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

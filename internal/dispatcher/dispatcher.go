@@ -558,6 +558,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	if err == nil {
 		err = cli.Check(cmd, opts)
 	}
+	if err == nil {
+		err = agent.CheckSkills()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
@@ -840,6 +843,20 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		opts.FinishFile = finish.GuestFile
 	}
 
+	skills, err := s.openSkills(p)
+	if err != nil {
+		stopWatch()
+		s.setupFailed(ctx, p, 1, fmt.Errorf("write skills: %w", err))
+		return
+	}
+	if skills != nil {
+		defer func() {
+			if err := os.RemoveAll(skills.dir); err != nil {
+				log.Warn("remove skills folder failed", "label", p.label, "err", err)
+			}
+		}()
+	}
+
 	command, err := p.cli.Command(p.command, p.prompt, opts)
 	if err != nil {
 		stopWatch()
@@ -865,6 +882,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		CloseAfter:  p.closeAfter,
 
 		Transcripts:   transcripts,
+		Skills:        skills.mounts(),
 		ContainerName: p.record.ContainerName,
 	})
 	stopWatch()

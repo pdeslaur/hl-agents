@@ -17,6 +17,7 @@ import (
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/question"
+	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
 )
@@ -88,6 +89,9 @@ type Agent struct {
 	Schedule         string   `json:"schedule,omitempty"`
 	Trigger          *Trigger `json:"trigger,omitempty"`
 	Prompt           string   `json:"prompt,omitempty"`
+	// Skills are mounted read-only where the agent's CLI reads personal
+	// skills, by name. Each maps file names to their text.
+	Skills skill.Skills `json:"skills,omitempty"`
 
 	// TranscriptPath is where the agent writes its transcripts in the guest,
 	// its CLI's default when it's empty.
@@ -119,6 +123,22 @@ func (a Agent) CheckCLI() error {
 		return err
 	}
 	return cli.Check(a.Command, o)
+}
+
+// CheckSkills rejects skills with names that aren't plain, without SKILL.md
+// or too large, and skills for a CLI that can't be given any.
+func (a Agent) CheckSkills() error {
+	if len(a.Skills) == 0 {
+		return nil
+	}
+	cli, err := harness.Lookup(a.CLI)
+	if err != nil {
+		return err
+	}
+	if cli.SkillsPath() == "" {
+		return fmt.Errorf("cli %q can't be given skills", a.CLI)
+	}
+	return skill.Check(a.Skills)
 }
 
 // CheckQuestionIdentity rejects a questionIdentity that the microVM would get
@@ -188,6 +208,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 		if err := a.CheckCLI(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
+		if err := a.CheckSkills(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 	}

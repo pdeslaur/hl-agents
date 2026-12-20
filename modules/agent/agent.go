@@ -53,6 +53,9 @@ func (a *Agent) Render(h modules.Host, b *modules.Builder) error {
 	if err := a.CheckCLI(); err != nil {
 		return fmt.Errorf("agent %q: %w", a.Name, err)
 	}
+	if err := a.CheckSkills(); err != nil {
+		return fmt.Errorf("agent %q: %w", a.Name, err)
+	}
 
 	raw, err := json.MarshalIndent(a.Agent, "", "  ")
 	if err != nil {

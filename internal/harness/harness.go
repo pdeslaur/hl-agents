@@ -37,6 +37,10 @@ type CLI interface {
 	// TranscriptPath is where the CLI writes its session transcripts in the
 	// guest by default.
 	TranscriptPath() string
+	// SkillsPath is the folder in the guest where the CLI reads personal
+	// skills, one folder per skill holding its SKILL.md. It's empty when the
+	// CLI can't be given skills.
+	SkillsPath() string
 }
 
 // Lookup returns the CLI named name, Claude Code when it's empty.
