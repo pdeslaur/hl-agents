@@ -1,0 +1,109 @@
+---
+title: Working From GitHub Issues
+weight: 3
+---
+
+An agent can pick up GitHub issues that you label, one at a time, and open a pull request for each. Use this when you want to hand out work by writing issues.
+
+This agent looks for open issues labeled `agent` every 15 minutes:
+
+```cue
+agents: "issues": {
+	image:       "ghcr.io/example/agent-claude:latest"
+	command:     ["claude", "--dangerously-skip-permissions", "-p"]
+	repos:       ["example/app"]
+	schedule:    "15m"
+	ttl:         "1h"
+	stsIdentity: "agents"
+	trigger: githubIssues: label: "agent"
+	prompt: """
+		You are working on issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}
+
+		{{.Issue.Body}}
+
+		You are on branch {{.Branch}}, in /work. Make the change and run the tests.
+		Then commit, push the branch and open a pull request with `gh pr create`.
+		Include "Closes #{{.Issue.Number}}" in its description.
+		"""
+}
+```
+
+`stsIdentity` gives the agent the GitHub token it needs to push. It also needs `spiffe` on the fleet and a trust policy, as described in [GitHub Tokens]({{< relref "/guides/github-tokens" >}}). The agent needs credentials for its model too, such as a file mounted with [`oauth`](https://github.com/pdeslaur/hl-agents#agents).
+
+`--dangerously-skip-permissions` lets Claude Code work without asking you to approve each step. The microVM then limits what it can do, so read the [Security Model]({{< relref "/security/security-model" >}}) first.
+
+> [!NOTE]
+> This page describes the `main` branch. In v0.2.0, the latest release, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
+
+## How an issue is picked
+
+At each interval, `hl-agentd` does a sweep. It checks the agent's repositories in the order you list them, and stops at the first one with an issue to work on.
+
+**The oldest issue goes first.** In a repository, `hl-agentd` picks the oldest open issue that has the label and no open pull request from `agent/issue-<number>`. A busy repository can hold up the ones listed after it, even if their issues are older.
+
+**Each sweep starts one run at most.** The run's label is `issue-<number>` and its branch is `agent/issue-<number>`. If the agent is already running, the sweep does nothing.
+
+**The branch name matters.** `hl-agentd` only recognizes a pull request by its branch, so one from another branch doesn't count, even if it mentions the issue. Tell your agent to push the branch it's on.
+
+**Issues have no dependency order.** If one issue needs another to be merged first, `hl-agentd` doesn't know. Add the label to the second issue only once the first is merged.
+
+**Long backlogs are only partly checked.** Each sweep reads the oldest 30 open issues and pull requests with the label, and the 100 newest open pull requests. If all 30 already have a pull request or are one, newer issues wait. If a repository has more than 100 open pull requests, an issue whose pull request is older than those can be picked again.
+
+## Issues that are picked again
+
+**A run that ends without a pull request is tried again.** The issue still matches, so a later sweep picks it up. This repeats for as long as the issue matches, and each attempt uses quota. Because the oldest issue goes first, one that keeps failing also holds up the others. Remove its label to stop it.
+
+**A pull request only counts while it's open.** If you close it without merging, or merge it and leave the issue open, the issue is picked again. Close the issue or remove its label.
+
+**Each attempt starts over.** It gets a new clone of the default branch, without the commits of an earlier attempt. If that attempt pushed its branch, GitHub can reject a normal push to it.
+
+**A run that outlives its `ttl` can overlap with the next attempt.** `ttl` doesn't stop the microVM, so two agents can end up working on the same issue.
+
+**Give each agent its own label.** Two agents with the same label on the same repository can pick the same issue.
+
+## Write the prompt
+
+`prompt` is required when you set a `trigger`. It's a Go [text/template](https://pkg.go.dev/text/template). `hl-agentd` fills it in and adds it to the end of `command`, as one argument.
+
+| Field | Value |
+|---|---|
+| `.Agent` | The agent's name |
+| `.Repo` | The repository, such as `example/app` |
+| `.Label` | The run's label, such as `issue-16` |
+| `.Branch` | The run's branch, such as `agent/issue-16` |
+| `.Issue.Number` | The issue's number |
+| `.Issue.Title` | The issue's title |
+| `.Issue.Body` | The issue's description |
+| `.Issue.HTMLURL` | The issue's address on GitHub |
+| `.Data` | The trigger's data. For `githubIssues`, it's the same as `.Issue`. |
+
+`.Issue` and `.Data` are only set by a trigger. Comments on the issue aren't included.
+
+**`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.Author`, passes the check and then fails at each sweep, before a run starts. Try a new prompt with `hl-agentctl reconcile`.
+
+**End `command` with the option that makes your agent exit when it's done.** For Claude Code, that's `-p`. Without it, the prompt opens an interactive session, which you can take over in Rex. It keeps running until someone exits it, and is marked as failed if it reaches its `ttl`.
+
+> [!WARNING]
+> The issue's author can edit its title and body after you label it. `hl-agentd` reads them again at each sweep, so the agent can get instructions you haven't seen. Only label issues from people you trust with everything the agent can access, including its GitHub token.
+
+## Sweep now
+
+`hl-agentctl reconcile` does a sweep right away, with the same rules:
+
+```bash
+sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
+```
+
+With `-async`, it returns once it has started a run. Without it, it waits for the run to finish, and interrupting it has the same effect as [interrupting `run`]({{< relref "/guides/dispatching-runs#wait-for-a-run" >}}).
+
+**`no actionable work` can also mean something went wrong.** The command prints it when no issue matches, but also when the agent is already running, or when `hl-agentd` couldn't mint a token or read a repository's issues. `hl-agentd` logs those errors as warnings.
+
+**`reconcile` doesn't need a `schedule`.** An agent with a `trigger` and no `schedule` only looks for issues when you run this command.
+
+**Without a `trigger`, `reconcile` always starts a run.** It uses the agent's `prompt` if there is one, so you can use it to try a scheduled agent.
+
+## Access to GitHub
+
+With `stsIdentity`, `hl-agentd` mints a token to read issues and pull requests, then another one for the run. The trust policy must allow both.
+
+**Without `stsIdentity`, sweeps only work on public repositories.** They use GitHub's API without signing in, which has a low rate limit. The agent gets no token either, so it can't push unless you give it credentials another way.
