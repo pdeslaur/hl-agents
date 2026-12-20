@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -83,7 +86,15 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		execFn = defaultExec
 	}
 
-	newArgs := r.buildNewArgs(req)
+	envFile, err := writeEnvFile(req.ExtraEnv)
+	if err != nil {
+		return RunResult{}, err
+	}
+	if envFile != "" {
+		defer os.Remove(envFile)
+	}
+
+	newArgs := r.buildNewArgs(req, envFile)
 	out, code, err := execFn(ctx, r.rexBin(), newArgs...)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("rex new failed (exit %d): %w", code, err)
@@ -116,7 +127,9 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	return res, nil
 }
 
-func (r *RexKrunRunner) buildNewArgs(req RunRequest) []string {
+// buildNewArgs builds the rex new argv. envFile, when non-empty, is passed to
+// podman via --env-file so secrets never appear on the command line.
+func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	args := []string{"new", req.Label, "--shell=none", "--json"}
 	if req.KeepOpen {
 		args = append(args, "--keep-open")
@@ -145,13 +158,53 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest) []string {
 	if req.UsageDir != "" {
 		args = append(args, "-v", req.UsageDir+":"+usage.GuestDir+":z")
 	}
-	for k, v := range req.ExtraEnv {
-		args = append(args, "-e", k+"="+v)
+	if envFile != "" {
+		args = append(args, "--env-file", envFile)
 	}
 
 	args = append(args, req.Image)
 	args = append(args, req.Command...)
 	return args
+}
+
+// writeEnvFile writes env to a new 0600 temp file and returns its path, or ""
+// when env is empty. The caller must remove the file.
+func writeEnvFile(env map[string]string) (string, error) {
+	if len(env) == 0 {
+		return "", nil
+	}
+	keys := make([]string, 0, len(env))
+	for k, v := range env {
+		if k == "" || strings.ContainsAny(k, "=\n\r") {
+			return "", fmt.Errorf("invalid env var name %q", k)
+		}
+		if strings.ContainsAny(v, "\n\r") {
+			return "", fmt.Errorf("env var %s: multi-line values are not supported", k)
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	f, err := os.CreateTemp("", "hl-agents-env-*")
+	if err != nil {
+		return "", fmt.Errorf("create env file: %w", err)
+	}
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return "", fmt.Errorf("chmod env file: %w", err)
+	}
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k + "=" + env[k] + "\n")
+	}
+	_, werr := f.WriteString(b.String())
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		os.Remove(f.Name())
+		return "", fmt.Errorf("write env file: %w", errors.Join(werr, cerr))
+	}
+	return f.Name(), nil
 }
 
 func (r *RexKrunRunner) rexBin() string {
