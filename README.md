@@ -16,11 +16,11 @@
 </p>
 
 <p align="center">
+  <a href="https://pdeslaur.github.io/hl-agents/">Docs</a> &middot;
   <a href="#quick-start">Quick Start</a> &middot;
-  <a href="#configuration">Configuration</a> &middot;
-  <a href="#dispatching-runs">Dispatching Runs</a> &middot;
   <a href="#security-model">Security Model</a> &middot;
-  <a href="#development">Development</a>
+  <a href="#development">Development</a> &middot;
+  <a href="#contributing">Contributing</a>
 </p>
 
 ---
@@ -55,15 +55,9 @@
 
 ## Quick Start
 
-### Requirements
+You need an amd64 systemd host with KVM, managed by `hl`, and a container image with your agent and its tools. See [Installation](https://pdeslaur.github.io/hl-agents/getting-started/installation/) for the full requirements.
 
-- [Go](https://go.dev), at the version in [`go.mod`](go.mod), to build the `hl` binary.
-- An amd64 systemd host with KVM, managed by `hl`, whose package manager provides `podman`, `crun-krun` and `git-core`. The [example](example/lab.cue) targets openSUSE MicroOS.
-- A container image with your agent and its tools, such as `git` and `gh`.
-
-### Build `hl` with the fleet module
-
-`hl` modules are compiled in, so you need a custom `hl` binary. This repository includes one with every standard module plus `hl-agents`:
+`hl` modules are compiled in, so build an `hl` binary that includes `hl-agents`:
 
 ```bash
 git clone https://github.com/pdeslaur/hl-agents.git
@@ -72,122 +66,35 @@ go generate ./cmd/hl     # cross-compile the on-host binaries it embeds
 go build -o hl ./cmd/hl  # then put it on your PATH
 ```
 
-If you already have a custom `hl` binary, import the module there instead:
-
-```go
-import _ "github.com/pdeslaur/hl-agents/standard"
-```
-
-### Write a spec
-
-Create a `lab.cue` in an empty directory:
+Add a fleet to a host in your spec:
 
 ```cue
-package lab
-
-import (
-	"github.com/pdeslaur/hl"
-	"github.com/pdeslaur/hl/schema"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
-)
-
-hl.#Lab
-
-hosts: srv01: {
-	platform: schema.#MicroOS & {arch: "amd64"}
-	ssh: host: "srv01.example.com"
-	modules: "fleet": fleet.#Fleet & {
-		agents: "claude": {
-			image:    "ghcr.io/example/agent-claude:latest"
-			command:  ["claude"]
-			repos:    ["example/app"]
-			dailyCap: 5
-		}
+modules: "fleet": fleet.#Fleet & {
+	agents: "claude": {
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude"]
+		repos:   ["example/app"]
 	}
 }
 ```
 
-### Apply and run
-
-```bash
-hl check             # validate the spec and compile every bundle, offline
-hl host plan srv01   # show what would change
-hl host apply srv01  # install and start the fleet
-```
-
-Then, on the host:
+Apply it with `hl host apply srv01`, then start a run on the host:
 
 ```bash
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude -async
 ```
 
-## Configuration
-
-[`modules/fleet/fleet.cue`](modules/fleet/fleet.cue) is the full schema. These are the main options.
-
-### Agents
-
-| Field | Default | Description |
-|---|---|---|
-| `image` | *required* | Fully qualified image reference, pulled again when a newer one exists |
-| `command` | `[]` | Command to run, or the image's default when empty |
-| `repos` | `[]` | GitHub repositories (`owner/name`) the agent may be dispatched on |
-| `ttl` | `"30m"` | How long the dispatcher waits for a run to finish |
-| `dailyCap` | `10` | Maximum runs per UTC day |
-| `keepOpen` | `true` | Keep the Rex session open after the agent exits |
-| `schedule` | | Interval between automatic runs, as a Go duration such as `"6h"` |
-| `allowHosts` | | Hosts the agent should be limited to, exact or `*.suffix` ([limits](#security-model)) |
-| `oauth` | | Credential file mounted read-only, from `hostPath` to `guestPath` |
-| `stsIdentity` | | octo-sts identity used to mint a GitHub token for each run |
-
-### Fleet
-
-| Field | Default | Description |
-|---|---|---|
-| `dispatcher` | | Release archive to install `hl-agentd` and `hl-agentctl` from, instead of the ones embedded in `hl` |
-| `user`, `uid` | `"agents"`, `3000` | Dedicated user that runs everything, with lingering enabled |
-| `home` | `"/var/lib/hl-agents"` | Binaries, configuration, state and clones |
-| `tailscale` | `true` | Serve Rex on your tailnet |
-| `tailscaleHostname` | `"<host>-agents"` | Device name on the tailnet |
-| `proxyImage` | `ghcr.io/pdeslaur/hl-agents/proxy:latest` | Egress proxy image |
-| `spiffe` | `false` | Register the user as a SPIRE workload; needed by `stsIdentity` |
-
-### GitHub tokens
-
-Set `spiffe: true` on the fleet and `stsIdentity` on an agent, then add a matching [octo-sts trust policy](https://github.com/octo-sts/app) to the owner's `.github` repository. For each run on a repository, `hl-agentd` exchanges a SPIRE JWT-SVID for a GitHub token and passes it to the microVM as `GH_TOKEN`. The trust policy decides which repositories and permissions the token covers.
-
-## Dispatching Runs
-
-`hl-agentctl` talks to `hl-agentd` over a Unix socket. Run it as the fleet user.
-
-| Command | Description |
-|---|---|
-| `hl-agentctl agents` | List agents with their quota, schedule and repositories |
-| `hl-agentctl runs` | List recent runs, newest first |
-| `hl-agentctl run <agent>` | Run an agent and wait for it to finish |
-
-`run` accepts these options:
-
-| Option | Description |
-|---|---|
-| `-repo owner/name` | Repository to clone; optional if the agent has exactly one |
-| `-label name` | Name for the session and branch |
-| `-async` | Return immediately |
-| `-- command...` | Replace the agent's command |
-
-The same operations are available over HTTP on the socket: `GET /healthz`, `GET /agents`, `GET /runs` and `POST /runs`.
-
-> [!IMPORTANT]
-> The clone is deleted when a run ends or reaches its `ttl`. Have agents push their work before they exit.
+[Your first agent](https://pdeslaur.github.io/hl-agents/getting-started/your-first-agent/) walks through a complete spec. For every option and command, see [Configuration](https://pdeslaur.github.io/hl-agents/reference/configuration/), [Dispatching runs](https://pdeslaur.github.io/hl-agents/guides/dispatching-runs/) and the [`hl-agentctl` reference](https://pdeslaur.github.io/hl-agents/reference/hl-agentctl/).
 
 ## Security Model
 
 The microVM and the egress proxy are the isolation boundary. Know their limits before giving an agent credentials:
 
-- **`allowHosts` is not a hard boundary.** The proxy identifies an agent by the username in its proxy URL, which code in the microVM can change or omit. Private addresses are blocked either way.
-- **Public egress is open by default.** An agent can send anything it can read to the internet, including its credentials.
-- **`ttl` does not stop the microVM.** It limits how long the dispatcher waits, so an agent that hangs can outlive it.
-- **The SPIRE socket stays on the host.** Only `hl-agentd` uses it; the microVM receives just the resulting GitHub token.
+- **Public egress is open by default**, so an agent can send anything it can read to the internet.
+- **`allowHosts` is not a hard boundary**: code in the microVM can bypass it. Private addresses are blocked either way.
+- **`ttl` does not stop the microVM**, so an agent that hangs can outlive it.
+
+[Security model](https://pdeslaur.github.io/hl-agents/security/security-model/) explains what an agent can reach and why.
 
 ## Development
 
@@ -209,7 +116,7 @@ cd example && HL_SPEC=. go run ../cmd/hl check
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run the checks above first, and use [Conventional Commits](https://www.conventionalcommits.org) for commit messages: [release-please](https://github.com/googleapis/release-please) builds the [changelog](CHANGELOG.md) and releases from them.
+Issues and pull requests are welcome. Please run the checks above first. If a change affects options, commands or behavior, update [`docs/`](docs) in the same pull request, following the [docs style guide](docs/STYLE.md). Use [Conventional Commits](https://www.conventionalcommits.org) for commit messages: [release-please](https://github.com/googleapis/release-please) builds the [changelog](CHANGELOG.md) and releases from them.
 
 ## License
 
