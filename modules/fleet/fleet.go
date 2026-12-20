@@ -47,9 +47,11 @@ type Fleet struct {
 	UID        int              `json:"uid"`
 	Home       string           `json:"home"`
 	Network    string           `json:"network"`
-	ProxyPort  int              `json:"proxyPort"`
-	ProxyImage string           `json:"proxyImage"`
-	Rex        bundle.Artifact  `json:"rex"`
+	ProxyPort         int              `json:"proxyPort"`
+	ProxyImage        string           `json:"proxyImage"`
+	Tailscale         bool             `json:"tailscale"`
+	TailscaleHostname string           `json:"tailscaleHostname,omitempty"`
+	Rex               bundle.Artifact  `json:"rex"`
 	Dispatcher *bundle.Artifact `json:"dispatcher,omitempty"`
 	Agents     map[string]Agent `json:"agents"`
 }
@@ -165,22 +167,31 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	egressNetUnit := f.Network + "-egress-network.service"
 	proxyUnit := "hl-agents-proxy.service"
 
+	tsHost := f.TailscaleHostname
+	if tsHost == "" {
+		tsHost = h.Name + "-agents"
+	}
+
 	tmplData := struct {
-		RexPath    string
-		AgentdPath string
-		ConfigPath string
-		Network    string
-		ProxyImage string
-		ProxyPort  int
-		SockPath   string
+		RexPath           string
+		AgentdPath        string
+		ConfigPath        string
+		Network           string
+		ProxyImage        string
+		ProxyPort         int
+		SockPath          string
+		Tailscale         bool
+		TailscaleHostname string
 	}{
-		RexPath:    rexPath,
-		AgentdPath: agentdPath,
-		ConfigPath: cfgPath,
-		Network:    f.Network,
-		ProxyImage: f.ProxyImage,
-		ProxyPort:  f.ProxyPort,
-		SockPath:   path.Join(f.Home, "hl-agentd.sock"),
+		RexPath:           rexPath,
+		AgentdPath:        agentdPath,
+		ConfigPath:        cfgPath,
+		Network:           f.Network,
+		ProxyImage:        f.ProxyImage,
+		ProxyPort:         f.ProxyPort,
+		SockPath:          path.Join(f.Home, "hl-agentd.sock"),
+		Tailscale:         f.Tailscale,
+		TailscaleHostname: tsHost,
 	}
 
 	if err := b.Template(bundle.File{
