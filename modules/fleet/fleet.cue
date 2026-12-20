@@ -8,6 +8,18 @@ import "github.com/pdeslaur/hl/schema"
 	guestPath: string & =~"^/"
 }
 
+// #GitHubIssuesTrigger polls open GitHub issues carrying label across the
+// agent's repos, skipping issues that already have an open PR on branch
+// agent/issue-<number>.
+#GitHubIssuesTrigger: {
+	label: string & != ""
+}
+
+// #Trigger selects the work source driving an agent's reconciler loop.
+#Trigger: {
+	githubIssues: #GitHubIssuesTrigger
+}
+
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
 	image: schema.#Image
@@ -24,15 +36,14 @@ import "github.com/pdeslaur/hl/schema"
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]
 	schedule?: string
-	// Optional GitHub issue label polled by the scheduler across repos. When
-	// set, hl-agentd only boots a microVM if an open issue with this label has
-	// no open PR on branch agent/issue-<number>.
-	issueLabel?: string
+	// Optional work source polled by the scheduler. When set, hl-agentd only
+	// consumes quota and boots a microVM when the trigger yields actionable work.
+	trigger?: #Trigger
 	// Go text/template prompt passed to the agent CLI via `-p` on reconciled
-	// runs. Available fields: .Agent, .Repo, .Label, .Branch, and (when
-	// issueLabel is set) .Issue.{Number,Title,Body,HTMLURL}.
+	// runs. Available fields: .Agent, .Repo, .Label, .Branch, .Data, and
+	// trigger-specific fields such as .Issue.{Number,Title,Body,HTMLURL}.
 	prompt?: string
-	if issueLabel != _|_ {
+	if trigger != _|_ {
 		prompt: string & != ""
 	}
 }

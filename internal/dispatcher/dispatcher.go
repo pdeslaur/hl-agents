@@ -71,7 +71,7 @@ type Server struct {
 	Quotas     *quota.Store
 	Worktrees  *worktree.Manager
 	GitHubAuth githubauth.Minter
-	Issues     reconcile.Poller
+	SourceFor  func(*fleet.Trigger) (reconcile.Source, error)
 	ProxyHost  string
 	ProxyURL   string
 
@@ -262,7 +262,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		return &rec, nil
 	}
 
-	if agent.IssueLabel == "" {
+	if agent.Trigger == nil {
 		req := DispatchRequest{Agent: agentName, Async: async}
 		if agent.Prompt != "" {
 			label := fmt.Sprintf("%s-%d", agentName, time.Now().Unix())
@@ -287,54 +287,53 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	}
 
 	if agent.Prompt == "" {
-		return nil, fmt.Errorf("agent %q sets issueLabel %q but has no prompt template", agentName, agent.IssueLabel)
+		return nil, fmt.Errorf("agent %q sets a trigger but has no prompt template", agentName)
 	}
 
-	log := clog.FromContext(ctx)
-	poller := s.Issues
-	if poller == nil {
-		poller = &reconcile.GitHubPoller{}
+	resolve := s.SourceFor
+	if resolve == nil {
+		resolve = func(t *fleet.Trigger) (reconcile.Source, error) {
+			return reconcile.SourceFor(t, nil)
+		}
+	}
+	src, err := resolve(agent.Trigger)
+	if err != nil {
+		return nil, fmt.Errorf("resolve trigger for %q: %w", agentName, err)
 	}
 
-	for _, repo := range agent.Repos {
-		var tok string
-		if agent.STSIdentity != "" && s.GitHubAuth != nil {
-			var err error
-			tok, err = s.GitHubAuth.Token(ctx, repo, agent.STSIdentity)
-			if err != nil {
-				log.Warn("reconcile: mint github token failed", "agent", agentName, "repo", repo, "err", err)
-				continue
-			}
+	var tokenFor reconcile.TokenFunc
+	if agent.STSIdentity != "" && s.GitHubAuth != nil {
+		tokenFor = func(ctx context.Context, repo string) (string, error) {
+			return s.GitHubAuth.Token(ctx, repo, agent.STSIdentity)
 		}
-		iss, err := poller.NextIssue(ctx, repo, agent.IssueLabel, tok)
-		if err != nil {
-			log.Warn("reconcile: poll issues failed", "agent", agentName, "repo", repo, "err", err)
-			continue
-		}
-		if iss == nil {
-			continue
-		}
-		label := reconcile.RunLabel(iss.Number)
-		prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
-			Agent:  agentName,
-			Repo:   repo,
-			Label:  label,
-			Branch: reconcile.BranchName(iss.Number),
-			Issue:  iss,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
-		}
-		cmd := append(slices.Clone(agent.Command), "-p", prompt)
-		return dispatch(DispatchRequest{
-			Agent:   agentName,
-			Repo:    repo,
-			Label:   label,
-			Command: cmd,
-			Async:   async,
-		})
 	}
-	return nil, nil
+
+	item, err := src.Next(ctx, agent.Repos, tokenFor)
+	if err != nil {
+		return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
+	}
+	if item == nil {
+		return nil, nil
+	}
+
+	prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
+		Agent:  agentName,
+		Repo:   item.Repo,
+		Label:  item.Label,
+		Branch: item.Branch,
+		Issue:  item.Issue,
+		Data:   item.Data,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
+	}
+	return dispatch(DispatchRequest{
+		Agent:   agentName,
+		Repo:    item.Repo,
+		Label:   item.Label,
+		Command: append(slices.Clone(agent.Command), "-p", prompt),
+		Async:   async,
+	})
 }
 
 func writeDispatchError(w http.ResponseWriter, err error) {

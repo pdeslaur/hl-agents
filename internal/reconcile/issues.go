@@ -1,10 +1,6 @@
-// Package reconcile polls external work sources (such as labeled GitHub
-// issues) on the host so hl-agentd only boots a microVM when actionable work
-// exists.
 package reconcile
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,8 +8,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"text/template"
 	"time"
+
+	"github.com/chainguard-dev/clog"
 )
 
 // DefaultGitHubAPI is the GitHub REST API base URL.
@@ -27,9 +24,47 @@ type Issue struct {
 	HTMLURL string `json:"html_url"`
 }
 
-// Poller finds the next actionable issue in a repository for a given label.
-type Poller interface {
-	NextIssue(ctx context.Context, repo, label, token string) (*Issue, error)
+// GitHubIssuesSource implements Source by polling open GitHub issues carrying
+// Label across the agent's configured repositories.
+type GitHubIssuesSource struct {
+	Label  string
+	Poller *GitHubPoller
+}
+
+// Next returns the first actionable issue across repos as a WorkItem.
+func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor TokenFunc) (*WorkItem, error) {
+	log := clog.FromContext(ctx)
+	poller := s.Poller
+	if poller == nil {
+		poller = &GitHubPoller{}
+	}
+	for _, repo := range repos {
+		var tok string
+		if tokenFor != nil {
+			var err error
+			tok, err = tokenFor(ctx, repo)
+			if err != nil {
+				log.Warn("githubIssues trigger: mint token failed", "repo", repo, "err", err)
+				continue
+			}
+		}
+		iss, err := poller.NextIssue(ctx, repo, s.Label, tok)
+		if err != nil {
+			log.Warn("githubIssues trigger: poll failed", "repo", repo, "err", err)
+			continue
+		}
+		if iss == nil {
+			continue
+		}
+		return &WorkItem{
+			Repo:   repo,
+			Label:  RunLabel(iss.Number),
+			Branch: BranchName(iss.Number),
+			Issue:  iss,
+			Data:   iss,
+		}, nil
+	}
+	return nil, nil
 }
 
 // GitHubPoller queries the GitHub REST API for open issues with a label that
@@ -165,27 +200,4 @@ func (p *GitHubPoller) apiURL() string {
 		return DefaultGitHubAPI
 	}
 	return base
-}
-
-// PromptData holds the template variables exposed to an agent's CUE-defined
-// prompt template.
-type PromptData struct {
-	Agent  string
-	Repo   string
-	Label  string
-	Branch string
-	Issue  *Issue
-}
-
-// RenderPrompt evaluates an agent's Go text/template prompt with data.
-func RenderPrompt(tmplStr string, data PromptData) (string, error) {
-	t, err := template.New("prompt").Option("missingkey=error").Parse(tmplStr)
-	if err != nil {
-		return "", fmt.Errorf("parse prompt template: %w", err)
-	}
-	var buf bytes.Buffer
-	if err := t.Execute(&buf, data); err != nil {
-		return "", fmt.Errorf("execute prompt template: %w", err)
-	}
-	return strings.TrimSpace(buf.String()), nil
 }
