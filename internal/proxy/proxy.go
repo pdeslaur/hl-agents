@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/chainguard-dev/clog"
@@ -35,17 +36,19 @@ type Policy struct {
 }
 
 // Handler is an http.Handler serving HTTP proxy requests and HTTPS CONNECT
-// tunnels subject to Policy.
+// tunnels subject to a Policy that can be replaced at runtime with SetPolicy.
 type Handler struct {
-	Policy    Policy
 	Dialer    *net.Dialer
 	Transport http.RoundTripper
+
+	policy atomic.Pointer[Policy]
 }
 
 // NewHandler returns an egress proxy Handler with sensible timeouts.
 func NewHandler(p Policy) *Handler {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	h := &Handler{Policy: p, Dialer: d}
+	h := &Handler{Dialer: d}
+	h.SetPolicy(p)
 	h.Transport = &http.Transport{
 		DialContext:         h.dialSafe,
 		ForceAttemptHTTP2:   true,
@@ -53,6 +56,17 @@ func NewHandler(p Policy) *Handler {
 		TLSHandshakeTimeout: 10 * time.Second,
 	}
 	return h
+}
+
+// Policy returns the policy currently applied to new requests.
+func (h *Handler) Policy() Policy {
+	return *h.policy.Load()
+}
+
+// SetPolicy replaces the policy for new requests. Requests and tunnels that
+// are already established keep running.
+func (h *Handler) SetPolicy(p Policy) {
+	h.policy.Store(&p)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +77,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	agent := proxyAuthUser(r.Header.Get("Proxy-Authorization"))
-	if allow, ok := h.Policy.allowHostsFor(agent); ok {
+	if allow, ok := h.Policy().allowHostsFor(agent); ok {
 		ctx = context.WithValue(ctx, allowHostsKey{}, allow)
 	}
 	r = r.WithContext(ctx)
@@ -149,11 +163,12 @@ func (h *Handler) dialSafe(ctx context.Context, network, addr string) (net.Conn,
 	if err != nil {
 		return nil, fmt.Errorf("invalid address %q: %w", addr, err)
 	}
-	if !h.Policy.hostAllowed(ctx, host) {
+	pol := h.Policy()
+	if !pol.hostAllowed(ctx, host) {
 		return nil, fmt.Errorf("host %q not in allowlist", host)
 	}
 
-	ips, err := h.Policy.resolve(ctx, host)
+	ips, err := pol.resolve(ctx, host)
 	if err != nil {
 		return nil, fmt.Errorf("resolve %q: %w", host, err)
 	}

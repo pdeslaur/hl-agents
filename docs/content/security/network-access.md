@@ -67,14 +67,7 @@ Include everything the agent needs, such as its model's API, its sign-in pages a
 
 **An allowed host can still receive your data.** An agent that can reach `github.com` can send what it reads to any repository its credentials can write to.
 
-**Restart the proxy after you change `allowHosts`.** It reads the list only when it starts, and `hl host apply` doesn't restart it for this change. This interrupts the connections of running agents. On the host:
-
-```bash
-sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
-  systemctl --user restart hl-agents-proxy.service
-```
-
-**`allowHosts` only works for agents in the fleet module.** Agents that you deploy on their own with `hl agent apply`, which is newer than v0.2.0, the latest release, are in files that the proxy doesn't read. Their `allowHosts` has no effect, so they can reach every public host.
+**Changes take effect without a restart.** The proxy reads `allowHosts` from `fleet.json` and from the files that `hl agent apply` writes, and checks them for changes every 5 seconds. A change applies to new connections. A tunnel that is already open stays open until it closes. If a changed file can't be read, the proxy keeps the last list that worked and logs the error.
 
 ## See what agents connect to
 
