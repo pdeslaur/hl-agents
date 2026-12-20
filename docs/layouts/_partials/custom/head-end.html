@@ -1,0 +1,4 @@
+{{- /* Redirect a page that sets "redirect" in its front matter. */ -}}
+{{- with .Params.redirect -}}
+  <meta http-equiv="refresh" content="0; url={{ relref $ . }}" />
+{{- end -}}
