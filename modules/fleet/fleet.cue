@@ -69,8 +69,8 @@ import "github.com/pdeslaur/hl/schema"
 	usageLimit?:   #UsageLimit
 	keepOpen: *true | bool
 	// How long the agent stays finished before hl-agentd closes its session,
-	// as a Go duration, so the next run doesn't wait for ttl. A person
-	// attached to the session, or the agent starting again, restarts the wait.
+	// as a Go duration, so the next run doesn't wait for ttl. The agent
+	// starting again, such as after a prompt, restarts the wait.
 	// "off" leaves finished sessions open until the agent exits or ttl.
 	closeAfter: *"2m" | "off" | string
 	oauth?:   #OAuthMount

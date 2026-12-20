@@ -44,8 +44,7 @@ type RunRequest struct {
 	QuestionDir string
 	// FinishDir is mounted at finish.GuestDir for the agent's CLI to report
 	// that it's finished. The session is closed once it has stayed finished
-	// for CloseAfter, unless a person is in it. Neither closes anything when
-	// unset.
+	// for CloseAfter. Neither closes anything when unset.
 	FinishDir  string
 	CloseAfter time.Duration
 	// Transcripts mounts the run's own transcript folder read-write.
@@ -240,8 +239,12 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 }
 
 // waitOrClose runs rex wait, and closes the session once the agent has stayed
-// finished for req.CloseAfter with no person in the session. closed reports
-// whether it did.
+// finished for req.CloseAfter. closed reports whether it did.
+//
+// Clients attached to the session don't keep it open: the Rex app attaches to
+// every session on a server, whether or not anyone is looking at it. A person
+// who sends the agent a prompt starts it working again, which restarts the
+// wait; text typed but not sent is lost when the session closes.
 func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitArgs []string, sessionID string, req RunRequest) (exitCode int, closed bool, err error) {
 	type waited struct {
 		code int
@@ -275,12 +278,6 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 		if !watch.Due(now()) {
 			continue
 		}
-		// Typing needs a client in the session, so one being there counts as
-		// activity, and so does not being able to tell.
-		if r.personAttached(ctx, execFn, sessionID) {
-			watch.Active(now())
-			continue
-		}
 		if _, code, err := execFn(ctx, r.rexBin(), "kill", sessionID); err != nil {
 			// The process may have just exited and taken the session along.
 			select {
@@ -297,33 +294,6 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 			return 0, true, nil
 		}
 	}
-}
-
-// personAttached reports whether a client other than the rex CLI is attached
-// to the session, or whether that can't be told. The rex CLI has no
-// interactive attach, so a person typing uses another client, such as the Rex
-// app, while the CLI is only scripts, this check included.
-func (r *RexKrunRunner) personAttached(ctx context.Context, execFn ExecFunc, sessionID string) bool {
-	out, _, err := execFn(ctx, r.rexBin(), "session", "inspect", sessionID, "--json")
-	if err != nil {
-		return true
-	}
-	var session struct {
-		Clients []struct {
-			Info struct {
-				Kind string `json:"kind"`
-			} `json:"info"`
-		} `json:"clients"`
-	}
-	if err := json.Unmarshal(out, &session); err != nil {
-		return true
-	}
-	for _, c := range session.Clients {
-		if c.Info.Kind != "cli" {
-			return true
-		}
-	}
-	return false
 }
 
 // buildNewArgs builds the rex new argv. envFile, when non-empty, is passed to
