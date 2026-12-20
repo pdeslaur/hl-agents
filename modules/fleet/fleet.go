@@ -35,31 +35,36 @@ type OAuthMount struct {
 
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
-	Image      string      `json:"image"`
-	Command    []string    `json:"command"`
-	Repos      []string    `json:"repos"`
-	TTL        string      `json:"ttl"`
-	DailyCap   int         `json:"dailyCap"`
-	KeepOpen   bool        `json:"keepOpen"`
-	OAuth      *OAuthMount `json:"oauth,omitempty"`
-	AllowHosts []string    `json:"allowHosts,omitempty"`
-	Schedule   string      `json:"schedule,omitempty"`
+	Image       string      `json:"image"`
+	Command     []string    `json:"command"`
+	Repos       []string    `json:"repos"`
+	TTL         string      `json:"ttl"`
+	DailyCap    int         `json:"dailyCap"`
+	KeepOpen    bool        `json:"keepOpen"`
+	OAuth       *OAuthMount `json:"oauth,omitempty"`
+	STSIdentity string      `json:"stsIdentity,omitempty"`
+	AllowHosts  []string    `json:"allowHosts,omitempty"`
+	Schedule    string      `json:"schedule,omitempty"`
 }
 
 // Fleet mirrors #Fleet in fleet.cue.
 type Fleet struct {
-	User       string           `json:"user"`
-	UID        int              `json:"uid"`
-	Home       string           `json:"home"`
-	Network    string           `json:"network"`
+	User              string           `json:"user"`
+	UID               int              `json:"uid"`
+	Home              string           `json:"home"`
+	Network           string           `json:"network"`
 	ProxyPort         int              `json:"proxyPort"`
 	ProxyImage        string           `json:"proxyImage"`
 	Tailscale         bool             `json:"tailscale"`
 	TailscaleHostname string           `json:"tailscaleHostname,omitempty"`
+	SPIFFE            bool             `json:"spiffe"`
 	Rex               bundle.Artifact  `json:"rex"`
-	Dispatcher *bundle.Artifact `json:"dispatcher,omitempty"`
-	Agents     map[string]Agent `json:"agents"`
+	Dispatcher        *bundle.Artifact `json:"dispatcher,omitempty"`
+	Agents            map[string]Agent `json:"agents"`
 }
+
+// Needs asks for the host's SPIRE agent when SPIFFE is enabled.
+func (f *Fleet) Needs() modules.Needs { return modules.Needs{SPIFFE: f.SPIFFE} }
 
 // Config is the compiled policy written to <home>/config/fleet.json for
 // hl-agentd and hl-agents-proxy.
@@ -210,6 +215,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		SockPath          string
 		Tailscale         bool
 		TailscaleHostname string
+		SPIFFE            bool
 	}{
 		RexPath:           rexPath,
 		AgentdPath:        agentdPath,
@@ -220,6 +226,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		SockPath:          path.Join(f.Home, "hl-agentd.sock"),
 		Tailscale:         f.Tailscale,
 		TailscaleHostname: tsHost,
+		SPIFFE:            f.SPIFFE,
 	}
 
 	if err := b.Template(bundle.File{

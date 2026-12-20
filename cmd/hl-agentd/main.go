@@ -18,6 +18,7 @@ import (
 	"github.com/sethvargo/go-envconfig"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
@@ -25,14 +26,16 @@ import (
 )
 
 type envConfig struct {
-	FleetConfig string `env:"FLEET_CONFIG,required"`
-	RexBin      string `env:"REX_BIN,default=/usr/local/bin/rex"`
-	PodmanBin   string `env:"PODMAN_BIN,default=/usr/bin/podman"`
-	KrunBin     string `env:"KRUN_BIN,default=/usr/bin/krun"`
-	GitBin      string `env:"GIT_BIN,default=/usr/bin/git"`
-	ProxyHost   string `env:"PROXY_HOST,default=hl-agents-proxy"`
-	ProxyURL    string `env:"PROXY_URL"`
-	APISock     string `env:"API_SOCK,default=/tmp/hl-agentd.sock"`
+	FleetConfig  string `env:"FLEET_CONFIG,required"`
+	RexBin       string `env:"REX_BIN,default=/usr/local/bin/rex"`
+	PodmanBin    string `env:"PODMAN_BIN,default=/usr/bin/podman"`
+	KrunBin      string `env:"KRUN_BIN,default=/usr/bin/krun"`
+	GitBin       string `env:"GIT_BIN,default=/usr/bin/git"`
+	ProxyHost    string `env:"PROXY_HOST,default=hl-agents-proxy"`
+	ProxyURL     string `env:"PROXY_URL"`
+	APISock      string `env:"API_SOCK,default=/tmp/hl-agentd.sock"`
+	SPIFFESocket string `env:"SPIFFE_ENDPOINT_SOCKET"`
+	OctoSTSURL   string `env:"OCTO_STS_URL,default=https://octo-sts.dev"`
 }
 
 func main() {
@@ -61,6 +64,14 @@ func main() {
 		log.Fatalf("open quota store: %v", err)
 	}
 
+	var ghAuth githubauth.Minter
+	if env.SPIFFESocket != "" {
+		ghAuth = &githubauth.SPIREMinter{
+			Socket: env.SPIFFESocket,
+			STSURL: env.OctoSTSURL,
+		}
+	}
+
 	srv := &dispatcher.Server{
 		Config: cfg,
 		Runner: &runner.RexKrunRunner{
@@ -73,8 +84,9 @@ func main() {
 			Root:   cfg.WorkDir,
 			GitBin: env.GitBin,
 		},
-		ProxyHost: env.ProxyHost,
-		ProxyURL:  env.ProxyURL,
+		GitHubAuth: ghAuth,
+		ProxyHost:  env.ProxyHost,
+		ProxyURL:   env.ProxyURL,
 	}
 	srv.StartScheduler(ctx)
 

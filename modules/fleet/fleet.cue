@@ -11,12 +11,15 @@ import "github.com/pdeslaur/hl/schema"
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
 	image: schema.#Image
-	command: [...string] | *["claude"]
+	command: [...string] | *[]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 	ttl:      *"30m" | string
 	dailyCap: *10 | (int & >=1)
 	keepOpen: *true | bool
 	oauth?:   #OAuthMount
+	// Optional octo-sts trust policy identity (in <owner>/.github) used by
+	// hl-agentd to mint per-run GitHub tokens via the host SPIRE agent.
+	stsIdentity?: string
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]
@@ -34,9 +37,16 @@ import "github.com/pdeslaur/hl/schema"
 	network:    *"hl-agents" | string
 	proxyPort:  *3128 | (int & >=1024 & <=65535)
 	proxyImage: schema.#Image | *"ghcr.io/pdeslaur/hl-agents/proxy:latest"
-	tailscale:  *true | bool
+	tailscale: *true | bool
 	// Tailnet device name when tailscale is enabled. Defaults to "<host>-agents".
 	tailscaleHostname?: string
+	// When true, registers the fleet user's systemd slice as a SPIRE workload
+	// (spiffe://<trustDomain>/host/<host>/<user>) and exposes the host SPIRE
+	// Workload API socket to hl-agentd for octo-sts GitHub token minting.
+	spiffe: *false | bool
+	if spiffe {
+		#exports: spiffe: workloads: (user): "user@\(uid).service"
+	}
 
 	// Rex release binary installed to /usr/local/bin/rex.
 	rex: schema.#Artifact | *{

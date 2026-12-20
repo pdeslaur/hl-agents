@@ -16,6 +16,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
@@ -58,12 +59,13 @@ var ErrQuotaExceeded = errors.New("daily quota exceeded")
 
 // Server handles agent dispatch requests and scheduled sweeps.
 type Server struct {
-	Config    fleet.Config
-	Runner    runner.Runner
-	Quotas    *quota.Store
-	Worktrees *worktree.Manager
-	ProxyHost string
-	ProxyURL  string
+	Config     fleet.Config
+	Runner     runner.Runner
+	Quotas     *quota.Store
+	Worktrees  *worktree.Manager
+	GitHubAuth githubauth.Minter
+	ProxyHost  string
+	ProxyURL   string
 
 	mu      sync.Mutex
 	runs    []*RunRecord
@@ -308,12 +310,33 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	defer s.recordEnd(p.record)
 	log := clog.FromContext(ctx)
 
+	var ghToken string
+	var extraEnv map[string]string
+	if p.agent.STSIdentity != "" && p.repo != "" {
+		if s.GitHubAuth == nil {
+			s.finish(p.record, "failed", 1, fmt.Errorf("agent %q sets stsIdentity %q but SPIRE GitHub auth is not configured", p.record.Agent, p.agent.STSIdentity))
+			return
+		}
+		var err error
+		ghToken, err = s.GitHubAuth.Token(ctx, p.repo, p.agent.STSIdentity)
+		if err != nil {
+			s.finish(p.record, "failed", 1, fmt.Errorf("mint github token: %w", err))
+			return
+		}
+		extraEnv = map[string]string{
+			"GH_TOKEN":           ghToken,
+			"GIT_CONFIG_COUNT":   "1",
+			"GIT_CONFIG_KEY_0":   "credential.https://github.com.helper",
+			"GIT_CONFIG_VALUE_0": "!gh auth git-credential",
+		}
+	}
+
 	workDir := p.workDir
 	var cleanup func() error
 	if workDir == "" {
 		if p.repo != "" && s.Worktrees != nil {
 			var err error
-			workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.label)
+			workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.label, ghToken)
 			if err != nil {
 				s.finish(p.record, "failed", 1, err)
 				return
@@ -361,6 +384,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		TTL:      p.ttl,
 		KeepOpen: p.agent.KeepOpen,
 		OAuth:    oauth,
+		ExtraEnv: extraEnv,
 	})
 
 	s.mu.Lock()

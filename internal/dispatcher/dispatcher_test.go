@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pdeslaur/hl-agents/internal/quota"
@@ -94,4 +96,114 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &runs); err != nil || len(runs) != 1 || runs[0].Status != "succeeded" {
 		t.Fatalf("runs = %+v, err = %v", runs, err)
 	}
+}
+
+type fakeMinter struct {
+	token string
+	err   error
+	repo  string
+	ident string
+}
+
+func (f *fakeMinter) Token(_ context.Context, repo, identity string) (string, error) {
+	f.repo = repo
+	f.ident = identity
+	return f.token, f.err
+}
+
+func TestDispatchGitHubAuth(t *testing.T) {
+	t.Run("mints token and injects git credential env", func(t *testing.T) {
+		dir := t.TempDir()
+		fr := &fakeRunner{
+			result: runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: 0},
+		}
+		fm := &fakeMinter{token: "ghs_ephemeral"}
+		srv := &Server{
+			Config: fleet.Config{
+				Host:      "mini01",
+				Network:   "hl-agents",
+				ProxyPort: 3128,
+				WorkDir:   filepath.Join(dir, "work"),
+				Agents: map[string]fleet.Agent{
+					"claude": {
+						Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+						Repos:       []string{"pdeslaur/hl-agents"},
+						TTL:         "10m",
+						DailyCap:    5,
+						STSIdentity: "hl-agents",
+					},
+				},
+			},
+			Runner:     fr,
+			GitHubAuth: fm,
+		}
+
+		rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "claude", Label: "run-1"})
+		if err != nil {
+			t.Fatalf("Dispatch() error = %v", err)
+		}
+		if rec.Status != "succeeded" {
+			t.Fatalf("status = %q, err = %q", rec.Status, rec.Error)
+		}
+		if fm.repo != "pdeslaur/hl-agents" || fm.ident != "hl-agents" {
+			t.Errorf("minter called with repo=%q ident=%q", fm.repo, fm.ident)
+		}
+		if fr.lastReq.ExtraEnv["GH_TOKEN"] != "ghs_ephemeral" {
+			t.Errorf("GH_TOKEN = %q, want ghs_ephemeral", fr.lastReq.ExtraEnv["GH_TOKEN"])
+		}
+		if fr.lastReq.ExtraEnv["GIT_CONFIG_COUNT"] != "1" ||
+			fr.lastReq.ExtraEnv["GIT_CONFIG_KEY_0"] != "credential.https://github.com.helper" ||
+			fr.lastReq.ExtraEnv["GIT_CONFIG_VALUE_0"] != "!gh auth git-credential" {
+			t.Errorf("unexpected git config env: %+v", fr.lastReq.ExtraEnv)
+		}
+	})
+
+	t.Run("fails when minter is not configured", func(t *testing.T) {
+		dir := t.TempDir()
+		srv := &Server{
+			Config: fleet.Config{
+				WorkDir: filepath.Join(dir, "work"),
+				Agents: map[string]fleet.Agent{
+					"claude": {
+						Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+						Repos:       []string{"pdeslaur/hl-agents"},
+						STSIdentity: "hl-agents",
+					},
+				},
+			},
+			Runner: &fakeRunner{},
+		}
+		rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "claude", Label: "run-2"})
+		if err != nil {
+			t.Fatalf("Dispatch() error = %v", err)
+		}
+		if rec.Status != "failed" || !strings.Contains(rec.Error, "SPIRE GitHub auth is not configured") {
+			t.Fatalf("expected missing minter failure, got %+v", rec)
+		}
+	})
+
+	t.Run("fails when minter returns error", func(t *testing.T) {
+		dir := t.TempDir()
+		srv := &Server{
+			Config: fleet.Config{
+				WorkDir: filepath.Join(dir, "work"),
+				Agents: map[string]fleet.Agent{
+					"claude": {
+						Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+						Repos:       []string{"pdeslaur/hl-agents"},
+						STSIdentity: "hl-agents",
+					},
+				},
+			},
+			Runner:     &fakeRunner{},
+			GitHubAuth: &fakeMinter{err: errors.New("octo-sts 403")},
+		}
+		rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "claude", Label: "run-3"})
+		if err != nil {
+			t.Fatalf("Dispatch() error = %v", err)
+		}
+		if rec.Status != "failed" || !strings.Contains(rec.Error, "octo-sts 403") {
+			t.Fatalf("expected minter failure, got %+v", rec)
+		}
+	})
 }
