@@ -197,25 +197,30 @@ func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval
 				log.Info("skipping scheduled run: agent already running", "agent", agentName)
 				continue
 			}
-			rec, err := s.Reconcile(ctx, agentName, false)
-			if errors.Is(err, ErrQuotaExceeded) {
-				log.Info("skipping scheduled run: daily quota reached", "agent", agentName)
-				continue
-			}
-			if errors.Is(err, ErrUsageLimitReached) {
-				log.Info("skipping scheduled run", "agent", agentName, "reason", err)
-				continue
-			}
-			if err != nil {
-				log.Error("scheduled run failed", "agent", agentName, "err", err)
-				continue
-			}
-			if rec == nil {
-				log.Info("scheduled sweep found no actionable work", "agent", agentName)
-				continue
-			}
-			log.Info("scheduled run completed", "agent", agentName, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode)
+			s.runScheduled(ctx, agentName)
+			// The ticker keeps one tick pending while the run is in progress, so a
+			// run longer than the interval would otherwise start another sweep
+			// right away. Reset drops that tick and waits a full interval.
+			ticker.Reset(interval)
 		}
+	}
+}
+
+// runScheduled performs one scheduled sweep for agentName and logs the outcome.
+func (s *Server) runScheduled(ctx context.Context, agentName string) {
+	log := clog.FromContext(ctx)
+	rec, err := s.Reconcile(ctx, agentName, false)
+	switch {
+	case errors.Is(err, ErrQuotaExceeded):
+		log.Info("skipping scheduled run: daily quota reached", "agent", agentName)
+	case errors.Is(err, ErrUsageLimitReached):
+		log.Info("skipping scheduled run", "agent", agentName, "reason", err)
+	case err != nil:
+		log.Error("scheduled run failed", "agent", agentName, "err", err)
+	case rec == nil:
+		log.Info("scheduled sweep found no actionable work", "agent", agentName)
+	default:
+		log.Info("scheduled run completed", "agent", agentName, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode)
 	}
 }
 
