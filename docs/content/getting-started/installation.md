@@ -32,7 +32,9 @@ go build -o hl ./cmd/hl
 sudo install hl /usr/local/bin/hl
 ```
 
-**Don't skip `go generate`.** It cross-compiles the helper programs that `hl` copies to your hosts. Without them, `hl check` works but `hl` can't deploy to a host.
+**Don't skip `go generate`.** It cross-compiles the programs that `hl` installs on your hosts, including `hl-agentd` and `hl-agentctl`, and embeds them in the binary. Without them, `hl check` works but `hl` can't deploy to a host.
+
+**The embedded `hl-agentd` and `hl-agentctl` match your checkout.** To upgrade them, pull the new version, build `hl` again and apply your hosts.
 
 ## Add the module to your own `hl` binary
 
@@ -57,7 +59,19 @@ import (
 func main() { cli.Main() }
 ```
 
-The import registers the `agents.fleet` module and the CUE package that your spec imports. Keep the code that embeds the helper programs in your binary, then rebuild it as you normally do.
+The import registers the `agents.fleet` module and the CUE package that your spec imports.
+
+Your binary also has to embed `hl-agentd` and `hl-agentctl`, like it embeds `hl-agent`:
+
+1. Add the two commands as tools, so that Go can build them from your module:
+
+   ```bash
+   go get -tool github.com/pdeslaur/hl-agents/cmd/hl-agentd
+   go get -tool github.com/pdeslaur/hl-agents/cmd/hl-agentctl
+   ```
+
+2. Copy the `go:generate` lines for `hl-agentd` and `hl-agentctl` from [`cmd/hl/agentbin.go`](https://github.com/pdeslaur/hl-agents/blob/main/cmd/hl/agentbin.go) next to your own. They write to `bin/`, which must be in the files you pass to `hl.RegisterAgentBins`.
+3. Run `go generate`, then build your binary as you normally do.
 
 ## Next step
 
