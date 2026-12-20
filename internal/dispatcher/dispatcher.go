@@ -75,9 +75,16 @@ type Server struct {
 	ProxyHost  string
 	ProxyURL   string
 
-	mu      sync.Mutex
-	runs    []*RunRecord
-	running map[string]int
+	mu         sync.Mutex
+	runs       []*RunRecord
+	running    map[string]int
+	schedCtx   context.Context
+	schedulers map[string]schedulerEntry
+}
+
+type schedulerEntry struct {
+	interval time.Duration
+	cancel   context.CancelFunc
 }
 
 const maxRunHistory = 100
@@ -102,7 +109,35 @@ func (s *Server) Handler(baseCtx context.Context) http.Handler {
 
 // StartScheduler starts background tickers for agents with a duration Schedule.
 func (s *Server) StartScheduler(ctx context.Context) {
-	log := clog.FromContext(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.schedCtx = ctx
+	s.reconcileSchedulersLocked(ctx)
+}
+
+// UpdateAgents atomically replaces the active agent definitions and reconciles
+// scheduled loops without interrupting in-flight microVM runs.
+func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent) {
+	copied := make(map[string]fleet.Agent, len(agents))
+	for k, v := range agents {
+		copied[k] = v
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Config.Agents = copied
+	if s.schedCtx != nil {
+		s.reconcileSchedulersLocked(s.schedCtx)
+	}
+	clog.FromContext(ctx).Info("reloaded agent config", "agents", len(copied))
+}
+
+func (s *Server) reconcileSchedulersLocked(baseCtx context.Context) {
+	log := clog.FromContext(baseCtx)
+	if s.schedulers == nil {
+		s.schedulers = map[string]schedulerEntry{}
+	}
+
+	desired := map[string]time.Duration{}
 	for name, agent := range s.Config.Agents {
 		if agent.Schedule == "" {
 			continue
@@ -112,8 +147,32 @@ func (s *Server) StartScheduler(ctx context.Context) {
 			log.Warn("ignoring invalid agent schedule", "agent", name, "schedule", agent.Schedule)
 			continue
 		}
-		go s.runScheduleLoop(ctx, name, interval)
+		desired[name] = interval
 	}
+
+	for name, entry := range s.schedulers {
+		if want, ok := desired[name]; !ok || want != entry.interval {
+			entry.cancel()
+			delete(s.schedulers, name)
+			log.Info("scheduled agent stopped", "agent", name)
+		}
+	}
+
+	for name, interval := range desired {
+		if _, ok := s.schedulers[name]; ok {
+			continue
+		}
+		childCtx, cancel := context.WithCancel(baseCtx)
+		s.schedulers[name] = schedulerEntry{interval: interval, cancel: cancel}
+		go s.runScheduleLoop(childCtx, name, interval)
+	}
+}
+
+func (s *Server) agentConfig(name string) (fleet.Agent, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.Config.Agents[name]
+	return a, ok
 }
 
 func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval time.Duration) {
@@ -239,7 +298,7 @@ func (s *Server) handleReconcile(baseCtx context.Context, w http.ResponseWriter,
 // issues) and dispatches a microVM run only when actionable work is found.
 // It returns (nil, nil) when no work is pending or the agent is already running.
 func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*RunRecord, error) {
-	agent, ok := s.Config.Agents[agentName]
+	agent, ok := s.agentConfig(agentName)
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, agentName)
 	}
@@ -365,7 +424,7 @@ type preparedRun struct {
 }
 
 func (s *Server) prepare(req DispatchRequest) (*preparedRun, error) {
-	agent, ok := s.Config.Agents[req.Agent]
+	agent, ok := s.agentConfig(req.Agent)
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, req.Agent)
 	}

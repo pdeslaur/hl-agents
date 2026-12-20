@@ -1,0 +1,87 @@
+package agent
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pdeslaur/hl/bundle"
+	"github.com/pdeslaur/hl/modules"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+func TestRender(t *testing.T) {
+	a := &Agent{
+		Name: "issue-worker",
+		Host: "mini01",
+		User: "agents",
+		Home: "/var/lib/hl-agents",
+		Agent: fleet.Agent{
+			Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+			Command:     []string{"--permission-mode", "auto"},
+			Repos:       []string{"pdeslaur/hl-agents"},
+			TTL:         "30m",
+			DailyCap:    6,
+			KeepOpen:    true,
+			STSIdentity: "hl-agents-issue-worker",
+			Schedule:    "1h",
+			Trigger:     &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
+			Prompt:      "Work on #{{.Issue.Number}} in {{.Repo}}",
+		},
+	}
+
+	b := &bundle.Bundle{Host: "mini01", Scope: "issue-worker"}
+	bld := modules.NewBuilder(b, "issue-worker", map[string]string{})
+	h := modules.Host{Name: "mini01", Platform: bundle.Platform{Arch: "amd64", Init: bundle.Systemd}}
+	if err := a.Render(h, bld); err != nil {
+		t.Fatal(err)
+	}
+	if err := bld.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Units) != 0 || len(b.Users) != 0 || len(b.Dirs) != 0 {
+		t.Errorf("unexpected host-level resources: units=%d users=%d dirs=%d", len(b.Units), len(b.Users), len(b.Dirs))
+	}
+	if len(b.Files) != 1 {
+		t.Fatalf("files = %d, want 1", len(b.Files))
+	}
+	f := b.Files[0]
+	if f.Path != "/var/lib/hl-agents/config/agents/issue-worker.json" {
+		t.Errorf("path = %q", f.Path)
+	}
+	if f.Owner != "agents:agents" || f.Mode != 0o644 {
+		t.Errorf("owner/mode = %s/%o", f.Owner, f.Mode)
+	}
+	wantTrigger := []string{"systemctl", "--user", "-M", "agents@", "reload", "hl-agentd.service"}
+	if !slices.Equal(f.Trigger, wantTrigger) {
+		t.Errorf("trigger = %v, want %v", f.Trigger, wantTrigger)
+	}
+	var got fleet.Agent
+	if err := json.Unmarshal([]byte(f.Parts[0].Text), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Image != a.Image || got.DailyCap != 6 || got.Schedule != "1h" {
+		t.Errorf("unmarshaled = %+v", got)
+	}
+}
+
+func TestRenderRejectsInvalidPromptAndInit(t *testing.T) {
+	a := &Agent{
+		Name:  "bad",
+		User:  "agents",
+		Home:  "/var/lib/hl-agents",
+		Agent: fleet.Agent{Prompt: "{{.Unclosed"},
+	}
+	b := &bundle.Bundle{Host: "mini01", Scope: "bad"}
+	err := a.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, modules.NewBuilder(b, "bad", map[string]string{}))
+	if err == nil || !strings.Contains(err.Error(), "invalid prompt template") {
+		t.Errorf("err = %v, want invalid prompt template", err)
+	}
+
+	a.Prompt = ""
+	err = a.Render(modules.Host{Name: "kvm01", Platform: bundle.Platform{Init: bundle.InitD}}, modules.NewBuilder(b, "bad", map[string]string{}))
+	if err == nil || !strings.Contains(err.Error(), "requires systemd") {
+		t.Errorf("err = %v, want requires systemd", err)
+	}
+}

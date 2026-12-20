@@ -4,13 +4,15 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -46,13 +48,9 @@ func main() {
 	var env envConfig
 	envconfig.MustProcess(ctx, &env)
 
-	raw, err := os.ReadFile(env.FleetConfig)
+	cfg, err := fleet.LoadConfig(env.FleetConfig)
 	if err != nil {
-		log.Fatalf("read fleet config %s: %v", env.FleetConfig, err)
-	}
-	var cfg fleet.Config
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		log.Fatalf("parse fleet config %s: %v", env.FleetConfig, err)
+		log.Fatalf("%v", err)
 	}
 
 	stateDir := cfg.StateDir
@@ -89,6 +87,7 @@ func main() {
 		ProxyURL:   env.ProxyURL,
 	}
 	srv.StartScheduler(ctx)
+	go watchConfig(ctx, env.FleetConfig, srv)
 
 	_ = os.Remove(env.APISock)
 	if err := os.MkdirAll(filepath.Dir(env.APISock), 0o750); err != nil {
@@ -123,4 +122,66 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = apiSrv.Shutdown(shutCtx)
+}
+
+// watchConfig reloads agent definitions immediately on SIGHUP (triggered by
+// `hl agent apply`) and also polls fleet.json + config/agents/*.json so file
+// removals (e.g. `hl agent remove`) take effect without restarting hl-agentd.
+func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) {
+	log := clog.FromContext(ctx)
+	sighup := make(chan os.Signal, 1)
+	signal.Notify(sighup, syscall.SIGHUP)
+	defer signal.Stop(sighup)
+
+	lastFP := configFingerprint(fleetPath)
+	reload := func(force bool) {
+		fp := configFingerprint(fleetPath)
+		if !force && fp == lastFP {
+			return
+		}
+		cfg, err := fleet.LoadConfig(fleetPath)
+		if err != nil {
+			log.Error("reload agent config failed", "err", err)
+			return
+		}
+		lastFP = fp
+		srv.UpdateAgents(ctx, cfg.Agents)
+	}
+
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-sighup:
+			reload(true)
+		case <-ticker.C:
+			reload(false)
+		}
+	}
+}
+
+func configFingerprint(fleetPath string) string {
+	var parts []string
+	if fi, err := os.Stat(fleetPath); err == nil {
+		parts = append(parts, fmt.Sprintf("fleet:%d:%d", fi.Size(), fi.ModTime().UnixNano()))
+	}
+	agentsDir := filepath.Join(filepath.Dir(fleetPath), "agents")
+	entries, err := os.ReadDir(agentsDir)
+	if err == nil {
+		var names []string
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+				names = append(names, e.Name())
+			}
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if fi, err := os.Stat(filepath.Join(agentsDir, name)); err == nil {
+				parts = append(parts, fmt.Sprintf("%s:%d:%d", name, fi.Size(), fi.ModTime().UnixNano()))
+			}
+		}
+	}
+	return strings.Join(parts, "|")
 }

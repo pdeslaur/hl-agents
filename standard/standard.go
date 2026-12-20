@@ -6,6 +6,7 @@ import (
 	// Register the embedded CUE module.
 	_ "github.com/pdeslaur/hl-agents"
 
-	// Host modules.
+	// Host and workload modules.
+	_ "github.com/pdeslaur/hl-agents/modules/agent"
 	_ "github.com/pdeslaur/hl-agents/modules/fleet"
 )
