@@ -177,3 +177,61 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 		t.Fatalf("NextIssue() = %+v, want #6 by stranger", iss)
 	}
 }
+
+func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
+	src := &GitHubIssuesSource{
+		Filter: IssueFilter{Label: "agent"},
+		Poller: &GitHubPoller{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/repos/o/good/issues":
+					return jsonResp(http.StatusOK, `[{"number": 5, "title": "t"}]`), nil
+				case "/repos/o/good/pulls":
+					return jsonResp(http.StatusOK, `[]`), nil
+				}
+				return jsonResp(http.StatusInternalServerError, `boom`), nil
+			})},
+		},
+	}
+	tokenFor := func(_ context.Context, repo string) (string, error) {
+		if repo == "o/notoken" {
+			return "", io.ErrUnexpectedEOF
+		}
+		return "tok", nil
+	}
+	item, err := src.Next(context.Background(), []string{"o/notoken", "o/bad", "o/good"}, tokenFor, nil)
+	if err != nil {
+		t.Fatalf("Next() error = %v, want nil", err)
+	}
+	if item == nil || item.Repo != "o/good" || item.Issue.Number != 5 {
+		t.Fatalf("Next() = %+v, want issue 5 in o/good", item)
+	}
+
+}
+
+func TestGitHubIssuesSourceAllFail(t *testing.T) {
+	src := &GitHubIssuesSource{
+		Poller: &GitHubPoller{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return jsonResp(http.StatusForbidden, `rate limit exceeded`), nil
+			})},
+		},
+	}
+	tokenFor := func(_ context.Context, repo string) (string, error) {
+		if repo == "o/notoken" {
+			return "", io.ErrUnexpectedEOF
+		}
+		return "tok", nil
+	}
+	item, err := src.Next(context.Background(), []string{"o/notoken", "o/a"}, tokenFor, nil)
+	if err == nil || item != nil {
+		t.Fatalf("Next() = %+v, %v; want error", item, err)
+	}
+	for _, want := range []string{"mint token o/notoken", "rate limit exceeded"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err, want)
+		}
+	}
+}

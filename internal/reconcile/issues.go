@@ -3,6 +3,7 @@ package reconcile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -59,6 +60,8 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 	if poller == nil {
 		poller = &GitHubPoller{}
 	}
+	var errs []error
+	polled := false
 	for _, repo := range repos {
 		var tok string
 		if tokenFor != nil {
@@ -66,14 +69,17 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 			tok, err = tokenFor(ctx, repo)
 			if err != nil {
 				log.Warn("githubIssues trigger: mint token failed", "repo", repo, "err", err)
+				errs = append(errs, fmt.Errorf("mint token %s: %w", repo, err))
 				continue
 			}
 		}
 		iss, err := poller.NextIssue(ctx, repo, s.Filter, tok, skip)
 		if err != nil {
 			log.Warn("githubIssues trigger: poll failed", "repo", repo, "err", err)
+			errs = append(errs, fmt.Errorf("poll %s: %w", repo, err))
 			continue
 		}
+		polled = true
 		if iss == nil {
 			continue
 		}
@@ -84,6 +90,9 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 			Issue:  iss,
 			Data:   iss,
 		}, nil
+	}
+	if !polled && len(errs) > 0 {
+		return nil, fmt.Errorf("githubIssues trigger: all repositories failed: %w", errors.Join(errs...))
 	}
 	return nil, nil
 }
