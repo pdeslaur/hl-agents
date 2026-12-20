@@ -307,3 +307,17 @@ func (m muxTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	m.h.ServeHTTP(rec, r)
 	return rec.Result(), nil
 }
+
+func TestInstructions(t *testing.T) {
+	for _, want := range []string{EnvVar, GuestFile, "8 KiB", "## Decisions"} {
+		if !strings.Contains(Instructions, want) {
+			t.Errorf("Instructions don't mention %q", want)
+		}
+	}
+	if MaxSize != 8<<10 {
+		t.Error("Instructions give the wrong size limit")
+	}
+	if args := Args(); len(args) != 2 || args[0] != "--append-system-prompt" || args[1] != Instructions {
+		t.Errorf("Args() = %q", args)
+	}
+}

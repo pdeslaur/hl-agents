@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -319,6 +320,13 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if req.QuestionDir == "" {
 		t.Fatal("no question folder mounted")
 	}
+	// The agent learns how to ask from its system prompt, not its prompt.
+	if n := len(req.Command); n < 2 || req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != question.Instructions {
+		t.Errorf("command doesn't add the question instructions: %q", req.Command)
+	}
+	if !strings.HasPrefix(req.Command[0], "Work on #42.") {
+		t.Errorf("prompt isn't first: %q", req.Command)
+	}
 	if _, err := os.Lstat(req.QuestionDir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("question folder kept after the run: %v", err)
 	}
@@ -365,7 +373,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 		t.Errorf("decision not recorded as expected:\n%s", body)
 	}
 	fresh := r.runs()[len(r.runs())-1]
-	if !strings.Contains(fresh.Command[len(fresh.Command)-1], "option 1: --foo") {
+	if !strings.Contains(fresh.Command[0], "option 1: --foo") {
 		t.Errorf("fresh run's prompt doesn't have the answer: %q", fresh.Command)
 	}
 	if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
@@ -596,8 +604,8 @@ func TestQuestionsOff(t *testing.T) {
 			r := &askRunner{ask: "Which flag?"}
 			srv := newQuestionServer(t, t.TempDir(), agent, gh, r)
 			reconcileOnce(t, srv)
-			if runs := r.runs(); len(runs) != 1 || runs[0].QuestionDir != "" {
-				t.Fatalf("runs = %+v, want one without a question folder", runs)
+			if runs := r.runs(); len(runs) != 1 || runs[0].QuestionDir != "" || slices.Contains(runs[0].Command, "--append-system-prompt") {
+				t.Fatalf("runs = %+v, want one without a question folder or instructions", runs)
 			}
 			if posts, _ := gh.snapshot(); len(posts) != 0 || len(gh.tokens) != 0 {
 				t.Fatalf("GitHub used: posts %q, tokens %v", posts, gh.tokens)

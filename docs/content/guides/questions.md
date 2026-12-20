@@ -10,7 +10,7 @@ An agent that works on a GitHub issue can ask you one question on it, and wait f
 3. You reply with `/answer`, followed by your answer.
 4. `hl-agentd` adds the answer to the issue's description, and starts a fresh run.
 
-Questions are off by default. They only work for an agent with a [`githubIssues` trigger]({{< relref "/guides/github-issues" >}}).
+Questions are off by default. They only work for an agent with a [`githubIssues` trigger]({{< relref "/guides/github-issues" >}}), whose `command` starts Claude Code.
 
 ## Turn on questions
 
@@ -29,11 +29,6 @@ Questions are off by default. They only work for an agent with a [`githubIssues`
    		You are working on issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}
 
    		{{.Issue.Body}}
-
-   		If you can't go on without a decision from a maintainer, write one short
-   		question to the file named by $HL_AGENTS_QUESTION_FILE and stop. Give the
-   		options and your recommendation. Don't include secrets, tokens or private
-   		details: the question is posted on the issue for anyone who can read it.
    		"""
    }
    ```
@@ -64,6 +59,17 @@ Questions are off by default. They only work for an agent with a [`githubIssues`
 **`hl check` refuses some settings.** `questionIdentity` can't be the same as `stsIdentity`, and it needs a `githubIssues` trigger.
 
 ## Ask a question
+
+**Your prompt doesn't need to explain questions.** On each run on an issue, `hl-agentd` adds `--append-system-prompt` to the end of `command`, after the prompt. Those instructions tell the agent:
+
+- when to ask, and to ask one question only
+- where to write the question, and how
+- to list the options and give its recommendation
+- to leave out secrets and private details
+- to stop once it has asked
+- to follow the decisions in the issue's description on the next run
+
+**The instructions need Claude Code.** Another agent would get an option it doesn't know, so only set `questionIdentity` on agents that run `claude`.
 
 Each run on an issue has a question folder, mounted at `/run/hl-agents/question`. The agent writes its question to the file `$HL_AGENTS_QUESTION_FILE` names, which is `/run/hl-agents/question/question.md`, in Markdown.
 

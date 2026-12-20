@@ -744,6 +744,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	if q := s.openQuestions(ctx, p, ghToken); q != nil {
 		defer q.close(ctx)
 		questionDir = q.dir
+		command = append(slices.Clone(command), question.Args()...)
 		interval := s.questionPoll
 		if interval <= 0 {
 			interval = defaultQuestionPoll
