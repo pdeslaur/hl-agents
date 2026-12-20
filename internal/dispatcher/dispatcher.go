@@ -281,7 +281,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 			}
 			req.Repo = repo
 			req.Label = label
-			req.Command = append(slices.Clone(agent.Command), "-p", rendered)
+			req.Command = append(slices.Clone(agent.Command), rendered)
 		}
 		return dispatch(req)
 	}
@@ -331,7 +331,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		Agent:   agentName,
 		Repo:    item.Repo,
 		Label:   item.Label,
-		Command: append(slices.Clone(agent.Command), "-p", prompt),
+		Command: append(slices.Clone(agent.Command), prompt),
 		Async:   async,
 	})
 }

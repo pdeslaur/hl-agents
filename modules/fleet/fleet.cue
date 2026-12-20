@@ -39,9 +39,11 @@ import "github.com/pdeslaur/hl/schema"
 	// Optional work source polled by the scheduler. When set, hl-agentd only
 	// consumes quota and boots a microVM when the trigger yields actionable work.
 	trigger?: #Trigger
-	// Go text/template prompt passed to the agent CLI via `-p` on reconciled
-	// runs. Available fields: .Agent, .Repo, .Label, .Branch, .Data, and
-	// trigger-specific fields such as .Issue.{Number,Title,Body,HTMLURL}.
+	// Go text/template prompt appended to command on reconciled runs (put "-p"
+	// at the end of command for headless print mode, or omit it for interactive
+	// TUI mode with live Rex output and takeover). Available fields: .Agent,
+	// .Repo, .Label, .Branch, .Data, and trigger-specific fields such as
+	// .Issue.{Number,Title,Body,HTMLURL}.
 	prompt?: string
 	if trigger != _|_ {
 		prompt: string & != ""

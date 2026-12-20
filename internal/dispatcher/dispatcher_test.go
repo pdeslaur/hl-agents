@@ -291,7 +291,7 @@ func TestReconcileTrigger(t *testing.T) {
 	if fr.lastReq.Label != "issue-42" {
 		t.Errorf("label = %q, want issue-42", fr.lastReq.Label)
 	}
-	if len(fr.lastReq.Command) != 2 || fr.lastReq.Command[0] != "-p" || !strings.Contains(fr.lastReq.Command[1], "Closes #42") {
+	if len(fr.lastReq.Command) != 1 || !strings.Contains(fr.lastReq.Command[0], "Closes #42") {
 		t.Errorf("unexpected command: %v", fr.lastReq.Command)
 	}
 	if fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"] != "hl-agents[bot]" {
