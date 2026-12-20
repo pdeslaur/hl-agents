@@ -45,6 +45,8 @@ type Agent struct {
 	STSIdentity string      `json:"stsIdentity,omitempty"`
 	AllowHosts  []string    `json:"allowHosts,omitempty"`
 	Schedule    string      `json:"schedule,omitempty"`
+	IssueLabel  string      `json:"issueLabel,omitempty"`
+	Prompt      string      `json:"prompt,omitempty"`
 }
 
 // Fleet mirrors #Fleet in fleet.cue.

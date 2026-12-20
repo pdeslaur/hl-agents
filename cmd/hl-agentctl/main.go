@@ -43,6 +43,8 @@ func main() {
 		err = cmdRuns(client)
 	case "run":
 		err = cmdRun(client, args[1:])
+	case "reconcile":
+		err = cmdReconcile(client, args[1:])
 	default:
 		usage()
 		os.Exit(2)
@@ -54,10 +56,11 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: hl-agentctl [-sock PATH] <agents|runs|run>")
+	fmt.Fprintln(os.Stderr, "usage: hl-agentctl [-sock PATH] <agents|runs|run|reconcile>")
 	fmt.Fprintln(os.Stderr, "  agents")
 	fmt.Fprintln(os.Stderr, "  runs")
 	fmt.Fprintln(os.Stderr, "  run <agent> [-repo owner/name] [-label name] [-async] [-- command...]")
+	fmt.Fprintln(os.Stderr, "  reconcile <agent> [-async]")
 }
 
 func unixClient(sock string) *http.Client {
@@ -158,6 +161,41 @@ func cmdRun(c *http.Client, args []string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	fmt.Println(strings.TrimSpace(string(b)))
+	return nil
+}
+
+func cmdReconcile(c *http.Client, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("agent name is required")
+	}
+	agent := args[0]
+	fs := flag.NewFlagSet("reconcile", flag.ContinueOnError)
+	async := fs.Bool("async", false, "return immediately without waiting for completion")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+
+	raw, err := json.Marshal(dispatcher.ReconcileRequest{
+		Agent: agent,
+		Async: *async,
+	})
+	if err != nil {
+		return err
+	}
+	resp, err := c.Post("http://unix/reconcile", "application/json", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		fmt.Println("no actionable work")
+		return nil
+	}
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
