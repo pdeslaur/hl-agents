@@ -100,7 +100,7 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 }
 
 // GitHubPoller queries the GitHub REST API for open issues with a label that
-// do not yet have an open PR from their corresponding agent branch.
+// do not yet have an open or merged PR from their corresponding agent branch.
 type GitHubPoller struct {
 	APIURL     string
 	HTTPClient *http.Client
@@ -117,8 +117,9 @@ func BranchName(number int) string {
 }
 
 // NextIssue returns the oldest open issue in repo matching filter that does
-// not already have an open pull request from BranchName(issue.Number) and that
-// skip, when set, doesn't pass over.
+// not already have an open or merged pull request from BranchName(issue.Number)
+// and that skip, when set, doesn't pass over. A merged PR counts even while
+// GitHub still lists its issue as open, so the issue isn't worked on twice.
 // It returns (nil, nil) when no actionable issue exists.
 func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueFilter, token string, skip SkipFunc) (*Issue, error) {
 	if repo == "" {
@@ -143,6 +144,15 @@ func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueF
 			continue
 		}
 		if skip != nil && skip(repo, RunLabel(iss.Number)) {
+			continue
+		}
+		merged, err := p.mergedPR(ctx, repo, BranchName(iss.Number), token)
+		if err != nil {
+			return nil, err
+		}
+		if merged != 0 {
+			clog.FromContext(ctx).Info("githubIssues trigger: skipping issue with merged agent PR",
+				"repo", repo, "issue", iss.Number, "pr", merged)
 			continue
 		}
 		out := iss
@@ -298,6 +308,32 @@ func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token strin
 		}
 	}
 	return branches, nil
+}
+
+// mergedPR returns the number of a merged pull request from branch in repo,
+// or 0 if there is none. It only lists closed PRs whose head is branch, so the
+// cost is one small request per candidate issue.
+func (p *GitHubPoller) mergedPR(ctx context.Context, repo, branch, token string) (int, error) {
+	owner, _, _ := strings.Cut(repo, "/")
+	u := p.apiURL() + "/repos/" + repo + "/pulls?" + url.Values{
+		"state":    {"closed"},
+		"head":     {owner + ":" + branch},
+		"per_page": {"100"},
+	}.Encode()
+
+	var raw []struct {
+		Number   int     `json:"number"`
+		MergedAt *string `json:"merged_at"`
+	}
+	if err := p.getJSON(ctx, u, token, &raw); err != nil {
+		return 0, fmt.Errorf("list closed PRs %s %s: %w", repo, branch, err)
+	}
+	for _, pr := range raw {
+		if pr.MergedAt != nil && *pr.MergedAt != "" {
+			return pr.Number, nil
+		}
+	}
+	return 0, nil
 }
 
 func (p *GitHubPoller) getJSON(ctx context.Context, u, token string, dst any) error {

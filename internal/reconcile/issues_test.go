@@ -291,3 +291,77 @@ func TestGitHubIssuesSourceAllFail(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubPollerSkipsIssueWithMergedPR(t *testing.T) {
+	var closedQueries []string
+	p := &GitHubPoller{
+		APIURL: "https://api.github.example",
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/repos/pdeslaur/hl-agents/issues":
+					return jsonResp(http.StatusOK, `[
+						{"number": 30, "title": "Open PR"},
+						{"number": 31, "title": "Merged PR, issue still listed open"},
+						{"number": 32, "title": "PR closed without merging"}
+					]`), nil
+				case "/repos/pdeslaur/hl-agents/pulls":
+					q := r.URL.Query()
+					if q.Get("state") == "open" {
+						return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-30"}}]`), nil
+					}
+					if q.Get("state") != "closed" {
+						t.Errorf("state = %q, want open or closed", q.Get("state"))
+					}
+					closedQueries = append(closedQueries, q.Get("head"))
+					switch q.Get("head") {
+					case "pdeslaur:agent/issue-31":
+						return jsonResp(http.StatusOK, `[
+							{"number": 40, "merged_at": null},
+							{"number": 41, "merged_at": "2026-12-01T19:50:16Z"}
+						]`), nil
+					case "pdeslaur:agent/issue-32":
+						return jsonResp(http.StatusOK, `[{"number": 42, "merged_at": null}]`), nil
+					}
+					return jsonResp(http.StatusOK, `[]`), nil
+				default:
+					return jsonResp(http.StatusNotFound, ``), nil
+				}
+			}),
+		},
+	}
+
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	if err != nil {
+		t.Fatalf("NextIssue() error = %v", err)
+	}
+	if iss == nil || iss.Number != 32 {
+		t.Fatalf("NextIssue() = %+v, want #32", iss)
+	}
+	want := []string{"pdeslaur:agent/issue-31", "pdeslaur:agent/issue-32"}
+	if strings.Join(closedQueries, ",") != strings.Join(want, ",") {
+		t.Errorf("closed PR queries = %v, want %v", closedQueries, want)
+	}
+}
+
+func TestGitHubPollerMergedPRCheckError(t *testing.T) {
+	p := &GitHubPoller{
+		APIURL: "https://api.github.example",
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch {
+				case r.URL.Path == "/repos/o/r/issues":
+					return jsonResp(http.StatusOK, `[{"number": 1, "title": "t"}]`), nil
+				case r.URL.Query().Get("state") == "open":
+					return jsonResp(http.StatusOK, `[]`), nil
+				default:
+					return jsonResp(http.StatusInternalServerError, `boom`), nil
+				}
+			}),
+		},
+	}
+	iss, err := p.NextIssue(context.Background(), "o/r", IssueFilter{}, "", nil)
+	if err == nil || iss != nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("NextIssue() = %+v, %v; want error", iss, err)
+	}
+}

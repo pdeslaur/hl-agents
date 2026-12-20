@@ -39,7 +39,7 @@ agents: "issues": {
 
 At each interval, `hl-agentd` does a sweep. It checks the agent's repositories in the order you list them, and stops at the first one with an issue to work on.
 
-**The oldest issue goes first.** In a repository, `hl-agentd` picks the oldest open issue that has the label and no open pull request from `agent/issue-<number>`. A busy repository can hold up the ones listed after it, even if their issues are older.
+**The oldest issue goes first.** In a repository, `hl-agentd` picks the oldest open issue that has the label and no open or merged pull request from `agent/issue-<number>`. A busy repository can hold up the ones listed after it, even if their issues are older.
 
 **Each sweep starts one run at most.** The run's label is `issue-<number>` and its branch is `agent/issue-<number>`. If the agent is already running, the sweep does nothing.
 
@@ -47,13 +47,13 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 
 **Blocked issues and parents with open sub-issues are skipped.** If an issue has open "blocked by" dependencies or open sub-issues on GitHub, `hl-agentd` passes over it until those blockers or sub-issues are closed. Set `includeBlocked: true` under `trigger.githubIssues` for agents (such as issue-polishing reconcilers) that should still run on blocked or parent issues.
 
-**Long backlogs are only partly checked.** Each sweep reads the oldest 30 open issues and pull requests with the label, and the 100 newest open pull requests. If all 30 already have a pull request or are one, newer issues wait. If a repository has more than 100 open pull requests, an issue whose pull request is older than those can be picked again.
+**Long backlogs are only partly checked.** Each sweep reads the oldest 30 open issues and pull requests with the label, and the 100 newest open pull requests. For each issue it could pick, it also looks up the closed pull requests from that issue's branch. If all 30 already have a pull request or are one, newer issues wait. If a repository has more than 100 open pull requests, an issue whose pull request is older than those can be picked again.
 
 ## Issues that are picked again
 
 **A run that ends without a pull request is tried again.** The issue still matches, so a later sweep picks it up. This repeats for as long as the issue matches, and each attempt uses quota. Because the oldest issue goes first, one that keeps failing also holds up the others. Remove its label to stop it.
 
-**A pull request only counts while it's open.** If you close it without merging, or merge it and leave the issue open, the issue is picked again. Close the issue or remove its label.
+**A merged pull request counts even if the issue stays open.** Once a pull request from `agent/issue-<number>` is merged, the issue isn't picked again. A pull request closed without merging doesn't count, so its issue is picked again. Close the issue or remove its label.
 
 **Each attempt starts over.** It gets a new clone of the default branch, without the commits of an earlier attempt. If that attempt pushed its branch, GitHub can reject a normal push to it.
 
