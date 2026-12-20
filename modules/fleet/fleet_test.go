@@ -54,8 +54,8 @@ func TestRender(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 
-	if len(bnd.Packages) != 2 || bnd.Packages[0] != "podman" || bnd.Packages[1] != "crun-krun" {
-		t.Errorf("packages = %v, want [podman crun-krun]", bnd.Packages)
+	if len(bnd.Packages) != 3 || bnd.Packages[0] != "podman" || bnd.Packages[1] != "crun-krun" || bnd.Packages[2] != "git-core" {
+		t.Errorf("packages = %v, want [podman crun-krun git-core]", bnd.Packages)
 	}
 	if len(bnd.Users) != 1 || bnd.Users[0].Name != "agents" || !bnd.Users[0].Linger {
 		t.Errorf("users = %+v", bnd.Users)

@@ -118,13 +118,13 @@ func cmdRuns(c *http.Client) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "LABEL\tAGENT\tREPO\tSTATUS\tEXIT\tSESSION")
+	fmt.Fprintln(tw, "LABEL\tAGENT\tREPO\tSTATUS\tEXIT\tSESSION\tERROR")
 	for _, r := range runs {
 		repo := r.Repo
 		if repo == "" {
 			repo = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", r.Label, r.Agent, repo, r.Status, r.ExitCode, r.SessionID)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Label, r.Agent, repo, r.Status, r.ExitCode, r.SessionID, r.Error)
 	}
 	return tw.Flush()
 }
