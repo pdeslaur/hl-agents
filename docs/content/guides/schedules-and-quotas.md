@@ -48,6 +48,7 @@ A scheduled run doesn't start when:
 - **The agent is already running.** Runs that you start by hand count too.
 - **The agent reached its `dailyCap`.**
 - **The agent's plan is over its `usageLimit`.**
+- **The agent is paused**, because its last run [failed before it started](#runs-that-fail-before-the-agent-starts).
 - **Its `trigger` found no work.**
 
 `hl-agentd` logs the reason and tries again at the next interval.
@@ -66,13 +67,33 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl agents
 
 **Every way of starting a run uses the same quota.** That includes schedules, `hl-agentctl run` and `hl-agentctl reconcile`.
 
-**A run that fails still counts.** The count goes up before `hl-agentd` mints a token and clones the repository, so it isn't given back if one of those fails. A run that's refused, for example for a repository the agent may not use, doesn't count. Neither does a sweep that finds no work.
+**A run that fails still counts.** The count goes up before `hl-agentd` mints a token and clones the repository, so it isn't given back if one of those fails, even when the agent [never started](#runs-that-fail-before-the-agent-starts). A run that's refused, for example for a repository the agent may not use, doesn't count. Neither does a sweep that finds no work.
 
 **The cap counts runs, not cost.** It doesn't limit the time, tokens or money a run uses. To limit what agents take from a subscription, set a [usage limit](#usage-limit). It also doesn't limit how many runs you start at once by hand.
 
 ## Attempts on one issue
 
-**An agent works on the same issue at most twice a day.** When a run ends without a pull request, the issue still matches the `trigger`. After `dailyAttempts` runs on it, `hl-agentd` passes it over until midnight UTC and picks the next one. Runs that fail count too.
+**An agent works on the same issue at most twice a day.** When a run ends without a pull request, the issue still matches the `trigger`. After `dailyAttempts` runs on it, `hl-agentd` passes it over until midnight UTC and picks the next one. Runs that fail count too, unless they [failed before the agent started](#runs-that-fail-before-the-agent-starts).
+
+## Runs that fail before the agent starts
+
+A setup problem, such as a token that can't be minted, fails every run of the agent until you fix it. So when a run fails before the agent starts, `hl-agentd` pauses the agent instead of using up its issues' attempts.
+
+**Such a run doesn't use an attempt on its issue.** It still counts towards `dailyCap`, which limits how often a broken setup is retried. A run fails this way when:
+
+- `hl-agentd` can't mint its GitHub token, clone the repository or create its folders.
+- Rex can't create the session.
+- Podman can't start the container, and exits with `125`, `126` or `127`. A missing `oauth` file does this.
+
+**Other failures count as attempts.** When the agent may have done some work, such as when it exits with an error or reaches its `ttl`, the attempt isn't given back. That includes a Claude Code that starts but whose sign-in is rejected: it stays open until the run reaches its `ttl` or is closed.
+
+**The pause is for the agent, not one issue.** Schedules don't start the agent for 10 minutes. Each failure in a row doubles the pause, up to 2 hours. Other agents keep running. See it in the `PAUSED` column of `hl-agentctl agents`, with the error that caused it.
+
+**A run that starts ends the pause.** Once you've fixed the setup, test it with `hl-agentctl reconcile` or `hl-agentctl run`, which start the agent even while it's paused.
+
+**Restarting `hl-agentd` ends the pause too.** It isn't saved on disk.
+
+**An attempt counted the day before isn't given back.** If midnight UTC passes during the run, the new day's attempts aren't changed.
 
 ## Usage limit
 

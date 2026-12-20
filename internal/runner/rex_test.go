@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -399,5 +400,59 @@ func TestRexKrunRunnerClosingOff(t *testing.T) {
 	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", FinishDir: dir})
 	if err != nil || res.Closed || f.count("kill") != 0 {
 		t.Fatalf("Run = %+v, %v; closed with CloseAfter unset", res, err)
+	}
+}
+
+func TestRexKrunRunnerNotStarted(t *testing.T) {
+	created := []byte(`{"session_id":"session:abc","initial_windows":[{"window_id":"window:1","block_ids":["block:xyz"]}]}`)
+	exits := func(code int) ExecFunc {
+		return func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+			if args[0] == "new" {
+				return created, 0, nil
+			}
+			if code == 0 {
+				return nil, 0, nil
+			}
+			return nil, code, fmt.Errorf("exit status %d", code)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		exec  ExecFunc
+		req   RunRequest
+		start bool
+	}{
+		{name: "no image", exec: exits(0), req: RunRequest{Label: "x"}},
+		{name: "rex new fails", exec: func(context.Context, string, ...string) ([]byte, int, error) {
+			return nil, 1, errors.New("exit status 1")
+		}, req: RunRequest{Label: "x", Image: "img"}},
+		{name: "podman error", exec: exits(125), req: RunRequest{Label: "x", Image: "img"}},
+		{name: "command can't be invoked", exec: exits(126), req: RunRequest{Label: "x", Image: "img"}},
+		{name: "command not found", exec: exits(127), req: RunRequest{Label: "x", Image: "img"}},
+		{name: "agent fails", exec: exits(1), req: RunRequest{Label: "x", Image: "img"}, start: true},
+		{name: "agent succeeds", exec: exits(0), req: RunRequest{Label: "x", Image: "img"}, start: true},
+		{name: "unreadable rex new output", exec: func(context.Context, string, ...string) ([]byte, int, error) {
+			return []byte("not json"), 0, nil
+		}, req: RunRequest{Label: "x", Image: "img"}, start: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &RexKrunRunner{Exec: tc.exec}
+			_, err := r.Run(context.Background(), tc.req)
+			if got := errors.Is(err, ErrNotStarted); got == tc.start {
+				t.Fatalf("errors.Is(%v, ErrNotStarted) = %v, want %v", err, got, !tc.start)
+			}
+		})
+	}
+}
+
+func TestRexKrunRunnerCanceledRexNewMayHaveStarted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
+		cancel()
+		return nil, -1, context.Canceled
+	}}
+	_, err := r.Run(ctx, RunRequest{Label: "x", Image: "img"})
+	if err == nil || errors.Is(err, ErrNotStarted) {
+		t.Fatalf("err = %v, want an error that doesn't match ErrNotStarted", err)
 	}
 }

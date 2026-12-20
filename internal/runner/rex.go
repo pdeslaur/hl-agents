@@ -73,6 +73,27 @@ type RunResult struct {
 	Closed bool `json:"closed,omitempty"`
 }
 
+// ErrNotStarted is wrapped by the errors Run returns when the agent can't have
+// started: the run failed before its container was started, or Podman
+// couldn't start it.
+var ErrNotStarted = errors.New("agent not started")
+
+// notStartedError keeps err's message and also matches ErrNotStarted.
+type notStartedError struct{ err error }
+
+func (e notStartedError) Error() string   { return e.err.Error() }
+func (e notStartedError) Unwrap() []error { return []error{ErrNotStarted, e.err} }
+
+func notStarted(err error) error { return notStartedError{err} }
+
+// podmanStartFailed reports whether code is one of the exit codes Podman
+// returns when it couldn't run the container's command: 125 for an error of
+// Podman's own, 126 when the command can't be invoked and 127 when it isn't
+// found.
+func podmanStartFailed(code int) bool {
+	return code == 125 || code == 126 || code == 127
+}
+
 // Runner executes a RunRequest in an isolated microVM.
 type Runner interface {
 	Run(ctx context.Context, req RunRequest) (RunResult, error)
@@ -114,27 +135,27 @@ type rexNewResponse struct {
 // req.TTL for the microVM process to exit.
 func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	if req.Label == "" {
-		return RunResult{}, errors.New("run label is required")
+		return RunResult{}, notStarted(errors.New("run label is required"))
 	}
 	if req.Image == "" {
-		return RunResult{}, errors.New("run image is required")
+		return RunResult{}, notStarted(errors.New("run image is required"))
 	}
 	if req.QuestionDir != "" {
 		if err := checkMountPath(req.QuestionDir); err != nil {
-			return RunResult{}, fmt.Errorf("question folder: %w", err)
+			return RunResult{}, notStarted(fmt.Errorf("question folder: %w", err))
 		}
 	}
 	if req.FinishDir != "" {
 		if err := checkMountPath(req.FinishDir); err != nil {
-			return RunResult{}, fmt.Errorf("finish folder: %w", err)
+			return RunResult{}, notStarted(fmt.Errorf("finish folder: %w", err))
 		}
 	}
 	if t := req.Transcripts; t != nil {
 		if err := checkMountPath(t.HostDir); err != nil {
-			return RunResult{}, fmt.Errorf("transcript folder: %w", err)
+			return RunResult{}, notStarted(fmt.Errorf("transcript folder: %w", err))
 		}
 		if err := checkMountPath(t.GuestPath); err != nil {
-			return RunResult{}, fmt.Errorf("transcript guest path: %w", err)
+			return RunResult{}, notStarted(fmt.Errorf("transcript guest path: %w", err))
 		}
 	}
 
@@ -145,7 +166,7 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 
 	envFile, err := writeEnvFile(req.ExtraEnv)
 	if err != nil {
-		return RunResult{}, err
+		return RunResult{}, notStarted(err)
 	}
 	if envFile != "" {
 		defer os.Remove(envFile)
@@ -154,7 +175,12 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	newArgs := r.buildNewArgs(req, envFile)
 	out, code, err := execFn(ctx, r.rexBin(), newArgs...)
 	if err != nil {
-		return RunResult{}, fmt.Errorf("rex new failed (exit %d): %w", code, err)
+		err = fmt.Errorf("rex new failed (exit %d): %w", code, err)
+		// A canceled rex new may have started the session before it stopped.
+		if ctx.Err() == nil {
+			err = notStarted(err)
+		}
+		return RunResult{}, err
 	}
 
 	var created rexNewResponse
@@ -186,6 +212,9 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	res.ExitCode = exitCode
 	if res.Closed {
 		return res, nil
+	}
+	if podmanStartFailed(exitCode) {
+		return res, notStarted(fmt.Errorf("container didn't start: podman exited %d", exitCode))
 	}
 	if waitErr != nil && exitCode == 0 {
 		return res, fmt.Errorf("rex wait failed: %w", waitErr)
