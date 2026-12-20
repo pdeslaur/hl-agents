@@ -49,7 +49,7 @@ func TestGitHubPollerNextIssue(t *testing.T) {
 		},
 	}
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", "agent", "ghs_tok")
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok")
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
@@ -94,7 +94,7 @@ func TestGitHubPollerNoActionableIssues(t *testing.T) {
 		},
 	}
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl", "agent", "")
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "")
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
@@ -112,8 +112,45 @@ func TestGitHubPollerAPIError(t *testing.T) {
 			}),
 		},
 	}
-	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", "agent", "")
+	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "")
 	if err == nil || !strings.Contains(err.Error(), "rate limit exceeded") {
 		t.Fatalf("expected API error, got %v", err)
+	}
+}
+
+func TestGitHubPollerExcludeLabelsAndAuthors(t *testing.T) {
+	p := &GitHubPoller{
+		APIURL: "https://api.github.example",
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/repos/pdeslaur/hl-agents/issues":
+					if r.URL.Query().Has("labels") {
+						t.Errorf("unexpected labels query param: %q", r.URL.Query().Get("labels"))
+					}
+					return jsonResp(http.StatusOK, `[
+						{"number": 1, "title": "Stranger issue", "user": {"login": "stranger"}, "labels": []},
+						{"number": 2, "title": "Already labeled", "user": {"login": "pdeslaur"}, "labels": [{"name": "Agent"}]},
+						{"number": 3, "title": "Needs human", "user": {"login": "pdeslaur"}, "labels": [{"name": "needs-human"}]},
+						{"number": 4, "title": "Ready for triage", "user": {"login": "PDeslaur"}, "labels": [{"name": "bug"}]}
+					]`), nil
+				case "/repos/pdeslaur/hl-agents/pulls":
+					return jsonResp(http.StatusOK, `[]`), nil
+				default:
+					return jsonResp(http.StatusNotFound, ``), nil
+				}
+			}),
+		},
+	}
+
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{
+		ExcludeLabels: []string{"agent", "needs-human"},
+		Authors:       []string{"pdeslaur"},
+	}, "")
+	if err != nil {
+		t.Fatalf("NextIssue() error = %v", err)
+	}
+	if iss == nil || iss.Number != 4 || iss.Author != "PDeslaur" {
+		t.Fatalf("NextIssue() = %+v, want #4 by PDeslaur", iss)
 	}
 }

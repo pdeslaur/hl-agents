@@ -18,16 +18,29 @@ const DefaultGitHubAPI = "https://api.github.com"
 
 // Issue is a GitHub issue eligible for agent reconciliation.
 type Issue struct {
-	Number  int    `json:"number"`
-	Title   string `json:"title"`
-	Body    string `json:"body"`
-	HTMLURL string `json:"html_url"`
+	Number  int      `json:"number"`
+	Title   string   `json:"title"`
+	Body    string   `json:"body"`
+	HTMLURL string   `json:"html_url"`
+	Author  string   `json:"author,omitempty"`
+	Labels  []string `json:"labels,omitempty"`
 }
 
-// GitHubIssuesSource implements Source by polling open GitHub issues carrying
-// Label across the agent's configured repositories.
+// IssueFilter selects which open GitHub issues are actionable.
+type IssueFilter struct {
+	// Label restricts polling to issues carrying this label when non-empty.
+	Label string
+	// ExcludeLabels skips any issue carrying one of these labels (case-insensitive).
+	ExcludeLabels []string
+	// Authors, when non-empty, restricts selection to issues authored by one
+	// of these GitHub logins (case-insensitive).
+	Authors []string
+}
+
+// GitHubIssuesSource implements Source by polling open GitHub issues matching
+// Filter across the agent's configured repositories.
 type GitHubIssuesSource struct {
-	Label  string
+	Filter IssueFilter
 	Poller *GitHubPoller
 }
 
@@ -48,7 +61,7 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 				continue
 			}
 		}
-		iss, err := poller.NextIssue(ctx, repo, s.Label, tok)
+		iss, err := poller.NextIssue(ctx, repo, s.Filter, tok)
 		if err != nil {
 			log.Warn("githubIssues trigger: poll failed", "repo", repo, "err", err)
 			continue
@@ -84,15 +97,15 @@ func BranchName(number int) string {
 	return "agent/" + RunLabel(number)
 }
 
-// NextIssue returns the oldest open issue in repo with label that does not
-// already have an open pull request from BranchName(issue.Number).
+// NextIssue returns the oldest open issue in repo matching filter that does
+// not already have an open pull request from BranchName(issue.Number).
 // It returns (nil, nil) when no actionable issue exists.
-func (p *GitHubPoller) NextIssue(ctx context.Context, repo, label, token string) (*Issue, error) {
-	if repo == "" || label == "" {
-		return nil, fmt.Errorf("repo and label are required")
+func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueFilter, token string) (*Issue, error) {
+	if repo == "" {
+		return nil, fmt.Errorf("repo is required")
 	}
 
-	issues, err := p.listIssues(ctx, repo, label, token)
+	issues, err := p.listIssues(ctx, repo, filter, token)
 	if err != nil {
 		return nil, err
 	}
@@ -115,21 +128,42 @@ func (p *GitHubPoller) NextIssue(ctx context.Context, repo, label, token string)
 	return nil, nil
 }
 
-func (p *GitHubPoller) listIssues(ctx context.Context, repo, label, token string) ([]Issue, error) {
-	u := p.apiURL() + "/repos/" + repo + "/issues?" + url.Values{
-		"labels":    {label},
+func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter IssueFilter, token string) ([]Issue, error) {
+	q := url.Values{
 		"state":     {"open"},
 		"sort":      {"created"},
 		"direction": {"asc"},
 		"per_page":  {"30"},
-	}.Encode()
+	}
+	if filter.Label != "" {
+		q.Set("labels", filter.Label)
+	}
+	u := p.apiURL() + "/repos/" + repo + "/issues?" + q.Encode()
 
 	var raw []struct {
-		Issue
+		Number      int             `json:"number"`
+		Title       string          `json:"title"`
+		Body        string          `json:"body"`
+		HTMLURL     string          `json:"html_url"`
 		PullRequest json.RawMessage `json:"pull_request"`
+		User        struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
 	}
 	if err := p.getJSON(ctx, u, token, &raw); err != nil {
 		return nil, fmt.Errorf("list issues %s: %w", repo, err)
+	}
+
+	exclude := make(map[string]bool, len(filter.ExcludeLabels))
+	for _, l := range filter.ExcludeLabels {
+		exclude[strings.ToLower(l)] = true
+	}
+	authors := make(map[string]bool, len(filter.Authors))
+	for _, a := range filter.Authors {
+		authors[strings.ToLower(a)] = true
 	}
 
 	out := make([]Issue, 0, len(raw))
@@ -137,7 +171,28 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo, label, token string
 		if len(item.PullRequest) > 0 && string(item.PullRequest) != "null" {
 			continue
 		}
-		out = append(out, item.Issue)
+		if len(authors) > 0 && !authors[strings.ToLower(item.User.Login)] {
+			continue
+		}
+		labels := make([]string, 0, len(item.Labels))
+		excluded := false
+		for _, l := range item.Labels {
+			labels = append(labels, l.Name)
+			if exclude[strings.ToLower(l.Name)] {
+				excluded = true
+			}
+		}
+		if excluded {
+			continue
+		}
+		out = append(out, Issue{
+			Number:  item.Number,
+			Title:   item.Title,
+			Body:    item.Body,
+			HTMLURL: item.HTMLURL,
+			Author:  item.User.Login,
+			Labels:  labels,
+		})
 	}
 	return out, nil
 }
