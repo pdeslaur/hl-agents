@@ -28,7 +28,7 @@ agents: "issues": {
 }
 ```
 
-`stsIdentity` gives the agent the GitHub token it needs to push. It also needs `spiffe` on the fleet and a trust policy, as described in [GitHub Tokens]({{< relref "/guides/github-tokens" >}}). The agent needs credentials for its model too, such as a file mounted with [`oauth`](https://github.com/pdeslaur/hl-agents#agents).
+`stsIdentity` gives the agent the GitHub token it needs to push. It also needs `spiffe` on the fleet and a trust policy, as described in [GitHub Tokens]({{< relref "/guides/github-tokens" >}}). The agent needs credentials for its model too, such as a file mounted with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
 
 `--dangerously-skip-permissions` lets Claude Code work without asking you to approve each step. The microVM then limits what it can do, so read the [Security Model]({{< relref "/security/security-model" >}}) first.
 
@@ -75,11 +75,13 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 | `.Issue.Title` | The issue's title |
 | `.Issue.Body` | The issue's description |
 | `.Issue.HTMLURL` | The issue's address on GitHub |
+| `.Issue.Author` | The GitHub username of whoever opened the issue. Newer than v0.2.0. |
+| `.Issue.Labels` | The list of the issue's labels. Newer than v0.2.0. |
 | `.Data` | The trigger's data. For `githubIssues`, it's the same as `.Issue`. |
 
 `.Issue` and `.Data` are only set by a trigger. Comments on the issue aren't included.
 
-**`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.Author`, passes the check and then fails at each sweep, before a run starts. Try a new prompt with `hl-agentctl reconcile`.
+**`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.State`, passes the check and then fails at each sweep, before a run starts. Try a new prompt with `hl-agentctl reconcile`.
 
 **End `command` with the option that makes your agent exit when it's done.** For Claude Code, that's `-p`. Without it, the prompt opens an interactive session, which you can take over in Rex. It keeps running until someone exits it, and is marked as failed if it reaches its `ttl`.
 

@@ -1,0 +1,147 @@
+---
+title: hl-agentctl
+weight: 2
+---
+
+`hl-agentctl` is the command line for `hl-agentd`. Use it on the host to list agents and runs, and to start runs.
+
+Run it as the fleet user, which owns the socket:
+
+```bash
+sudo -u agents /var/lib/hl-agents/bin/hl-agentctl agents
+```
+
+| Command | What it does |
+|---|---|
+| [`agents`](#agents) | List the agents |
+| [`runs`](#runs) | List recent runs |
+| [`run <agent>`](#run) | Start a run |
+| [`reconcile <agent>`](#reconcile) | Look for work now, and start a run if there's some |
+
+The other commands on this page leave out `sudo -u agents` and the path.
+
+## Global option
+
+```text
+hl-agentctl [-sock PATH] <command>
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `-sock PATH` | `HL_AGENTD_SOCK`, or `/var/lib/hl-agents/hl-agentd.sock` if it isn't set | The path to `hl-agentd`'s Unix socket |
+
+**Put `-sock` before the command.** Options after the command belong to that command.
+
+**You only need it if you changed the fleet's `home`.** The socket is always `<home>/hl-agentd.sock`.
+
+`sudo` usually doesn't pass your environment on, so set `HL_AGENTD_SOCK` after it:
+
+```bash
+sudo -u agents env HL_AGENTD_SOCK=/srv/agents/hl-agentd.sock \
+  /srv/agents/bin/hl-agentctl agents
+```
+
+## `agents`
+
+List the agents, sorted by name. It has no options.
+
+```bash
+hl-agentctl agents
+```
+
+```text
+AGENT   QUOTA  RUNNING  SCHEDULE  REPOS
+claude  2/10   false    -         example/app
+issues  5/10   true     15m       example/app,example/api
+```
+
+| Column | Value |
+|---|---|
+| `AGENT` | The agent's name |
+| `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
+| `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
+| `SCHEDULE` | The agent's `schedule`, or `-` |
+| `REPOS` | The agent's `repos`, separated by commas |
+
+## `runs`
+
+List recent runs, newest first. It has no options.
+
+```bash
+hl-agentctl runs
+```
+
+```text
+LABEL      AGENT   REPO         STATUS     EXIT  SESSION                                       ERROR
+issue-16   issues  example/app  running    0
+fix-login  claude  example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
+```
+
+| Column | Value |
+|---|---|
+| `LABEL` | The name of the run and its Rex session |
+| `AGENT` | The agent's name |
+| `REPO` | The repository, or `-` |
+| `STATUS` | `running`, `succeeded` or `failed` |
+| `EXIT` | The exit code. It's `0` while the run is going. |
+| `SESSION` | The Rex session's ID. It's empty until the run is finished. |
+| `ERROR` | Why `hl-agentd` couldn't complete the run. It's empty when the agent itself exits with an error. |
+
+**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it.
+
+## `run`
+
+Start a run, wait for it to finish and print its [record]({{< relref "/reference/http-api#run-record" >}}) as JSON.
+
+```text
+hl-agentctl run <agent> [-repo owner/name] [-label name] [-async] [-- command...]
+```
+
+```bash
+hl-agentctl run claude -repo example/app -label fix-login -async
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `-repo owner/name` | The agent's repository if it has exactly one, or none | The repository to clone. It must be in the agent's `repos`. |
+| `-label name` | `<agent>-<Unix timestamp>` | The name of the run, its Rex session and its branch, `agent/<label>` |
+| `-async` | `false` | Print the record and return once the run is accepted |
+| `-- command...` | The agent's `command` | The command to run instead |
+
+**Put the options after the agent's name, and the command last.**
+
+**`run` ignores the agent's `trigger` and `prompt`.** Use [`reconcile`](#reconcile) to start a run with them.
+
+See [Dispatching Runs]({{< relref "/guides/dispatching-runs" >}}) for how labels, repositories and waiting work.
+
+## `reconcile`
+
+Do what the agent's `schedule` does, without waiting for the next interval.
+
+```text
+hl-agentctl reconcile <agent> [-async]
+```
+
+```bash
+hl-agentctl reconcile issues -async
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `-async` | `false` | Print the record and return once a run is accepted |
+
+**With a `trigger`, it looks for work first.** It starts a run if there's some, and prints `no actionable work` if not. See [Sweep now]({{< relref "/guides/github-issues#sweep-now" >}}).
+
+**Without a `trigger`, it starts a run right away.** The run uses the agent's `prompt`, if it has one.
+
+**It doesn't start a run while the agent is already running.** It prints `no actionable work` then too.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | `hl-agentd` accepted the request. For `reconcile`, that includes finding no work. |
+| `1` | The request failed, for example because the agent doesn't exist, it reached its `dailyCap`, or `hl-agentd` isn't running. A missing agent name or a wrong option after the command also exits with `1`. |
+| `2` | The command is missing or unknown, or a global option is wrong |
+
+**A run that fails still exits with `0`.** Read `status` in the output.

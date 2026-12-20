@@ -1,0 +1,181 @@
+---
+title: Configuration
+weight: 1
+---
+
+You configure hl-agents in CUE, by adding `fleet.#Fleet` to a host's modules in your `hl` spec. This page lists every field you can set.
+
+This spec uses a field from each definition:
+
+```cue
+package lab
+
+import (
+	"github.com/pdeslaur/hl"
+	"github.com/pdeslaur/hl/schema"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+hl.#Lab
+
+hosts: srv01: {
+	platform: schema.#MicroOS & {arch: "amd64"}
+	ssh: host: "srv01.example.com"
+	modules: "fleet": fleet.#Fleet & {
+		tailscaleHostname: "srv01-rex"
+		agents: "issues": {
+			image:    "ghcr.io/example/agent-claude:latest"
+			command:  ["claude", "-p"]
+			repos:    ["example/app"]
+			schedule: "15m"
+			oauth: {
+				hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+				guestPath: "/root/.claude/.credentials.json"
+			}
+			trigger: githubIssues: label: "agent"
+			prompt: "Fix issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}"
+		}
+	}
+}
+```
+
+Run `hl check` to validate a spec. It rejects fields that don't exist and values of the wrong type.
+
+> [!NOTE]
+> This page describes the `main` branch. Fields and behavior newer than v0.2.0, the latest release, are marked.
+
+## `#Fleet`
+
+The settings for a host. All of them are optional.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `agents` | Map of name to [`#Agent`](#agent) | `{}` | The agents on this host |
+| `user` | string | `"agents"` | The dedicated user that runs everything, with lingering enabled. `hl` creates it. |
+| `uid` | int, 1000 or more | `3000` | The user ID and group ID of `user` |
+| `home` | string, an absolute path | `"/var/lib/hl-agents"` | The home of `user`. It holds the binaries, configuration, state, clones and the `hl-agentd.sock` socket. |
+| `network` | string | `"hl-agents"` | The name of the Podman network that the microVMs are on. The proxy's way out is a second network, `<network>-egress`. |
+| `proxyPort` | int, 1024 to 65535 | `3128` | The port that the egress proxy listens on, inside `network` |
+| `proxyImage` | [image](#images) | `"ghcr.io/pdeslaur/hl-agents/proxy:latest"` | The egress proxy's container image |
+| `tailscale` | bool | `true` | Serve Rex on your tailnet |
+| `tailscaleHostname` | string | `"<host>-agents"` | The name of the Rex server's device on your tailnet. It has no effect when `tailscale` is `false`. |
+| `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`](#agent) needs it. |
+| `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
+| `dispatcher` | [artifact](#artifacts) | None | A release archive to install `hl-agentd` and `hl-agentctl` from |
+
+`#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
+
+**By default, `hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl` doesn't install them, and you have to put them in `<home>/bin` yourself or set `dispatcher`. See [Installation]({{< relref "/getting-started/installation" >}}).
+
+**Some commands depend on `user`, `uid` and `home`.** The examples in these docs use the defaults. If you change `home`, also [tell `hl-agentctl` where the socket is]({{< relref "/reference/hl-agentctl#global-option" >}}).
+
+### Images
+
+An image is a container image reference that includes its registry, such as `ghcr.io/example/agent-claude:latest`. `hl check` rejects short names such as `agent-claude:latest`.
+
+### Artifacts
+
+`rex` and `dispatcher` are files that `hl` downloads and checks:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `url` | string | *required* | Where to download the file |
+| `sha256` | string, 64 lowercase hex digits | *required* | The checksum of the download |
+| `extract` | string | None | The path of the file to install, inside a `.tar.gz` |
+
+The default `rex` is:
+
+```cue
+rex: {
+	url:     "https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz"
+	sha256:  "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac"
+	extract: "rex"
+}
+```
+
+**For `dispatcher`, set `extract` to the path of `hl-agentd`.** The same archive must have `hl-agentctl` at its top level.
+
+## `#Agent`
+
+An agent and the limits on its runs. Only `image` is always required.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
+| `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
+| `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
+| `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. It [doesn't stop the microVM]({{< relref "/guides/schedules-and-quotas#time-limit" >}}). |
+| `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day |
+| `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
+| `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
+| `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
+| `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
+| `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
+| `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
+| `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
+
+**`hl check` doesn't validate durations.** With an invalid `ttl`, `hl-agentd` uses 30 minutes. With an invalid `schedule`, the agent never runs on its own.
+
+**`prompt` is added to the end of `command`, as one argument.** Runs that you start with `hl-agentctl run` don't use it. See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the fields it can use. In v0.2.0, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
+
+**You can also deploy an agent on its own.** [`agent.#Agent`](https://github.com/pdeslaur/hl-agents/blob/main/modules/agent/agent.cue) takes the same fields, and you apply it with `hl agent apply`. This is newer than v0.2.0.
+
+## `#OAuthMount`
+
+A file on the host that each run can read. Use it for credentials, such as the ones for your agent's model.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `hostPath` | string, an absolute path | *required* | The file on the host. The fleet's `user` must be able to read it. |
+| `guestPath` | string, an absolute path | *required* | Where the file appears in the microVM |
+
+**The file is mounted read-only.** The agent can't save refreshed credentials to it. It can still [read them and send them somewhere]({{< relref "/security/security-model#limits" >}}).
+
+## `#Trigger`
+
+Where `hl-agentd` looks for work before it starts a run. GitHub issues are the only source.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | Matches every open issue | Which GitHub issues to work on |
+
+## `#GitHubIssuesTrigger`
+
+Which open issues in the agent's `repos` to work on. An issue must match every field you set. [Working From GitHub Issues]({{< relref "/guides/github-issues" >}}) explains how `hl-agentd` picks one of them.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `label` | string, not empty | None | Only pick issues with this label. In v0.2.0, it's required. |
+| `excludeLabels` | list of strings, not empty | None | Skip issues with any of these labels. Newer than v0.2.0. |
+| `authors` | list of strings, not empty | None | Only pick issues opened by one of these GitHub users. Newer than v0.2.0. |
+| `any` | list of [`#GitHubIssuesRule`](#githubissuesrule) | None | Only pick issues that match at least one of these rules. Newer than v0.2.0. |
+
+`excludeLabels`, `authors` and the rules in `any` ignore case. An empty list has no effect.
+
+> [!WARNING]
+> Without `label`, `authors` or `any`, the agent works on every open issue. On a public repository, anyone can open one and so give your agent instructions.
+
+**Each sweep only reads the oldest 30 open issues and pull requests.** `label` applies before that limit. The other fields apply after it, so issues that they skip still count, and can keep newer ones from being seen.
+
+## `#GitHubIssuesRule`
+
+One of the rules in `any`. An issue must match every field you set in the rule. Rules are newer than v0.2.0.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `label` | string, not empty | None | Match issues with this label |
+| `authors` | list of strings, not empty | None | Match issues opened by one of these GitHub users |
+
+This trigger picks issues that `alice` opened, and issues from anyone that have the label `agent`. It skips both if they have the label `blocked`:
+
+```cue
+trigger: githubIssues: {
+	excludeLabels: ["blocked"]
+	any: [
+		{authors: ["alice"]},
+		{label: "agent"},
+	]
+}
+```
+
+**A rule without fields matches every issue.**
