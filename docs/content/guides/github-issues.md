@@ -83,7 +83,7 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 
 **`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.State`, passes the check and then fails at each sweep, before a run starts. Try a new prompt with `hl-agentctl reconcile`.
 
-**End `command` with the option that makes your agent exit when it's done.** For Claude Code, that's `-p`. Without it, the prompt opens an interactive session, which you can take over in Rex. It keeps running until someone exits it, and is marked as failed if it reaches its `ttl`.
+**Without `-p`, Claude Code opens an interactive session.** You can take it over in Rex. Once the agent is done, `hl-agentd` [closes the session]({{< relref "/guides/finished-runs" >}}) after `closeAfter`, unless you're attached to it, and the next run can start. With `-p`, Claude Code exits by itself, but it doesn't report a [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}).
 
 > [!WARNING]
 > The issue's author can edit its title and body after you label it. `hl-agentd` reads them again at each sweep, so the agent can get instructions you haven't seen. Only label issues from people you trust with everything the agent can access, including its GitHub token.

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/finish"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
@@ -41,6 +42,12 @@ type RunRequest struct {
 	// QuestionDir is mounted at question.GuestDir for the agent to write its
 	// question to, and its path in the guest is set as question.EnvVar.
 	QuestionDir string
+	// FinishDir is mounted at finish.GuestDir for the agent's CLI to report
+	// that it's finished. The session is closed once it has stayed finished
+	// for CloseAfter, unless a person is in it. Neither closes anything when
+	// unset.
+	FinishDir  string
+	CloseAfter time.Duration
 	// Transcripts mounts the run's own transcript folder read-write.
 	Transcripts *TranscriptMount
 	// ContainerName names the container, so its logs can be found after it's
@@ -61,6 +68,9 @@ type RunResult struct {
 	SessionID string `json:"sessionId"`
 	BlockID   string `json:"blockId"`
 	ExitCode  int    `json:"exitCode"`
+	// Closed is set when the session was closed because the agent had
+	// finished. ExitCode is then whatever closing it made the process return.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // Runner executes a RunRequest in an isolated microVM.
@@ -78,7 +88,19 @@ type RexKrunRunner struct {
 	PodmanBin string
 	KrunBin   string
 	Exec      ExecFunc
+	// Poll is how often a run's finish folder and session are checked,
+	// defaultPoll when zero.
+	Poll time.Duration
+	// Now is the clock that times the wait before closing, time.Now when nil.
+	Now func() time.Time
 }
+
+// defaultPoll is how often a run is checked for being finished.
+const defaultPoll = 10 * time.Second
+
+// closeTimeout bounds the wait for rex wait to return once the session it
+// waits on was closed.
+const closeTimeout = 30 * time.Second
 
 type rexNewResponse struct {
 	SessionID      string `json:"session_id"`
@@ -100,6 +122,11 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	if req.QuestionDir != "" {
 		if err := checkMountPath(req.QuestionDir); err != nil {
 			return RunResult{}, fmt.Errorf("question folder: %w", err)
+		}
+	}
+	if req.FinishDir != "" {
+		if err := checkMountPath(req.FinishDir); err != nil {
+			return RunResult{}, fmt.Errorf("finish folder: %w", err)
 		}
 	}
 	if t := req.Transcripts; t != nil {
@@ -145,16 +172,112 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	}
 	waitArgs = append(waitArgs, blockID)
 
-	_, exitCode, waitErr := execFn(ctx, r.rexBin(), waitArgs...)
 	res := RunResult{
 		SessionID: created.SessionID,
 		BlockID:   blockID,
-		ExitCode:  exitCode,
+	}
+	var exitCode int
+	var waitErr error
+	if req.FinishDir != "" && req.CloseAfter > 0 {
+		exitCode, res.Closed, waitErr = r.waitOrClose(ctx, execFn, waitArgs, created.SessionID, req)
+	} else {
+		_, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
+	}
+	res.ExitCode = exitCode
+	if res.Closed {
+		return res, nil
 	}
 	if waitErr != nil && exitCode == 0 {
 		return res, fmt.Errorf("rex wait failed: %w", waitErr)
 	}
 	return res, nil
+}
+
+// waitOrClose runs rex wait, and closes the session once the agent has stayed
+// finished for req.CloseAfter with no person in the session. closed reports
+// whether it did.
+func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitArgs []string, sessionID string, req RunRequest) (exitCode int, closed bool, err error) {
+	type waited struct {
+		code int
+		err  error
+	}
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan waited, 1)
+	go func() {
+		_, code, err := execFn(waitCtx, r.rexBin(), waitArgs...)
+		done <- waited{code, err}
+	}()
+
+	now := r.Now
+	if now == nil {
+		now = time.Now
+	}
+	poll := r.Poll
+	if poll <= 0 {
+		poll = defaultPoll
+	}
+	watch := &finish.Watch{Dir: req.FinishDir, Wait: req.CloseAfter}
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for {
+		select {
+		case w := <-done:
+			return w.code, false, w.err
+		case <-ticker.C:
+		}
+		if !watch.Due(now()) {
+			continue
+		}
+		// Typing needs a client in the session, so one being there counts as
+		// activity, and so does not being able to tell.
+		if r.personAttached(ctx, execFn, sessionID) {
+			watch.Active(now())
+			continue
+		}
+		if _, code, err := execFn(ctx, r.rexBin(), "kill", sessionID); err != nil {
+			// The process may have just exited and taken the session along.
+			select {
+			case w := <-done:
+				return w.code, false, w.err
+			default:
+			}
+			return code, false, fmt.Errorf("close finished session: %w", err)
+		}
+		select {
+		case w := <-done:
+			return w.code, true, nil
+		case <-time.After(closeTimeout):
+			return 0, true, nil
+		}
+	}
+}
+
+// personAttached reports whether a client other than the rex CLI is attached
+// to the session, or whether that can't be told. The rex CLI has no
+// interactive attach, so a person typing uses another client, such as the Rex
+// app, while the CLI is only scripts, this check included.
+func (r *RexKrunRunner) personAttached(ctx context.Context, execFn ExecFunc, sessionID string) bool {
+	out, _, err := execFn(ctx, r.rexBin(), "session", "inspect", sessionID, "--json")
+	if err != nil {
+		return true
+	}
+	var session struct {
+		Clients []struct {
+			Info struct {
+				Kind string `json:"kind"`
+			} `json:"info"`
+		} `json:"clients"`
+	}
+	if err := json.Unmarshal(out, &session); err != nil {
+		return true
+	}
+	for _, c := range session.Clients {
+		if c.Info.Kind != "cli" {
+			return true
+		}
+	}
+	return false
 }
 
 // buildNewArgs builds the rex new argv. envFile, when non-empty, is passed to
@@ -193,6 +316,9 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	}
 	if req.QuestionDir != "" {
 		args = append(args, "-v", req.QuestionDir+":"+question.GuestDir+":Z", "-e", question.EnvVar+"="+question.GuestFile)
+	}
+	if req.FinishDir != "" {
+		args = append(args, "-v", req.FinishDir+":"+finish.GuestDir+":Z")
 	}
 	if t := req.Transcripts; t != nil {
 		// Z gives the folder a label private to this container.

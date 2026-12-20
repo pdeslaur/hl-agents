@@ -64,6 +64,11 @@ import "github.com/pdeslaur/hl/schema"
 	dailyAttempts: *2 | (int & >=1)
 	usageLimit?:   #UsageLimit
 	keepOpen: *true | bool
+	// How long the agent stays finished before hl-agentd closes its session,
+	// as a Go duration, so the next run doesn't wait for ttl. A person
+	// attached to the session, or the agent starting again, restarts the wait.
+	// "off" leaves finished sessions open until the agent exits or ttl.
+	closeAfter: *"2m" | "off" | string
 	oauth?:   #OAuthMount
 	// Where the agent writes its session transcripts in the guest, by default
 	// where cli does (/root/.claude/projects for Claude Code). hl-agentd

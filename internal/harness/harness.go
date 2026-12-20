@@ -19,6 +19,11 @@ type Options struct {
 	UsagePlan string
 	// Instructions are added to the agent's system prompt.
 	Instructions string
+	// FinishFile is where the CLI reports that it's finished, in the guest:
+	// it creates the file when it has nothing left to do, and removes it when
+	// it starts working again. It reports nothing when it's empty. See
+	// package finish.
+	FinishFile string
 }
 
 // CLI is one agent CLI.

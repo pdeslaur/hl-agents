@@ -75,8 +75,11 @@ type Agent struct {
 	DailyAttempts int         `json:"dailyAttempts,omitempty"`
 	UsageLimit    *UsageLimit `json:"usageLimit,omitempty"`
 	KeepOpen      bool        `json:"keepOpen"`
-	OAuth         *OAuthMount `json:"oauth,omitempty"`
-	STSIdentity   string      `json:"stsIdentity,omitempty"`
+	// CloseAfter is how long a run stays finished before its session is
+	// closed, a Go duration or "off".
+	CloseAfter  string      `json:"closeAfter,omitempty"`
+	OAuth       *OAuthMount `json:"oauth,omitempty"`
+	STSIdentity string      `json:"stsIdentity,omitempty"`
 	// QuestionIdentity is the octo-sts identity hl-agentd posts the agent's
 	// questions with. Its token stays on the host. Questions are off without it.
 	QuestionIdentity string   `json:"questionIdentity,omitempty"`
