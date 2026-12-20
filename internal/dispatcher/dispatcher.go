@@ -264,7 +264,11 @@ func (s *Server) runScheduled(ctx context.Context, agentName string) {
 	case rec == nil:
 		log.Info("scheduled sweep found no actionable work", "agent", agentName)
 	default:
-		log.Info("scheduled run completed", "agent", agentName, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode)
+		attrs := []any{"agent", agentName, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode}
+		if rec.Error != "" {
+			attrs = append(attrs, "err", rec.Error)
+		}
+		log.Info("scheduled run completed", attrs...)
 	}
 }
 
@@ -761,7 +765,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	if workDir == "" {
 		if p.repo != "" && s.Worktrees != nil {
 			var err error
-			workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.label, ghToken)
+			workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.record.Agent, p.label, ghToken)
 			if err != nil {
 				s.setupFailed(ctx, p, 1, err)
 				return

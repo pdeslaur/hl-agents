@@ -10,31 +10,81 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
+// mirrorsDir is the folder under Root that holds the bare mirrors.
+const mirrorsDir = "_repos"
+
 // Manager maintains bare mirror clones under Root/_repos and creates ephemeral
-// per-run worktrees under Root/<label>.
+// per-run worktrees under Root/<agent>/<label>, so agents working on the same
+// label never share one.
 type Manager struct {
-	Root     string
-	GitBin   string
-	BaseURL  string // defaults to "https://github.com"
+	Root    string
+	GitBin  string
+	BaseURL string // defaults to "https://github.com"
+
+	mu sync.Mutex
+	// active holds the worktree paths of this process's runs. A worktree on
+	// disk that isn't in it was left by a run that never cleaned up, such as
+	// one interrupted by a restart.
+	active map[string]bool
 }
 
 // Prepare ensures the bare mirror for repo ("owner/name") is up to date and
-// checks out a fresh branch "agent/<label>" in Root/<label>.
+// checks out a fresh branch "agent/<label>" in Root/<agent>/<label>.
+// A worktree left at that path by an earlier run is removed first; one still
+// held by a run of this process is an error.
 // When token is non-empty, it is sent as HTTP Basic auth for remote clone/fetch
 // operations via environment config so it is never persisted in .git/config.
 // It returns the worktree path and a cleanup function.
-func (m *Manager) Prepare(ctx context.Context, repo, label, token string) (string, func() error, error) {
+func (m *Manager) Prepare(ctx context.Context, repo, agent, label, token string) (string, func() error, error) {
 	if err := validateRepo(repo); err != nil {
 		return "", nil, err
 	}
-	if label == "" || strings.ContainsAny(label, "/\\ ") {
+	if !validName(agent) || agent == mirrorsDir {
+		return "", nil, fmt.Errorf("invalid worktree agent %q", agent)
+	}
+	if !validName(label) {
 		return "", nil, fmt.Errorf("invalid worktree label %q", label)
 	}
 
+	wtPath := filepath.Join(m.Root, agent, label)
+	if err := m.claim(wtPath); err != nil {
+		return "", nil, err
+	}
+	wt, cleanup, err := m.prepare(ctx, repo, label, token, wtPath)
+	if err != nil {
+		m.release(wtPath)
+		return "", nil, err
+	}
+	return wt, cleanup, nil
+}
+
+// claim marks wtPath as held by a run of this process.
+func (m *Manager) claim(wtPath string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.active[wtPath] {
+		return fmt.Errorf("worktree %s is in use by another run", wtPath)
+	}
+	if m.active == nil {
+		m.active = map[string]bool{}
+	}
+	m.active[wtPath] = true
+	return nil
+}
+
+// release lets another run use wtPath.
+func (m *Manager) release(wtPath string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.active, wtPath)
+}
+
+func (m *Manager) prepare(ctx context.Context, repo, label, token, wtPath string) (string, func() error, error) {
 	authEnv := m.authEnv(token)
-	mirrorDir := filepath.Join(m.Root, "_repos", repo+".git")
+	mirrorDir := filepath.Join(m.Root, mirrorsDir, repo+".git")
 	if _, err := os.Stat(mirrorDir); os.IsNotExist(err) {
 		if err := os.MkdirAll(filepath.Dir(mirrorDir), 0o750); err != nil {
 			return "", nil, fmt.Errorf("create mirror parent dir: %w", err)
@@ -50,7 +100,13 @@ func (m *Manager) Prepare(ctx context.Context, repo, label, token string) (strin
 		}
 	}
 
-	wtPath := filepath.Join(m.Root, label)
+	// The path is claimed, so anything there is a leftover.
+	if err := os.RemoveAll(wtPath); err != nil {
+		return "", nil, fmt.Errorf("remove leftover worktree %s: %w", wtPath, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(wtPath), 0o750); err != nil {
+		return "", nil, fmt.Errorf("create worktree parent dir: %w", err)
+	}
 	branch := "agent/" + label
 	// Clone locally into a self-contained .git directory so the guest microVM
 	// does not depend on host-side worktree pointer paths outside /work.
@@ -67,9 +123,15 @@ func (m *Manager) Prepare(ctx context.Context, repo, label, token string) (strin
 	}
 
 	cleanup := func() error {
+		defer m.release(wtPath)
 		return os.RemoveAll(wtPath)
 	}
 	return wtPath, cleanup, nil
+}
+
+// validName reports whether s can be one folder name of a worktree path.
+func validName(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\ ")
 }
 
 func (m *Manager) baseURL() string {
