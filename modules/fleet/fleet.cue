@@ -34,7 +34,8 @@ import "github.com/pdeslaur/hl/schema"
 }
 
 // #UsageLimit stops an agent from starting runs once its model subscription is
-// used beyond maxPercent, in any of its rate limit windows.
+// used beyond maxPercent, in any of its rate limit windows. The limit rises as
+// each window's reset gets closer, up to 95%.
 #UsageLimit: {
 	// Subscription the agent runs on. Agents with the same plan share its usage.
 	// "claude" needs a command that starts Claude Code in interactive mode.

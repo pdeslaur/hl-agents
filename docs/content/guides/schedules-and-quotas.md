@@ -91,11 +91,13 @@ agents: "deps": {
 
 **The agent must run Claude Code in interactive mode.** `hl-agentd` adds a `--settings` argument at the end of the command, which makes Claude Code's status line save the plan's usage. The status line doesn't run with `-p`.
 
+**The limit rises as the reset gets closer.** What you keep, `100 - maxPercent`, is only worth keeping while there's time to use it. So it shrinks evenly over each window: with `maxPercent: 60`, agents can use 60% of a 5-hour limit right after it resets, 80% halfway through, and up to 95% near the end. The last 5% is always kept for you, unless `maxPercent` is higher. The 7-day limit works the same way.
+
 **Once over the limit, runs wait for the reset.** `hl-agentd` logs which limit was reached and when it resets. Runs that you start by hand with `hl-agentctl` are refused too.
 
 **Usage is only as recent as the last run.** `hl-agentd` doesn't see what you use between runs. The next run can then start over the limit, and it updates the usage. Without a report, runs aren't limited.
 
-**A run that has started isn't stopped.** It can go over `maxPercent`, so leave some margin.
+**A run that has started isn't stopped.** It can go over the limit, so leave some margin.
 
 **It isn't a security boundary.** The usage comes from the microVM, so an agent can report a wrong one. `dailyCap` still applies.
 

@@ -132,7 +132,7 @@ How much of a model subscription can be used before the agent stops starting run
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `plan` | `"claude"` | *required* | The subscription the agent runs on |
-| `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used |
+| `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
 
 ## `#OAuthMount`
 

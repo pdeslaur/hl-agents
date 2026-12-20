@@ -364,17 +364,29 @@ func TestDispatchUsageLimit(t *testing.T) {
 		t.Errorf("run request = %+v, want a usage report", fr.lastReq)
 	}
 
-	report(59, time.Now().Add(time.Hour))
+	// Right after the reset, maxPercent applies.
+	week := 7 * 24 * time.Hour
+	report(59, time.Now().Add(week))
 	if err := dispatch(); err != nil {
 		t.Fatalf("Dispatch() under the limit: %v", err)
 	}
 
-	report(60, time.Now().Add(time.Hour))
+	report(61, time.Now().Add(week))
 	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
-		t.Fatalf("Dispatch() at the limit = %v, want ErrUsageLimitReached", err)
+		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
 	}
 	if got := qs.Counts()["worker"]; got != 2 {
 		t.Errorf("quota used = %d, want 2", got)
+	}
+
+	// Close to the reset, the share kept for you is almost gone.
+	report(90, time.Now().Add(time.Hour))
+	if err := dispatch(); err != nil {
+		t.Fatalf("Dispatch() close to the reset: %v", err)
+	}
+	report(95, time.Now().Add(time.Hour))
+	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
+		t.Fatalf("Dispatch() at the ceiling = %v, want ErrUsageLimitReached", err)
 	}
 
 	report(60, time.Now().Add(-time.Minute))

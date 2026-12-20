@@ -33,11 +33,27 @@ const (
 const statusLineCommand = `i=$(cat); case "$i" in *'"rate_limits"'*) ` +
 	`t=` + GuestDir + `/.$$; printf %s "$i" > "$t" && mv "$t" ` + GuestDir + `/` + reportFile + `;; esac`
 
+// ceilingPercent is the most of a window that agents may use, however close
+// its reset is, so you're never locked out right before one. A maxPercent
+// above it raises it.
+const ceilingPercent = 95
+
 // Window is one rate limit window of a plan.
 type Window struct {
 	Name        string
+	Length      time.Duration
 	UsedPercent float64
 	ResetsAt    time.Time
+}
+
+// Allowed returns the percentage of w that agents may use at now. The share
+// kept back for you, 100 - maxPercent, shrinks as the reset gets closer,
+// because whatever is left of it at the reset is lost: it's all of it right
+// after a reset and none of it just before the next, capped at ceilingPercent.
+func (w Window) Allowed(maxPercent int, now time.Time) float64 {
+	left := min(max(w.ResetsAt.Sub(now), 0), w.Length)
+	reserve := float64(100-maxPercent) * float64(left) / float64(w.Length)
+	return min(100-reserve, float64(max(maxPercent, ceilingPercent)))
 }
 
 // Dir returns the host directory holding plan's latest report.
@@ -85,7 +101,7 @@ func Read(dir string, now time.Time) ([]Window, error) {
 	}
 
 	var windows []Window
-	add := func(name string, l *limit) {
+	add := func(name string, length time.Duration, l *limit) {
 		if l == nil {
 			return
 		}
@@ -93,10 +109,10 @@ func Read(dir string, now time.Time) ([]Window, error) {
 		if !resetsAt.After(now) || resetsAt.After(now.Add(maxWindow)) {
 			return
 		}
-		windows = append(windows, Window{Name: name, UsedPercent: l.UsedPercentage, ResetsAt: resetsAt})
+		windows = append(windows, Window{Name: name, Length: length, UsedPercent: l.UsedPercentage, ResetsAt: resetsAt})
 	}
-	add("5-hour", report.RateLimits.FiveHour)
-	add("7-day", report.RateLimits.SevenDay)
+	add("5-hour", 5*time.Hour, report.RateLimits.FiveHour)
+	add("7-day", 7*24*time.Hour, report.RateLimits.SevenDay)
 	return windows, nil
 }
 
