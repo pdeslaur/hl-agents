@@ -144,10 +144,14 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	quadletDir := path.Join(f.Home, ".config", "containers", "systemd")
 
 	b.Dir(bundle.Dir{Path: f.Home, Owner: owner, Mode: 0o700})
-	for _, dir := range []string{binDir, cfgDir, agentsCfgDir, stateDir, workDir} {
+	for _, dir := range []string{binDir, stateDir, workDir} {
 		b.Dir(bundle.Dir{Path: dir, Owner: owner, Mode: 0o750})
 	}
+	// config/ is mounted read-only into the hl-agents-proxy container, which
+	// reads fleet.json and agents/*.json for per-agent allowHosts.
 	for _, dir := range []string{
+		cfgDir,
+		agentsCfgDir,
 		path.Join(f.Home, ".config"),
 		path.Join(f.Home, ".config", "systemd"),
 		unitDir,
@@ -247,6 +251,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		RexPath           string
 		AgentdPath        string
 		ConfigPath        string
+		ConfigDir         string
 		Network           string
 		ProxyImage        string
 		ProxyPort         int
@@ -258,6 +263,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		RexPath:           rexPath,
 		AgentdPath:        agentdPath,
 		ConfigPath:        cfgPath,
+		ConfigDir:         cfgDir,
 		Network:           f.Network,
 		ProxyImage:        f.ProxyImage,
 		ProxyPort:         f.ProxyPort,

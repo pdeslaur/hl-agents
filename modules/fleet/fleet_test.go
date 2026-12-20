@@ -110,10 +110,35 @@ func TestRender(t *testing.T) {
 			if !strings.Contains(file.Parts[0].Text, "Image=ghcr.io/pdeslaur/hl-agents/proxy:latest") {
 				t.Errorf("unexpected proxy container: %s", file.Parts[0].Text)
 			}
+			if !strings.Contains(file.Parts[0].Text, "Volume=/var/lib/hl-agents/config:/config:ro,Z\n") {
+				t.Errorf("expected config/ mounted read-only at /config in proxy container: %s", file.Parts[0].Text)
+			}
+			if strings.Contains(file.Parts[0].Text, ":/config/fleet.json") {
+				t.Errorf("proxy container still mounts fleet.json on its own: %s", file.Parts[0].Text)
+			}
+			if !strings.Contains(file.Parts[0].Text, "Environment=FLEET_CONFIG=/config/fleet.json\n") {
+				t.Errorf("expected FLEET_CONFIG=/config/fleet.json in proxy container: %s", file.Parts[0].Text)
+			}
 		}
 	}
 	if !foundCfg || !foundNet || !foundProxy {
 		t.Errorf("missing rendered files: cfg=%v net=%v proxy=%v", foundCfg, foundNet, foundProxy)
+	}
+
+	wantModes := map[string]uint32{
+		"/var/lib/hl-agents/config":        0o755,
+		"/var/lib/hl-agents/config/agents": 0o755,
+	}
+	for _, d := range bnd.Dirs {
+		if want, ok := wantModes[d.Path]; ok {
+			if uint32(d.Mode) != want {
+				t.Errorf("dir %s mode = %o, want %o", d.Path, d.Mode, want)
+			}
+			delete(wantModes, d.Path)
+		}
+	}
+	for p := range wantModes {
+		t.Errorf("missing dir %s", p)
 	}
 }
 

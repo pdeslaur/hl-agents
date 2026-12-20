@@ -5,14 +5,11 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
-	"strings"
 	"syscall"
 	"time"
 
@@ -133,9 +130,9 @@ func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) 
 	signal.Notify(sighup, syscall.SIGHUP)
 	defer signal.Stop(sighup)
 
-	lastFP := configFingerprint(fleetPath)
+	lastFP := fleet.ConfigFingerprint(fleetPath)
 	reload := func(force bool) {
-		fp := configFingerprint(fleetPath)
+		fp := fleet.ConfigFingerprint(fleetPath)
 		if !force && fp == lastFP {
 			return
 		}
@@ -160,28 +157,4 @@ func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) 
 			reload(false)
 		}
 	}
-}
-
-func configFingerprint(fleetPath string) string {
-	var parts []string
-	if fi, err := os.Stat(fleetPath); err == nil {
-		parts = append(parts, fmt.Sprintf("fleet:%d:%d", fi.Size(), fi.ModTime().UnixNano()))
-	}
-	agentsDir := filepath.Join(filepath.Dir(fleetPath), "agents")
-	entries, err := os.ReadDir(agentsDir)
-	if err == nil {
-		var names []string
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
-				names = append(names, e.Name())
-			}
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			if fi, err := os.Stat(filepath.Join(agentsDir, name)); err == nil {
-				parts = append(parts, fmt.Sprintf("%s:%d:%d", name, fi.Size(), fi.ModTime().UnixNano()))
-			}
-		}
-	}
-	return strings.Join(parts, "|")
 }

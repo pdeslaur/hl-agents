@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -50,4 +51,31 @@ func LoadConfig(fleetPath string) (Config, error) {
 		cfg.Agents[name] = a
 	}
 	return cfg, nil
+}
+
+// ConfigFingerprint summarizes the size and modification time of fleet.json
+// and every agents/*.json file next to it. It changes when any of those files
+// is written, added or removed, so a poller can skip LoadConfig otherwise.
+func ConfigFingerprint(fleetPath string) string {
+	var parts []string
+	if fi, err := os.Stat(fleetPath); err == nil {
+		parts = append(parts, fmt.Sprintf("fleet:%d:%d", fi.Size(), fi.ModTime().UnixNano()))
+	}
+	agentsDir := filepath.Join(filepath.Dir(fleetPath), "agents")
+	entries, err := os.ReadDir(agentsDir)
+	if err == nil {
+		var names []string
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+				names = append(names, e.Name())
+			}
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if fi, err := os.Stat(filepath.Join(agentsDir, name)); err == nil {
+				parts = append(parts, fmt.Sprintf("%s:%d:%d", name, fi.Size(), fi.ModTime().UnixNano()))
+			}
+		}
+	}
+	return strings.Join(parts, "|")
 }
