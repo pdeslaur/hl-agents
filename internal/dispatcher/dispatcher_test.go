@@ -402,3 +402,75 @@ func TestDispatchUsageLimit(t *testing.T) {
 		t.Fatalf("Dispatch() with a broken report: %v", err)
 	}
 }
+
+func TestDispatchModel(t *testing.T) {
+	fr := &fakeRunner{}
+	srv := &Server{
+		Config: fleet.Config{
+			WorkDir: t.TempDir(),
+			Agents: map[string]fleet.Agent{
+				"worker": {
+					Image:    "ghcr.io/pdeslaur/agent-claude:latest",
+					Model:    "opus",
+					Command:  []string{"claude"},
+					Repos:    []string{"o/r"},
+					DailyCap: 5,
+					Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}},
+					Prompt:   "Fix #{{.Issue.Number}}",
+				},
+				"default": {
+					Image:    "ghcr.io/pdeslaur/agent-claude:latest",
+					Command:  []string{"claude"},
+					DailyCap: 5,
+				},
+			},
+		},
+		Runner: fr,
+		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
+			iss := &reconcile.Issue{Number: 7}
+			return &fakeSource{item: &reconcile.WorkItem{Repo: "o/r", Label: "issue-7", Issue: iss, Data: iss}}, nil
+		},
+	}
+	ctx := context.Background()
+
+	// A scheduled run adds the model after the prompt.
+	rec, err := srv.Reconcile(ctx, "worker", false)
+	if err != nil {
+		t.Fatalf("Reconcile() = %v", err)
+	}
+	if want := []string{"claude", "Fix #7", "--model", "opus"}; !slices.Equal(fr.lastReq.Command, want) {
+		t.Errorf("scheduled command = %q, want %q", fr.lastReq.Command, want)
+	}
+	if rec.Model != "opus" {
+		t.Errorf("scheduled record model = %q, want opus", rec.Model)
+	}
+
+	// A manual run with its own command keeps the model.
+	rec2, err := srv.Dispatch(ctx, DispatchRequest{Agent: "worker", Command: []string{"claude", "-p", "hi"}})
+	if err != nil {
+		t.Fatalf("Dispatch() = %v", err)
+	}
+	if want := []string{"claude", "-p", "hi", "--model", "opus"}; !slices.Equal(fr.lastReq.Command, want) {
+		t.Errorf("manual command = %q, want %q", fr.lastReq.Command, want)
+	}
+	if rec2.Model != "opus" {
+		t.Errorf("manual record model = %q, want opus", rec2.Model)
+	}
+
+	// Its own command can't choose another model.
+	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "worker", Command: []string{"claude", "--model=sonnet"}}); !errors.Is(err, errInvalidRequest) {
+		t.Errorf("Dispatch() with --model = %v, want errInvalidRequest", err)
+	}
+
+	// Without a model, the command is left as it is.
+	rec3, err := srv.Dispatch(ctx, DispatchRequest{Agent: "default", Command: []string{"claude", "--model", "haiku"}})
+	if err != nil {
+		t.Fatalf("Dispatch() without a model = %v", err)
+	}
+	if want := []string{"claude", "--model", "haiku"}; !slices.Equal(fr.lastReq.Command, want) {
+		t.Errorf("command without a model = %q, want %q", fr.lastReq.Command, want)
+	}
+	if rec3.Model != "" {
+		t.Errorf("record model without a model = %q, want empty", rec3.Model)
+	}
+}

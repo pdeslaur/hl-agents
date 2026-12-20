@@ -103,6 +103,8 @@ An agent and the limits on its runs. Only `image` is always required.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
+| `cli` | `"claude"` | `"claude"` | The program that the image runs, which tells `hl-agentd` how to pass it options. Claude Code is the only one for now. Newer than v0.2.0. |
+| `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. Newer than v0.2.0. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
 | `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. It [doesn't stop the microVM]({{< relref "/guides/schedules-and-quotas#time-limit" >}}). |
@@ -122,6 +124,19 @@ An agent and the limits on its runs. Only `image` is always required.
 **`hl check` doesn't validate durations.** With an invalid `ttl`, `hl-agentd` uses 30 minutes. With an invalid `schedule`, the agent never runs on its own.
 
 **`prompt` is added to the end of `command`, as one argument.** Runs that you start with `hl-agentctl run` don't use it. See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the fields it can use. In v0.2.0, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
+
+### Models
+
+`hl-agentd` passes `model` to the agent's CLI as `--model <model>`, after the prompt. It applies to every run, scheduled or started with `hl-agentctl run`, even one with its own command.
+
+```cue
+agents: "issue-triage": model: "sonnet"
+agents: "issue-worker": model: "opus"
+```
+
+**An alias follows the latest model, while a full name stays fixed.** For Claude Code, `"opus"` moves to each new Opus model when Claude Code does, and `"claude-opus-5-5"` always uses that one. Bigger models use up a subscription faster.
+
+**Set the model in one place.** `hl check` fails if `command` has `--model` too, and `hl-agentd` refuses a run whose own command has it. Without `model`, the CLI chooses, and that default can change.
 
 **You can also deploy an agent on its own.** [`agent.#Agent`](https://github.com/pdeslaur/hl-agents/blob/main/modules/agent/agent.cue) takes the same fields, and you apply it with `hl agent apply`. This is newer than v0.2.0.
 

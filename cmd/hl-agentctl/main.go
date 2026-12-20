@@ -17,6 +17,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 func main() {
@@ -94,14 +95,14 @@ func cmdAgents(c *http.Client) error {
 	slices.Sort(names)
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "AGENT\tQUOTA\tRUNNING\tSCHEDULE\tREPOS")
+	fmt.Fprintln(tw, "AGENT\tCLI\tMODEL\tQUOTA\tRUNNING\tSCHEDULE\tREPOS")
 	for _, name := range names {
 		a := agents[name]
-		sched := a.Schedule
-		if sched == "" {
-			sched = "-"
+		cli := a.CLI
+		if cli == "" {
+			cli = fleet.CLIClaude
 		}
-		fmt.Fprintf(tw, "%s\t%d/%d\t%v\t%s\t%s\n", name, a.UsedToday, a.DailyCap, a.Running, sched, strings.Join(a.Repos, ","))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%v\t%s\t%s\n", name, cli, orDash(a.Model), a.UsedToday, a.DailyCap, a.Running, orDash(a.Schedule), strings.Join(a.Repos, ","))
 	}
 	return tw.Flush()
 }
@@ -121,15 +122,19 @@ func cmdRuns(c *http.Client) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "LABEL\tAGENT\tREPO\tSTATUS\tEXIT\tSESSION\tERROR")
+	fmt.Fprintln(tw, "LABEL\tAGENT\tMODEL\tREPO\tSTATUS\tEXIT\tSESSION\tERROR")
 	for _, r := range runs {
-		repo := r.Repo
-		if repo == "" {
-			repo = "-"
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Label, r.Agent, repo, r.Status, r.ExitCode, r.SessionID, r.Error)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Label, r.Agent, orDash(r.Model), orDash(r.Repo), r.Status, r.ExitCode, r.SessionID, r.Error)
 	}
 	return tw.Flush()
+}
+
+// orDash returns s, or "-" when it's empty.
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }
 
 func cmdRun(c *http.Client, args []string) error {

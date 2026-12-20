@@ -56,6 +56,10 @@ type RunRecord struct {
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 
+	// Model is the agent's model when the run started, empty when the CLI
+	// chose its default or the command chose one.
+	Model string `json:"model,omitempty"`
+
 	// TranscriptDir is the host folder holding the run's session transcripts.
 	TranscriptDir string `json:"transcriptDir,omitempty"`
 	// ContainerName is the run's Podman container, which its terminal logs
@@ -490,10 +494,12 @@ type preparedRun struct {
 	repo    string
 	label   string
 	command []string
-	workDir string
-	ttl     time.Duration
-	issue   int
-	record  *RunRecord
+	// modelArgs choose the agent's model, after command.
+	modelArgs []string
+	workDir   string
+	ttl       time.Duration
+	issue     int
+	record    *RunRecord
 	// transcripts is the run's transcript folder, nil when the fleet has no
 	// state directory.
 	transcripts *transcript.Run
@@ -511,6 +517,15 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	if repo != "" && !slices.Contains(agent.Repos, repo) {
 		return nil, fmt.Errorf("%w: repo %q not allowed for agent %q", errInvalidRequest, repo, req.Agent)
+	}
+
+	cmd := agent.Command
+	if len(req.Command) > 0 {
+		cmd = req.Command
+	}
+	modelArgs, err := agent.ModelArgs(cmd)
+	if err != nil {
+		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
 
 	if err := s.checkUsage(ctx, agent); err != nil {
@@ -540,10 +555,6 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	if label == "" {
 		label = fmt.Sprintf("%s-%d", req.Agent, time.Now().Unix())
 	}
-	cmd := agent.Command
-	if len(req.Command) > 0 {
-		cmd = req.Command
-	}
 
 	rec := &RunRecord{
 		Label:     label,
@@ -551,6 +562,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		Repo:      repo,
 		Status:    "running",
 		StartedAt: time.Now().UTC(),
+		Model:     agent.Model,
 	}
 	var tr *transcript.Run
 	if s.Config.StateDir != "" {
@@ -562,14 +574,15 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	s.recordStart(rec)
 
 	return &preparedRun{
-		agent:   agent,
-		repo:    repo,
-		label:   label,
-		command: cmd,
-		workDir: req.WorkDir,
-		ttl:     ttl,
-		issue:   req.issue,
-		record:  rec,
+		agent:     agent,
+		repo:      repo,
+		label:     label,
+		command:   cmd,
+		modelArgs: modelArgs,
+		workDir:   req.WorkDir,
+		ttl:       ttl,
+		issue:     req.issue,
+		record:    rec,
 
 		transcripts: tr,
 	}, nil
@@ -716,7 +729,8 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}
 	}
 
-	command := p.command
+	// Options go after the prompt that ends the command.
+	command := append(slices.Clone(p.command), p.modelArgs...)
 	var usageDir string
 	if limit := p.agent.UsageLimit; limit != nil {
 		args, err := usage.Args(limit.Plan)

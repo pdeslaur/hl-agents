@@ -46,6 +46,14 @@ import "github.com/pdeslaur/hl/schema"
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
 	image: schema.#Image
+	// Program the image runs, which sets how hl-agentd passes it options.
+	// Claude Code is the only one for now.
+	cli: *"claude" | "claude"
+	// Optional model for every run, passed to cli as --model. For Claude
+	// Code, an alias such as "opus" follows the latest model of its family,
+	// while a full name stays fixed. When omitted, the CLI's default applies.
+	// command must not also set --model.
+	model?: string & != "" & !~"^-"
 	command: [...string] | *[]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 	ttl:      *"30m" | string

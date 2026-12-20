@@ -61,7 +61,11 @@ type UsageLimit struct {
 
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
-	Image         string      `json:"image"`
+	Image string `json:"image"`
+	// CLI is the program the image runs, CLIClaude when it's empty.
+	CLI string `json:"cli,omitempty"`
+	// Model is the model every run uses, the CLI's default when it's empty.
+	Model         string      `json:"model,omitempty"`
 	Command       []string    `json:"command"`
 	Repos         []string    `json:"repos"`
 	TTL           string      `json:"ttl"`
@@ -147,6 +151,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			}
 		}
 		if err := a.CheckQuestionIdentity(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
+		if err := a.CheckModel(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 	}
