@@ -18,6 +18,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/quota"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -57,6 +58,12 @@ type AgentStatus struct {
 // ErrQuotaExceeded is returned when an agent has reached its dailyCap.
 var ErrQuotaExceeded = errors.New("daily quota exceeded")
 
+// ReconcileRequest is the JSON payload for POST /reconcile.
+type ReconcileRequest struct {
+	Agent string `json:"agent"`
+	Async bool   `json:"async,omitempty"`
+}
+
 // Server handles agent dispatch requests and scheduled sweeps.
 type Server struct {
 	Config     fleet.Config
@@ -64,6 +71,7 @@ type Server struct {
 	Quotas     *quota.Store
 	Worktrees  *worktree.Manager
 	GitHubAuth githubauth.Minter
+	Issues     reconcile.Poller
 	ProxyHost  string
 	ProxyURL   string
 
@@ -85,6 +93,9 @@ func (s *Server) Handler(baseCtx context.Context) http.Handler {
 	mux.HandleFunc("GET /runs", s.handleListRuns)
 	mux.HandleFunc("POST /runs", func(w http.ResponseWriter, r *http.Request) {
 		s.handleDispatch(baseCtx, w, r)
+	})
+	mux.HandleFunc("POST /reconcile", func(w http.ResponseWriter, r *http.Request) {
+		s.handleReconcile(baseCtx, w, r)
 	})
 	return mux
 }
@@ -120,7 +131,7 @@ func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval
 				log.Info("skipping scheduled run: agent already running", "agent", agentName)
 				continue
 			}
-			rec, err := s.Dispatch(ctx, DispatchRequest{Agent: agentName})
+			rec, err := s.Reconcile(ctx, agentName, false)
 			if errors.Is(err, ErrQuotaExceeded) {
 				log.Info("skipping scheduled run: daily quota reached", "agent", agentName)
 				continue
@@ -129,7 +140,11 @@ func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval
 				log.Error("scheduled run failed", "agent", agentName, "err", err)
 				continue
 			}
-			log.Info("scheduled run completed", "agent", agentName, "label", rec.Label, "status", rec.Status, "exit", rec.ExitCode)
+			if rec == nil {
+				log.Info("scheduled sweep found no actionable work", "agent", agentName)
+				continue
+			}
+			log.Info("scheduled run completed", "agent", agentName, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode)
 		}
 	}
 }
@@ -192,6 +207,134 @@ func (s *Server) handleDispatch(baseCtx context.Context, w http.ResponseWriter, 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(rec)
+}
+
+func (s *Server) handleReconcile(baseCtx context.Context, w http.ResponseWriter, r *http.Request) {
+	var req ReconcileRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	if req.Async {
+		ctx = baseCtx
+	}
+	rec, err := s.Reconcile(ctx, req.Agent, req.Async)
+	if err != nil {
+		writeDispatchError(w, err)
+		return
+	}
+	if rec == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if req.Async {
+		w.WriteHeader(http.StatusAccepted)
+	}
+	_ = json.NewEncoder(w).Encode(rec)
+}
+
+// Reconcile polls an agent's configured work source (such as labeled GitHub
+// issues) and dispatches a microVM run only when actionable work is found.
+// It returns (nil, nil) when no work is pending or the agent is already running.
+func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*RunRecord, error) {
+	agent, ok := s.Config.Agents[agentName]
+	if !ok {
+		return nil, fmt.Errorf("%w %q", errUnknownAgent, agentName)
+	}
+	if s.isRunning(agentName) {
+		return nil, nil
+	}
+
+	dispatch := func(req DispatchRequest) (*RunRecord, error) {
+		if async {
+			rec, err := s.DispatchAsync(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			return &rec, nil
+		}
+		rec, err := s.Dispatch(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return &rec, nil
+	}
+
+	if agent.IssueLabel == "" {
+		req := DispatchRequest{Agent: agentName, Async: async}
+		if agent.Prompt != "" {
+			label := fmt.Sprintf("%s-%d", agentName, time.Now().Unix())
+			var repo string
+			if len(agent.Repos) == 1 {
+				repo = agent.Repos[0]
+			}
+			rendered, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
+				Agent:  agentName,
+				Repo:   repo,
+				Label:  label,
+				Branch: "agent/" + label,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
+			}
+			req.Repo = repo
+			req.Label = label
+			req.Command = append(slices.Clone(agent.Command), "-p", rendered)
+		}
+		return dispatch(req)
+	}
+
+	if agent.Prompt == "" {
+		return nil, fmt.Errorf("agent %q sets issueLabel %q but has no prompt template", agentName, agent.IssueLabel)
+	}
+
+	log := clog.FromContext(ctx)
+	poller := s.Issues
+	if poller == nil {
+		poller = &reconcile.GitHubPoller{}
+	}
+
+	for _, repo := range agent.Repos {
+		var tok string
+		if agent.STSIdentity != "" && s.GitHubAuth != nil {
+			var err error
+			tok, err = s.GitHubAuth.Token(ctx, repo, agent.STSIdentity)
+			if err != nil {
+				log.Warn("reconcile: mint github token failed", "agent", agentName, "repo", repo, "err", err)
+				continue
+			}
+		}
+		iss, err := poller.NextIssue(ctx, repo, agent.IssueLabel, tok)
+		if err != nil {
+			log.Warn("reconcile: poll issues failed", "agent", agentName, "repo", repo, "err", err)
+			continue
+		}
+		if iss == nil {
+			continue
+		}
+		label := reconcile.RunLabel(iss.Number)
+		prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
+			Agent:  agentName,
+			Repo:   repo,
+			Label:  label,
+			Branch: reconcile.BranchName(iss.Number),
+			Issue:  iss,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
+		}
+		cmd := append(slices.Clone(agent.Command), "-p", prompt)
+		return dispatch(DispatchRequest{
+			Agent:   agentName,
+			Repo:    repo,
+			Label:   label,
+			Command: cmd,
+			Async:   async,
+		})
+	}
+	return nil, nil
 }
 
 func writeDispatchError(w http.ResponseWriter, err error) {
@@ -328,6 +471,10 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			"GIT_CONFIG_COUNT":   "1",
 			"GIT_CONFIG_KEY_0":   "credential.https://github.com.helper",
 			"GIT_CONFIG_VALUE_0": "!gh auth git-credential",
+			"GIT_AUTHOR_NAME":    "hl-agents[bot]",
+			"GIT_AUTHOR_EMAIL":   "hl-agents[bot]@users.noreply.github.com",
+			"GIT_COMMITTER_NAME": "hl-agents[bot]",
+			"GIT_COMMITTER_EMAIL": "hl-agents[bot]@users.noreply.github.com",
 		}
 	}
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pdeslaur/hl-agents/internal/quota"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -206,4 +207,85 @@ func TestDispatchGitHubAuth(t *testing.T) {
 			t.Fatalf("expected minter failure, got %+v", rec)
 		}
 	})
+}
+
+type fakePoller struct {
+	issues map[string]*reconcile.Issue
+}
+
+func (f *fakePoller) NextIssue(_ context.Context, repo, _, _ string) (*reconcile.Issue, error) {
+	return f.issues[repo], nil
+}
+
+func TestReconcileIssues(t *testing.T) {
+	dir := t.TempDir()
+	qs, err := quota.Open(filepath.Join(dir, "quota.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{
+		result: runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: 0},
+	}
+	fp := &fakePoller{issues: map[string]*reconcile.Issue{}}
+
+	srv := &Server{
+		Config: fleet.Config{
+			Host:      "mini01",
+			Network:   "hl-agents",
+			ProxyPort: 3128,
+			WorkDir:   filepath.Join(dir, "work"),
+			Agents: map[string]fleet.Agent{
+				"worker": {
+					Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+					Repos:       []string{"pdeslaur/hl-agents", "pdeslaur/hl"},
+					TTL:         "30m",
+					DailyCap:    6,
+					STSIdentity: "hl-agents",
+					IssueLabel:  "agent",
+					Prompt:      "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}.",
+				},
+			},
+		},
+		Runner:     fr,
+		Quotas:     qs,
+		GitHubAuth: &fakeMinter{token: "ghs_reconcile"},
+		Issues:     fp,
+	}
+	h := srv.Handler(context.Background())
+
+	// No open issues: returns 204 and consumes 0 quota.
+	body, _ := json.Marshal(ReconcileRequest{Agent: "worker"})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/reconcile", bytes.NewReader(body)))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("empty reconcile status = %d, want 204", rec.Code)
+	}
+	if qs.Counts()["worker"] != 0 {
+		t.Fatalf("quota used = %d, want 0", qs.Counts()["worker"])
+	}
+
+	// Add an actionable issue in the second repo.
+	fp.issues["pdeslaur/hl"] = &reconcile.Issue{
+		Number:  42,
+		Title:   "Add flag",
+		Body:    "Please add --foo",
+		HTMLURL: "https://github.com/pdeslaur/hl/issues/42",
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/reconcile", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reconcile status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if fr.lastReq.Label != "issue-42" {
+		t.Errorf("label = %q, want issue-42", fr.lastReq.Label)
+	}
+	if len(fr.lastReq.Command) != 2 || fr.lastReq.Command[0] != "-p" || !strings.Contains(fr.lastReq.Command[1], "Closes #42") {
+		t.Errorf("unexpected command: %v", fr.lastReq.Command)
+	}
+	if fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"] != "hl-agents[bot]" {
+		t.Errorf("GIT_AUTHOR_NAME = %q, want hl-agents[bot]", fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"])
+	}
+	if qs.Counts()["worker"] != 1 {
+		t.Fatalf("quota used = %d, want 1", qs.Counts()["worker"])
+	}
 }

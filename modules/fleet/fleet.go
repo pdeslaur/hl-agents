@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"text/template"
 
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
@@ -45,6 +46,8 @@ type Agent struct {
 	STSIdentity string      `json:"stsIdentity,omitempty"`
 	AllowHosts  []string    `json:"allowHosts,omitempty"`
 	Schedule    string      `json:"schedule,omitempty"`
+	IssueLabel  string      `json:"issueLabel,omitempty"`
+	Prompt      string      `json:"prompt,omitempty"`
 }
 
 // Fleet mirrors #Fleet in fleet.cue.
@@ -82,6 +85,13 @@ type Config struct {
 func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	if h.Platform.Init != bundle.Systemd {
 		return fmt.Errorf("agents.fleet requires systemd, host %s uses %s", h.Name, h.Platform.Init)
+	}
+	for name, a := range f.Agents {
+		if a.Prompt != "" {
+			if _, err := template.New("prompt").Parse(a.Prompt); err != nil {
+				return fmt.Errorf("agent %q invalid prompt template: %w", name, err)
+			}
+		}
 	}
 
 	b.Package("podman")

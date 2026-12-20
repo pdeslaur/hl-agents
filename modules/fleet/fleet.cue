@@ -24,6 +24,17 @@ import "github.com/pdeslaur/hl/schema"
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]
 	schedule?: string
+	// Optional GitHub issue label polled by the scheduler across repos. When
+	// set, hl-agentd only boots a microVM if an open issue with this label has
+	// no open PR on branch agent/issue-<number>.
+	issueLabel?: string
+	// Go text/template prompt passed to the agent CLI via `-p` on reconciled
+	// runs. Available fields: .Agent, .Repo, .Label, .Branch, and (when
+	// issueLabel is set) .Issue.{Number,Title,Body,HTMLURL}.
+	prompt?: string
+	if issueLabel != _|_ {
+		prompt: string & != ""
+	}
 }
 
 // #Fleet is a host module that configures crun-krun, a lingering Rex Server,
