@@ -75,3 +75,54 @@ func TestStoreReset(t *testing.T) {
 		t.Fatalf("counts after Reset = %v", counts)
 	}
 }
+
+func TestStoreGiveBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quota.json")
+	now := time.Date(2026, 12, 19, 23, 59, 0, 0, time.UTC)
+	s, err := openWithClock(path, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "worker o/r issue-1"
+	day := s.Day()
+	for range 2 {
+		if _, _, err := s.TryConsume(key, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.GiveBack(key, day); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openWithClock(path, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Counts()[key]; got != 1 {
+		t.Fatalf("count after GiveBack = %d, want 1", got)
+	}
+
+	// It never goes below zero.
+	for range 3 {
+		if err := s.GiveBack(key, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, ok := s.Counts()[key]; ok {
+		t.Fatalf("count after giving back too much = %d, want none", got)
+	}
+
+	// An attempt counted yesterday isn't taken off today's count.
+	if _, _, err := s.TryConsume(key, 0); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	if _, _, err := s.TryConsume(key, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.GiveBack(key, day); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Counts()[key]; got != 1 {
+		t.Fatalf("count after giving back yesterday's attempt = %d, want 1", got)
+	}
+}

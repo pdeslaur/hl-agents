@@ -50,9 +50,11 @@ hl-agentctl agents
 ```
 
 ```text
-AGENT   CLI     MODEL   QUOTA  RUNNING  SCHEDULE  REPOS
-claude  claude  -       2/10   false    -         example/app
-issues  claude  sonnet  5/10   true     15m       example/app,example/api
+AGENT   CLI     MODEL   QUOTA  RUNNING  PAUSED        SCHEDULE  REPOS
+claude  claude  -       2/10   false    -             -         example/app
+issues  claude  sonnet  5/10   false    until 09:20Z  15m       example/app,example/api
+
+issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed before it started. Last: issue-16: mint github token: octo-sts 403
 ```
 
 | Column | Value |
@@ -62,6 +64,7 @@ issues  claude  sonnet  5/10   true     15m       example/app,example/api
 | `MODEL` | The agent's `model`, or `-` when the CLI uses its default. Newer than v0.2.0. |
 | `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
+| `PAUSED` | When the agent's [pause]({{< relref "/guides/schedules-and-quotas#runs-that-fail-before-the-agent-starts" >}}) ends, in UTC, or `-`. A line after the table says why. Newer than v0.3.0. |
 | `SCHEDULE` | The agent's `schedule`, or `-` |
 | `REPOS` | The agent's `repos`, separated by commas |
 
@@ -138,6 +141,8 @@ hl-agentctl reconcile issues -async
 **Without a `trigger`, it starts a run right away.** The run uses the agent's `prompt`, if it has one.
 
 **It doesn't start a run while the agent is already running.** It prints `no actionable work` then too.
+
+**It runs while the agent is paused.** That way you can test a fix to the setup right away. See [Runs that fail before the agent starts]({{< relref "/guides/schedules-and-quotas#runs-that-fail-before-the-agent-starts" >}}).
 
 ## Exit codes
 

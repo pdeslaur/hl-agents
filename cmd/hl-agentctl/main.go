@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
 	"github.com/pdeslaur/hl-agents/internal/harness"
@@ -95,16 +96,31 @@ func cmdAgents(c *http.Client) error {
 	slices.Sort(names)
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "AGENT\tCLI\tMODEL\tQUOTA\tRUNNING\tSCHEDULE\tREPOS")
+	fmt.Fprintln(tw, "AGENT\tCLI\tMODEL\tQUOTA\tRUNNING\tPAUSED\tSCHEDULE\tREPOS")
+	var paused []string
 	for _, name := range names {
 		a := agents[name]
 		cli := a.CLI
 		if cli == "" {
 			cli = harness.Claude
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%v\t%s\t%s\n", name, cli, orDash(a.Model), a.UsedToday, a.DailyCap, a.Running, orDash(a.Schedule), strings.Join(a.Repos, ","))
+		pausedUntil := "-"
+		if p := a.Paused; p != nil {
+			pausedUntil = "until " + p.Until.UTC().Format("15:04Z")
+			paused = append(paused, fmt.Sprintf("%s is paused until %s, after %d run(s) in a row failed before it started. Last: %s", name, p.Until.UTC().Format(time.RFC3339), p.Failures, p.Reason))
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%v\t%s\t%s\t%s\n", name, cli, orDash(a.Model), a.UsedToday, a.DailyCap, a.Running, pausedUntil, orDash(a.Schedule), strings.Join(a.Repos, ","))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if len(paused) > 0 {
+		fmt.Println()
+		for _, line := range paused {
+			fmt.Println(line)
+		}
+	}
+	return nil
 }
 
 func cmdRuns(c *http.Client) error {

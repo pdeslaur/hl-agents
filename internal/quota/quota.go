@@ -93,6 +93,39 @@ func (s *Store) Reset(key string) error {
 	return nil
 }
 
+// Day returns the UTC date that counts are kept for now, to pass to GiveBack.
+func (s *Store) Day() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.rolloverLocked()
+	return s.st.Date
+}
+
+// GiveBack takes one off key's count, if day, from Day, is still today. A
+// count from an earlier day is already gone, and a count never goes below
+// zero.
+func (s *Store) GiveBack(key, day string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.rolloverLocked()
+	used := s.st.Counts[key]
+	if s.st.Date != day || used <= 0 {
+		return nil
+	}
+	if used == 1 {
+		delete(s.st.Counts, key)
+	} else {
+		s.st.Counts[key] = used - 1
+	}
+	if err := s.saveLocked(); err != nil {
+		s.st.Counts[key] = used
+		return err
+	}
+	return nil
+}
+
 // Counts returns a snapshot of today's run counts by agent.
 func (s *Store) Counts() map[string]int {
 	s.mu.Lock()

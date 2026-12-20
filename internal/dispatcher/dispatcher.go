@@ -76,6 +76,9 @@ type AgentStatus struct {
 	fleet.Agent
 	UsedToday int  `json:"usedToday"`
 	Running   bool `json:"running"`
+	// Paused is set while scheduled runs wait after a run failed before the
+	// agent started.
+	Paused *Pause `json:"paused,omitempty"`
 }
 
 // ErrQuotaExceeded is returned when an agent has reached its dailyCap.
@@ -118,6 +121,11 @@ type Server struct {
 
 	// activeTranscripts holds the transcript folders of runs still going.
 	activeTranscripts map[string]bool
+
+	// pauses holds the agents whose last run failed before they started.
+	pauses map[string]Pause
+	// now is the clock pauses use, time.Now when nil.
+	now func() time.Time
 }
 
 type schedulerEntry struct {
@@ -240,6 +248,11 @@ func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval
 // runScheduled performs one scheduled sweep for agentName and logs the outcome.
 func (s *Server) runScheduled(ctx context.Context, agentName string) {
 	log := clog.FromContext(ctx)
+	if pause, ok := s.paused(agentName); ok {
+		log.Info("skipping scheduled run: agent paused", "agent", agentName,
+			"until", pause.Until.Format(time.RFC3339), "reason", pause.Reason)
+		return
+	}
 	rec, err := s.Reconcile(ctx, agentName, false)
 	switch {
 	case errors.Is(err, ErrQuotaExceeded):
@@ -263,11 +276,15 @@ func (s *Server) handleListAgents(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	out := make(map[string]AgentStatus, len(s.Config.Agents))
 	for name, a := range s.Config.Agents {
-		out[name] = AgentStatus{
+		st := AgentStatus{
 			Agent:     a,
 			UsedToday: counts[name],
 			Running:   s.running[name] > 0,
 		}
+		if pause, ok := s.pausedLocked(name); ok {
+			st.Paused = &pause
+		}
+		out[name] = st
 	}
 	s.mu.Unlock()
 
@@ -509,6 +526,10 @@ type preparedRun struct {
 	// closed, zero when closing is off.
 	closeAfter time.Duration
 	issue      int
+	// attemptKey counted the run on attemptDay, empty when it counts no
+	// attempt.
+	attemptKey string
+	attemptDay string
 	record     *RunRecord
 	// transcripts is the run's transcript folder, nil when the fleet has no
 	// state directory.
@@ -545,6 +566,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		return nil, fmt.Errorf("agent %q: %w", req.Agent, err)
 	}
 
+	var attemptDay string
 	if s.Quotas != nil {
 		_, allowed, err := s.Quotas.TryConsume(req.Agent, agent.DailyCap)
 		if err != nil {
@@ -554,6 +576,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 			return nil, fmt.Errorf("%w: agent %q reached dailyCap %d", ErrQuotaExceeded, req.Agent, agent.DailyCap)
 		}
 		if req.attemptKey != "" {
+			// Taken before the attempt is counted, so if the day changes in
+			// between, it isn't given back rather than taken off the wrong day.
+			attemptDay = s.Quotas.Day()
 			if _, _, err := s.Quotas.TryConsume(req.attemptKey, 0); err != nil {
 				return nil, fmt.Errorf("count attempt: %w", err)
 			}
@@ -597,6 +622,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		workDir: req.WorkDir,
 		ttl:     ttl,
 		issue:   req.issue,
+
+		attemptKey: req.attemptKey,
+		attemptDay: attemptDay,
 
 		closeAfter: closeAfter(agent.CloseAfter),
 		record:     rec,
@@ -695,7 +723,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	// the folder its record names.
 	transcripts, done, err := s.openTranscripts(ctx, p)
 	if err != nil {
-		s.finish(p.record, "failed", 1, err)
+		s.setupFailed(ctx, p, 1, err)
 		return
 	}
 	defer done()
@@ -704,13 +732,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	var extraEnv map[string]string
 	if p.agent.STSIdentity != "" && p.repo != "" {
 		if s.GitHubAuth == nil {
-			s.finish(p.record, "failed", 1, fmt.Errorf("agent %q sets stsIdentity %q but SPIRE GitHub auth is not configured", p.record.Agent, p.agent.STSIdentity))
+			s.setupFailed(ctx, p, 1, fmt.Errorf("agent %q sets stsIdentity %q but SPIRE GitHub auth is not configured", p.record.Agent, p.agent.STSIdentity))
 			return
 		}
 		var err error
 		ghToken, err = s.GitHubAuth.Token(ctx, p.repo, p.agent.STSIdentity)
 		if err != nil {
-			s.finish(p.record, "failed", 1, fmt.Errorf("mint github token: %w", err))
+			s.setupFailed(ctx, p, 1, fmt.Errorf("mint github token: %w", err))
 			return
 		}
 		extraEnv = map[string]string{
@@ -732,13 +760,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			var err error
 			workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.label, ghToken)
 			if err != nil {
-				s.finish(p.record, "failed", 1, err)
+				s.setupFailed(ctx, p, 1, err)
 				return
 			}
 		} else {
 			workDir = filepath.Join(s.Config.WorkDir, p.label)
 			if err := os.MkdirAll(workDir, 0o750); err != nil {
-				s.finish(p.record, "failed", 1, err)
+				s.setupFailed(ctx, p, 1, err)
 				return
 			}
 		}
@@ -766,7 +794,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	if limit := p.agent.UsageLimit; limit != nil {
 		usageDir = usage.Dir(s.Config.StateDir, limit.Plan)
 		if err := os.MkdirAll(usageDir, 0o750); err != nil {
-			s.finish(p.record, "failed", 1, err)
+			s.setupFailed(ctx, p, 1, err)
 			return
 		}
 	}
@@ -815,7 +843,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	command, err := p.cli.Command(p.command, p.prompt, opts)
 	if err != nil {
 		stopWatch()
-		s.finish(p.record, "failed", 1, err)
+		s.setupFailed(ctx, p, 1, err)
 		return
 	}
 
@@ -845,6 +873,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	p.record.SessionID = res.SessionID
 	p.record.BlockID = res.BlockID
 	s.mu.Unlock()
+
+	if errors.Is(err, runner.ErrNotStarted) {
+		s.setupFailed(ctx, p, res.ExitCode, err)
+		return
+	}
+	// The agent may have done some work, so the attempt counts.
+	s.started(p.record.Agent)
 
 	if res.Closed {
 		// Closing ends the process with an error of its own, but the agent
