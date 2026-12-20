@@ -2,6 +2,9 @@ package harness
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -86,5 +89,79 @@ func TestClaudeCheck(t *testing.T) {
 				t.Errorf("Command() = %v, but Check() = %v", cerr, err)
 			}
 		})
+	}
+}
+
+// TestClaudeFinishHooks runs the hooks with sh, as Claude Code would.
+func TestClaudeFinishHooks(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "finished")
+	cli, _ := Lookup(Claude)
+	got, err := cli.Command([]string{"claude"}, "", Options{FinishFile: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[1] != "--settings" {
+		t.Fatalf("Command() = %q", got)
+	}
+	var settings struct {
+		StatusLine *struct{}
+		Hooks      map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Type, Command string }
+		}
+	}
+	if err := json.Unmarshal([]byte(got[2]), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.StatusLine != nil {
+		t.Error("status line without a usage plan")
+	}
+	run := func(event, input string) {
+		t.Helper()
+		groups := settings.Hooks[event]
+		if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Matcher != "" || groups[0].Hooks[0].Type != "command" {
+			t.Fatalf("%s hooks = %+v", event, groups)
+		}
+		cmd := exec.Command(sh, "-c", groups[0].Hooks[0].Command)
+		cmd.Stdin = strings.NewReader(input)
+		if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+			t.Fatalf("%s hook = %q, %v", event, out, err)
+		}
+	}
+	finished := func() bool {
+		_, err := os.Stat(file)
+		return err == nil
+	}
+
+	for name, input := range map[string]string{
+		"background task": `{"hook_event_name":"Stop","background_tasks":[{"id":"t1","type":"shell","status":"running"}],"session_crons":[]}`,
+		"scheduled task":  `{"hook_event_name":"Stop","background_tasks":[],"session_crons":[{"id":"c1"}]}`,
+		"no task list":    `{"hook_event_name":"Stop"}`,
+	} {
+		run("Stop", input)
+		if finished() {
+			t.Fatalf("Stop with %s reported finished", name)
+		}
+	}
+	run("Stop", `{"hook_event_name":"Stop","stop_hook_active":false,"background_tasks":[],"session_crons":[]}`)
+	if !finished() {
+		t.Fatal("Stop with nothing left didn't report finished")
+	}
+	run("UserPromptSubmit", `{"prompt":"one more thing"}`)
+	if finished() {
+		t.Fatal("UserPromptSubmit didn't clear finished")
+	}
+	run("Stop", `{"background_tasks":[],"session_crons":[]}`)
+	run("PreToolUse", `{"tool_name":"Bash"}`)
+	if finished() {
+		t.Fatal("PreToolUse didn't clear finished")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("hooks left %d files behind", len(entries))
 	}
 }

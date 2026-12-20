@@ -16,6 +16,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/finish"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/question"
@@ -504,8 +505,11 @@ type preparedRun struct {
 	prompt  string
 	workDir string
 	ttl     time.Duration
-	issue   int
-	record  *RunRecord
+	// closeAfter is how long the run stays finished before its session is
+	// closed, zero when closing is off.
+	closeAfter time.Duration
+	issue      int
+	record     *RunRecord
 	// transcripts is the run's transcript folder, nil when the fleet has no
 	// state directory.
 	transcripts *transcript.Run
@@ -593,10 +597,25 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		workDir: req.WorkDir,
 		ttl:     ttl,
 		issue:   req.issue,
-		record:  rec,
+
+		closeAfter: closeAfter(agent.CloseAfter),
+		record:     rec,
 
 		transcripts: tr,
 	}, nil
+}
+
+// closeAfter parses an agent's closeAfter: zero for "off", and
+// finish.DefaultWait when it's empty or not a positive duration.
+func closeAfter(v string) time.Duration {
+	if v == "off" {
+		return 0
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return finish.DefaultWait
+	}
+	return d
 }
 
 // checkUsage returns ErrUsageLimitReached when agent's plan is used beyond its
@@ -784,6 +803,15 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}
 	}
 
+	finishDir, err := s.openFinish(p)
+	if err != nil {
+		log.Warn("closing finished sessions is off for this run", "label", p.label, "err", err)
+	}
+	if finishDir != "" {
+		defer os.RemoveAll(finishDir)
+		opts.FinishFile = finish.GuestFile
+	}
+
 	command, err := p.cli.Command(p.command, p.prompt, opts)
 	if err != nil {
 		stopWatch()
@@ -805,6 +833,8 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		ExtraEnv: extraEnv,
 
 		QuestionDir: questionDir,
+		FinishDir:   finishDir,
+		CloseAfter:  p.closeAfter,
 
 		Transcripts:   transcripts,
 		ContainerName: p.record.ContainerName,
@@ -816,11 +846,31 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	p.record.BlockID = res.BlockID
 	s.mu.Unlock()
 
+	if res.Closed {
+		// Closing ends the process with an error of its own, but the agent
+		// was done.
+		log.Info("closed finished session", "agent", p.record.Agent, "label", p.label, "after", p.closeAfter.String())
+		s.finish(p.record, "succeeded", 0, nil)
+		return
+	}
 	if err != nil || res.ExitCode != 0 {
 		s.finish(p.record, "failed", res.ExitCode, err)
 		return
 	}
 	s.finish(p.record, "succeeded", 0, nil)
+}
+
+// openFinish creates p's finish folder, private to its run, or returns ""
+// when closing is off for p. It needs the fleet's state directory.
+func (s *Server) openFinish(p *preparedRun) (string, error) {
+	if p.closeAfter <= 0 || s.Config.StateDir == "" {
+		return "", nil
+	}
+	root := filepath.Join(s.Config.StateDir, "finish")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, p.label+"-")
 }
 
 func (s *Server) recordStart(rec *RunRecord) {

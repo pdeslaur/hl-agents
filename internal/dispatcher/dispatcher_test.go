@@ -25,10 +25,15 @@ type fakeRunner struct {
 	lastReq runner.RunRequest
 	result  runner.RunResult
 	err     error
+	// run, when set, sees each request while the run is going.
+	run func(runner.RunRequest)
 }
 
 func (f *fakeRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunResult, error) {
 	f.lastReq = req
+	if f.run != nil {
+		f.run(req)
+	}
 	return f.result, f.err
 }
 
@@ -472,5 +477,88 @@ func TestDispatchModel(t *testing.T) {
 	}
 	if rec3.Model != "" {
 		t.Errorf("record model without a model = %q, want empty", rec3.Model)
+	}
+}
+
+func TestDispatchCloseAfter(t *testing.T) {
+	state := t.TempDir()
+	fr := &fakeRunner{}
+	agent := fleet.Agent{Image: "img", Command: []string{"claude"}, DailyCap: 10}
+	off := agent
+	off.CloseAfter = "off"
+	custom := agent
+	custom.CloseAfter = "5m"
+	srv := &Server{
+		Config: fleet.Config{
+			StateDir: state,
+			WorkDir:  t.TempDir(),
+			Agents:   map[string]fleet.Agent{"default": agent, "off": off, "custom": custom},
+		},
+		Runner: fr,
+	}
+	ctx := context.Background()
+
+	// By default, the run reports when it's finished and is closed 2 minutes later.
+	var finishDir string
+	fr.run = func(req runner.RunRequest) {
+		finishDir = req.FinishDir
+		if st, err := os.Stat(req.FinishDir); err != nil || !st.IsDir() || st.Mode().Perm() != 0o700 {
+			t.Errorf("finish folder %q: %v", req.FinishDir, err)
+		}
+	}
+	fr.result = runner.RunResult{ExitCode: 1, Closed: true}
+	rec, err := srv.Dispatch(ctx, DispatchRequest{Agent: "default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fr.lastReq.CloseAfter != 2*time.Minute || !strings.HasPrefix(finishDir, filepath.Join(state, "finish")+"/") {
+		t.Errorf("request = %+v", fr.lastReq)
+	}
+	if i := slices.Index(fr.lastReq.Command, "--settings"); i < 0 || !strings.Contains(fr.lastReq.Command[i+1], "/run/hl-agents/finish/finished") {
+		t.Errorf("command = %q, want finish hooks", fr.lastReq.Command)
+	}
+	// A closed session is a run that finished its work.
+	if rec.Status != "succeeded" || rec.ExitCode != 0 || rec.Error != "" {
+		t.Errorf("closed run recorded as %+v", rec)
+	}
+	if _, err := os.Stat(finishDir); !os.IsNotExist(err) {
+		t.Errorf("finish folder kept after the run: %v", err)
+	}
+
+	// An agent's own wait.
+	fr.run = nil
+	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "custom"}); err != nil {
+		t.Fatal(err)
+	}
+	if fr.lastReq.CloseAfter != 5*time.Minute || fr.lastReq.FinishDir == "" {
+		t.Errorf("request = %+v", fr.lastReq)
+	}
+
+	// Closing turned off: nothing to report to, and the command is left alone.
+	fr.result = runner.RunResult{ExitCode: 1}
+	rec, err = srv.Dispatch(ctx, DispatchRequest{Agent: "off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fr.lastReq.FinishDir != "" || fr.lastReq.CloseAfter != 0 || !slices.Equal(fr.lastReq.Command, []string{"claude"}) {
+		t.Errorf("request with closing off = %+v", fr.lastReq)
+	}
+	if rec.Status != "failed" {
+		t.Errorf("run that exited 1 recorded as %+v", rec)
+	}
+}
+
+func TestCloseAfter(t *testing.T) {
+	for v, want := range map[string]time.Duration{
+		"":    2 * time.Minute,
+		"off": 0,
+		"30s": 30 * time.Second,
+		"0s":  2 * time.Minute,
+		"-1m": 2 * time.Minute,
+		"bad": 2 * time.Minute,
+	} {
+		if got := closeAfter(v); got != want {
+			t.Errorf("closeAfter(%q) = %v, want %v", v, got, want)
+		}
 	}
 }
