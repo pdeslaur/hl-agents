@@ -126,6 +126,14 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			Unit:     "hl-agentd.service",
 			Artifact: &art,
 		})
+		ctlArt := *f.Dispatcher
+		ctlArt.Extract = "hl-agentctl"
+		b.File(bundle.File{
+			Path:     path.Join(binDir, "hl-agentctl"),
+			Owner:    owner,
+			Mode:     0o755,
+			Artifact: &ctlArt,
+		})
 	}
 
 	cfg := Config{
@@ -146,7 +154,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	b.File(bundle.File{
 		Path:  cfgPath,
 		Owner: owner,
-		Mode:  0o640,
+		Mode:  0o644,
 		Unit:  "hl-agentd.service",
 		Parts: []bundle.Part{bundle.Text(string(rawCfg))},
 	})
