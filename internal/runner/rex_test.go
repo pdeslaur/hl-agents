@@ -216,22 +216,14 @@ func TestRexKrunRunnerRejectsBadTranscriptPaths(t *testing.T) {
 // fakeRex plays a Rex server for one session whose process only ends when
 // the session is killed, or when exit is closed.
 type fakeRex struct {
-	mu       sync.Mutex
-	calls    [][]string
-	clients  string
-	inspects int
-	killed   chan struct{}
-	exit     chan struct{}
+	mu     sync.Mutex
+	calls  [][]string
+	killed chan struct{}
+	exit   chan struct{}
 }
 
 func newFakeRex() *fakeRex {
-	return &fakeRex{clients: `[]`, killed: make(chan struct{}), exit: make(chan struct{})}
-}
-
-func (f *fakeRex) setClients(c string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.clients = c
+	return &fakeRex{killed: make(chan struct{}), exit: make(chan struct{})}
 }
 
 func (f *fakeRex) count(verb string) int {
@@ -249,7 +241,6 @@ func (f *fakeRex) count(verb string) int {
 func (f *fakeRex) exec(ctx context.Context, name string, args ...string) ([]byte, int, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, append([]string{name}, args...))
-	clients := f.clients
 	f.mu.Unlock()
 	switch args[0] {
 	case "new":
@@ -263,11 +254,6 @@ func (f *fakeRex) exec(ctx context.Context, name string, args ...string) ([]byte
 		case <-ctx.Done():
 			return nil, 1, ctx.Err()
 		}
-	case "session":
-		f.mu.Lock()
-		f.inspects++
-		f.mu.Unlock()
-		return []byte(`{"session_id":"session:abc","clients":` + clients + `}`), 0, nil
 	case "kill":
 		if args[1] != "session:abc" {
 			return nil, 1, errors.New("no such session")
@@ -310,8 +296,6 @@ func TestRexKrunRunnerClosesFinishedSession(t *testing.T) {
 	f := newFakeRex()
 	dir := t.TempDir()
 	writeFinished(t, dir)
-	// Only scripts, such as this check, are attached.
-	f.setClients(`[{"info":{"kind":"cli","name":"rex"}}]`)
 	res, err := finishRun(t, f, dir)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -329,50 +313,6 @@ func TestRexKrunRunnerClosesFinishedSession(t *testing.T) {
 	}
 }
 
-func TestRexKrunRunnerKeepsSessionWithPerson(t *testing.T) {
-	f := newFakeRex()
-	dir := t.TempDir()
-	writeFinished(t, dir)
-	f.setClients(`[{"info":{"kind":"cli"}},{"info":{"kind":"app","name":"Rex.app"}}]`)
-	go func() {
-		// Once the person has been seen a few times, they leave.
-		for {
-			f.mu.Lock()
-			n := f.inspects
-			f.mu.Unlock()
-			if n >= 3 {
-				break
-			}
-			time.Sleep(time.Millisecond)
-		}
-		if f.count("kill") != 0 {
-			t.Error("closed while a person was attached")
-		}
-		f.setClients(`[]`)
-	}()
-	res, err := finishRun(t, f, dir)
-	if err != nil || !res.Closed {
-		t.Fatalf("Run = %+v, %v, want closed once the person left", res, err)
-	}
-}
-
-func TestRexKrunRunnerKeepsSessionWhenUnsure(t *testing.T) {
-	f := newFakeRex()
-	dir := t.TempDir()
-	writeFinished(t, dir)
-	f.setClients(`not json`)
-	go func() {
-		for f.count("session") < 3 {
-			time.Sleep(time.Millisecond)
-		}
-		close(f.exit)
-	}()
-	res, err := finishRun(t, f, dir)
-	if err != nil || res.Closed || f.count("kill") != 0 {
-		t.Fatalf("Run = %+v, %v; closed without knowing who's attached", res, err)
-	}
-}
-
 func TestRexKrunRunnerNeverClosesWorkingAgent(t *testing.T) {
 	f := newFakeRex()
 	go func() {
@@ -386,8 +326,8 @@ func TestRexKrunRunnerNeverClosesWorkingAgent(t *testing.T) {
 	if err != nil || res.Closed || res.ExitCode != 0 {
 		t.Fatalf("Run = %+v, %v", res, err)
 	}
-	if f.count("kill") != 0 || f.count("session") != 0 {
-		t.Errorf("checked or closed an agent that never finished: %v", f.calls)
+	if f.count("kill") != 0 {
+		t.Errorf("closed an agent that never finished: %v", f.calls)
 	}
 }
 

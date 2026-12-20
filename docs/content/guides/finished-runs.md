@@ -30,7 +30,9 @@ agents: "claude": {
 
 **Finished means Claude Code ended its turn with nothing left going.** A background task that it started, such as a test run, keeps the run going until the task ends and Claude Code ends its turn again.
 
-**Activity restarts the wait.** A run starts working again when it gets a prompt or uses a tool. While you're attached to its session in Rex, it stays open, and the wait starts over when you leave. Scripts that use the `rex` command, such as `rex send`, don't count as being attached.
+**Activity restarts the wait.** A run starts working again when it gets a prompt or uses a tool. To keep a finished run open, send it a prompt before `closeAfter` ends.
+
+**Being attached doesn't keep a session open.** The Rex app attaches to every session on a server, so `hl-agentd` can't tell whether you're looking at one. Text you've typed but not sent is lost when the session closes.
 
 **A run that never says it's finished isn't closed.** That includes a Claude Code version too old to report its background tasks to its `Stop` hook. Such a run waits for its [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}).
 

@@ -30,15 +30,6 @@ func TestWatch(t *testing.T) {
 		t.Fatal("not due after the wait")
 	}
 
-	// Activity, such as a person in the session, restarts the wait.
-	w.Active(at(2 * time.Hour))
-	if w.Due(at(2*time.Hour + time.Minute)) {
-		t.Fatal("due right after activity")
-	}
-	if !w.Due(at(2*time.Hour + 2*time.Minute)) {
-		t.Fatal("not due after the wait that followed activity")
-	}
-
 	// Working again removes the marker.
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)

@@ -57,12 +57,6 @@ func (w *Watch) Due(now time.Time) bool {
 	return m.exists && now.Sub(w.since) >= w.Wait
 }
 
-// Active records activity at now, such as a person in the session, which
-// restarts the wait.
-func (w *Watch) Active(now time.Time) {
-	w.since = now
-}
-
 // read returns what's at path. Anything but a regular file counts as no
 // marker, and a symlink isn't followed.
 func read(path string) marker {
