@@ -49,7 +49,7 @@ func TestGitHubPollerNextIssue(t *testing.T) {
 		},
 	}
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", "agent", "ghs_tok")
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok")
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
@@ -94,7 +94,7 @@ func TestGitHubPollerNoActionableIssues(t *testing.T) {
 		},
 	}
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl", "agent", "")
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "")
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
@@ -112,8 +112,68 @@ func TestGitHubPollerAPIError(t *testing.T) {
 			}),
 		},
 	}
-	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", "agent", "")
+	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "")
 	if err == nil || !strings.Contains(err.Error(), "rate limit exceeded") {
 		t.Fatalf("expected API error, got %v", err)
+	}
+}
+
+func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
+	mkPoller := func(issuesJSON string) *GitHubPoller {
+		return &GitHubPoller{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch {
+					case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/issues":
+						if r.URL.Query().Has("labels") {
+							t.Errorf("unexpected labels query param: %q", r.URL.Query().Get("labels"))
+						}
+						return jsonResp(http.StatusOK, issuesJSON), nil
+					case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/pulls":
+						return jsonResp(http.StatusOK, `[]`), nil
+					default:
+						t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+						return jsonResp(http.StatusNotFound, ``), nil
+					}
+				}),
+			},
+		}
+	}
+
+	filter := IssueFilter{
+		ExcludeLabels: []string{"agent", "needs-human"},
+		Any: []IssueRule{
+			{Authors: []string{"pdeslaur", "octo-sts[bot]"}},
+			{Label: "needs-triage"},
+		},
+	}
+
+	// Skips untrusted unlabeled issue and excluded issues; picks trusted author.
+	p := mkPoller(`[
+		{"number": 1, "title": "Stranger unlabeled", "user": {"login": "stranger"}, "labels": []},
+		{"number": 2, "title": "Already agent", "user": {"login": "pdeslaur"}, "labels": [{"name": "Agent"}]},
+		{"number": 3, "title": "Excluded even with needs-triage", "user": {"login": "stranger"}, "labels": [{"name": "needs-triage"}, {"name": "needs-human"}]},
+		{"number": 4, "title": "From octo-sts", "user": {"login": "octo-sts[bot]"}, "labels": []}
+	]`)
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", filter, "ghs_tok")
+	if err != nil {
+		t.Fatalf("NextIssue() error = %v", err)
+	}
+	if iss == nil || iss.Number != 4 || iss.Author != "octo-sts[bot]" {
+		t.Fatalf("NextIssue() = %+v, want #4 by octo-sts[bot]", iss)
+	}
+
+	// Picks external issue once labeled needs-triage.
+	p2 := mkPoller(`[
+		{"number": 5, "title": "Stranger unlabeled", "user": {"login": "stranger"}, "labels": []},
+		{"number": 6, "title": "Stranger vetted", "user": {"login": "stranger"}, "labels": [{"name": "Needs-Triage"}]}
+	]`)
+	iss, err = p2.NextIssue(context.Background(), "pdeslaur/hl-agents", filter, "ghs_tok")
+	if err != nil {
+		t.Fatalf("NextIssue() error = %v", err)
+	}
+	if iss == nil || iss.Number != 6 || iss.Author != "stranger" {
+		t.Fatalf("NextIssue() = %+v, want #6 by stranger", iss)
 	}
 }
