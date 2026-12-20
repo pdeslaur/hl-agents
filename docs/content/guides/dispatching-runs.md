@@ -90,4 +90,4 @@ agents: "claude": {
 
 **`keepOpen` only keeps the terminal.** The microVM and the clone are removed either way.
 
-**A finished agent's session is closed, whatever `keepOpen` says.** An interactive agent that's done its work is closed after [`closeAfter`]({{< relref "/guides/schedules-and-quotas#finished-runs" >}}), and its output goes with it.
+**A finished agent's session is closed, whatever `keepOpen` says.** An interactive agent that's done its work is closed after [`closeAfter`]({{< relref "/guides/finished-runs" >}}), and its output goes with it.

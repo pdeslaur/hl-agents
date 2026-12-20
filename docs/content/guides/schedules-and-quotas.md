@@ -26,9 +26,8 @@ agents: "deps": {
 | `dailyAttempts` | `2` | The most runs per UTC day on one issue found by `trigger` |
 | `usageLimit` | None | How much of your model subscription can be used before the agent stops starting runs |
 | `ttl` | `"30m"` | How long `hl-agentd` waits for a run |
-| `closeAfter` | `"2m"` | How long a finished run waits before its session closes |
 
-`schedule`, `ttl` and `closeAfter` are Go durations, such as `"90m"` or `"1h30m"`. There's no unit for days, and no cron syntax.
+`schedule` and `ttl` are Go durations, such as `"90m"` or `"1h30m"`. There's no unit for days, and no cron syntax.
 
 **`hl check` doesn't validate durations.** With an invalid `schedule`, the agent never runs on its own, and `hl-agentd` only logs a warning. With an invalid `ttl`, it uses 30 minutes.
 
@@ -102,39 +101,8 @@ agents: "deps": {
 
 **It isn't a security boundary.** The usage comes from the microVM, so an agent can report a wrong one. `dailyCap` still applies.
 
-## Finished runs
-
-An interactive Claude Code session doesn't exit when its work is done. `hl-agentd` closes it instead, once the agent has been finished for `closeAfter`, so the next run doesn't wait for `ttl`:
-
-```text
-starts ──► pull request open ──► finished for 2 minutes ──► session closes ──► next run
-```
-
-The run is recorded as `succeeded`. Newer than v0.2.0.
-
-**Finished means Claude Code ended its turn with nothing left going.** A background task that it started, such as a test run, keeps the run going until the task ends and Claude Code ends its turn again.
-
-**Activity restarts the wait.** A run starts working again when it gets a prompt or uses a tool. While you're attached to its session in Rex, it stays open, and the wait starts over when you leave. Scripts that use the `rex` command, such as `rex send`, don't count as being attached.
-
-**Closing a session deletes the clone.** Work the agent didn't push is lost, so make your prompt push before it ends. The [transcripts]({{< relref "/guides/transcripts" >}}) are kept.
-
-**Set `closeAfter: "off"` to keep finished sessions open.** The run then goes on until the agent exits or reaches its `ttl`, as before:
-
-```cue
-agents: "claude": {
-	image:      "ghcr.io/example/agent-claude:latest"
-	command:    ["claude"]
-	repos:      ["example/app"]
-	closeAfter: "off"
-}
-```
-
-**Closing needs the fleet's state directory.** Each run gets a folder there, mounted at `/run/hl-agents/finish`, that only its own microVM can write to. Claude Code reports that it's finished through hooks that `hl-agentd` adds to the `--settings` argument.
-
-**A run that never says it's finished isn't closed.** That includes a Claude Code version too old to report its background tasks to its `Stop` hook. Such a run waits for its `ttl`.
-
 ## Time limit
 
 The `ttl` starts when the Rex session does, so it includes the time to pull the image. When it's reached, `hl-agentd` marks the run as `failed` with exit code 1 and deletes the clone.
 
-**`ttl` doesn't stop the microVM.** Only [finished runs](#finished-runs) are closed. `ttl` limits how long `hl-agentd` waits, so an agent that hangs can outlive it. To stop the agent, end its session with `rex kill`, as shown in [Dispatching Runs]({{< relref "/guides/dispatching-runs#watch-a-run-in-rex" >}}).
+**`ttl` doesn't stop the microVM.** Only [finished runs]({{< relref "/guides/finished-runs" >}}) are closed. `ttl` limits how long `hl-agentd` waits, so an agent that hangs can outlive it. To stop the agent, end its session with `rex kill`, as shown in [Dispatching Runs]({{< relref "/guides/dispatching-runs#watch-a-run-in-rex" >}}).

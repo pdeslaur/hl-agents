@@ -112,7 +112,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}) found by `trigger`. Newer than v0.2.0. |
 | `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. Newer than v0.2.0. |
 | `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
-| `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long the agent stays [finished]({{< relref "/guides/schedules-and-quotas#finished-runs" >}}) before `hl-agentd` closes its session. `"off"` leaves it open. Newer than v0.2.0. |
+| `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long the agent stays [finished]({{< relref "/guides/finished-runs" >}}) before `hl-agentd` closes its session. `"off"` leaves it open. Newer than v0.2.0. |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
 | `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
