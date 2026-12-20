@@ -10,6 +10,9 @@ Environment=REX_BIN={{.RexPath}}
 Environment=KRUN_BIN=/usr/bin/krun
 Environment=PODMAN_BIN=/usr/bin/podman
 Environment=API_SOCK={{.SockPath}}
+{{- if .SPIFFE}}
+Environment=SPIFFE_ENDPOINT_SOCKET=unix:///run/spire/agent/public/api.sock
+{{- end}}
 ExecStart={{.AgentdPath}}
 Restart=on-failure
 RestartSec=3s

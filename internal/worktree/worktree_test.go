@@ -51,7 +51,7 @@ func TestManagerPrepareAndCleanup(t *testing.T) {
 		BaseURL: "file://" + remoteRoot,
 	}
 
-	wtPath, cleanup, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "run-1")
+	wtPath, cleanup, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "run-1", "")
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}

@@ -173,3 +173,42 @@ func TestRenderEmbeddedBins(t *testing.T) {
 		t.Fatalf("embedded bins = (%q, %q), want (agentd-bin, agentctl-bin)", gotAgentd, gotCtl)
 	}
 }
+
+func TestRenderSPIFFE(t *testing.T) {
+	f := &Fleet{
+		User:       "agents",
+		UID:        3000,
+		Home:       "/var/lib/hl-agents",
+		Network:    "hl-agents",
+		ProxyPort:  3128,
+		ProxyImage: "ghcr.io/pdeslaur/hl-agents/proxy:latest",
+		SPIFFE:     true,
+		Rex:        bundle.Artifact{URL: "https://example.com/rex.tar.gz", SHA256: strings.Repeat("a", 64), Extract: "rex"},
+	}
+	if !f.Needs().SPIFFE {
+		t.Fatal("Needs().SPIFFE = false, want true")
+	}
+
+	var bnd bundle.Bundle
+	b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+	host := modules.Host{
+		Name:     "mini01",
+		Platform: bundle.Platform{Arch: "amd64", Init: bundle.Systemd},
+	}
+	if err := f.Render(host, b); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+
+	var found bool
+	for _, file := range bnd.Files {
+		if file.Path == "/var/lib/hl-agents/.config/systemd/user/hl-agentd.service" {
+			found = true
+			if !strings.Contains(file.Parts[0].Text, "Environment=SPIFFE_ENDPOINT_SOCKET=unix:///run/spire/agent/public/api.sock") {
+				t.Errorf("expected SPIFFE_ENDPOINT_SOCKET in hl-agentd.service:\n%s", file.Parts[0].Text)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("hl-agentd.service not rendered")
+	}
+}

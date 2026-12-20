@@ -1,0 +1,129 @@
+// Package githubauth mints short-lived GitHub tokens on the host by exchanging
+// a SPIRE JWT-SVID at octo-sts.dev.
+package githubauth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
+	"github.com/spiffe/go-spiffe/v2/workloadapi"
+)
+
+const (
+	// DefaultSTSURL is the public octo-sts token exchange endpoint.
+	DefaultSTSURL = "https://octo-sts.dev"
+	// DefaultAudience is the JWT-SVID audience expected by octo-sts.dev.
+	DefaultAudience = "octo-sts.dev"
+	// DefaultSPIFFESocket is the host SPIRE agent Workload API socket path.
+	DefaultSPIFFESocket = "unix:///run/spire/agent/public/api.sock"
+)
+
+// Minter issues short-lived GitHub tokens for a repository ("owner/name") and
+// octo-sts trust policy identity.
+type Minter interface {
+	Token(ctx context.Context, repo, identity string) (string, error)
+}
+
+// SPIREMinter fetches a JWT-SVID from the host SPIRE Workload API and exchanges
+// it at octo-sts for a scoped GitHub installation token.
+type SPIREMinter struct {
+	Socket     string
+	STSURL     string
+	Audience   string
+	HTTPClient *http.Client
+	// FetchJWT overrides the SPIRE Workload API call when set (used in tests).
+	FetchJWT func(ctx context.Context, audience string) (string, error)
+}
+
+// Token mints a GitHub token scoped to repo's owner under identity.
+func (m *SPIREMinter) Token(ctx context.Context, repo, identity string) (string, error) {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return "", fmt.Errorf("invalid repo %q (expected owner/name)", repo)
+	}
+	if identity == "" {
+		return "", errors.New("octo-sts identity is required")
+	}
+
+	aud := m.Audience
+	if aud == "" {
+		aud = DefaultAudience
+	}
+	jwtToken, err := m.fetchJWT(ctx, aud)
+	if err != nil {
+		return "", fmt.Errorf("fetch SPIRE JWT-SVID: %w", err)
+	}
+
+	return m.exchange(ctx, jwtToken, owner, identity)
+}
+
+func (m *SPIREMinter) fetchJWT(ctx context.Context, audience string) (string, error) {
+	if m.FetchJWT != nil {
+		return m.FetchJWT(ctx, audience)
+	}
+	sock := m.Socket
+	if sock == "" {
+		sock = DefaultSPIFFESocket
+	}
+	if !strings.HasPrefix(sock, "unix://") {
+		sock = "unix://" + sock
+	}
+	svid, err := workloadapi.FetchJWTSVID(ctx, jwtsvid.Params{
+		Audience: audience,
+	}, workloadapi.WithAddr(sock))
+	if err != nil {
+		return "", err
+	}
+	return svid.Marshal(), nil
+}
+
+func (m *SPIREMinter) exchange(ctx context.Context, idToken, owner, identity string) (string, error) {
+	base := strings.TrimRight(m.STSURL, "/")
+	if base == "" {
+		base = DefaultSTSURL
+	}
+	u := base + "/sts/exchange?" + url.Values{
+		"scope":    {owner},
+		"identity": {identity},
+	}.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+idToken)
+
+	client := m.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("octo-sts exchange: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return "", fmt.Errorf("octo-sts exchange (%s as %s): %s: %s", owner, identity, resp.Status, strings.TrimSpace(string(body)))
+	}
+
+	var out struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", fmt.Errorf("decode octo-sts response: %w", err)
+	}
+	if out.Token == "" {
+		return "", errors.New("octo-sts response contained no token")
+	}
+	return out.Token, nil
+}
