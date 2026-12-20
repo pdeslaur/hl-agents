@@ -20,6 +20,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -50,6 +51,12 @@ type RunRecord struct {
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	// TranscriptDir is the host folder holding the run's session transcripts.
+	TranscriptDir string `json:"transcriptDir,omitempty"`
+	// ContainerName is the run's Podman container, which its terminal logs
+	// in the journal are tagged with.
+	ContainerName string `json:"containerName,omitempty"`
 }
 
 // AgentStatus is returned by GET /agents.
@@ -87,6 +94,9 @@ type Server struct {
 	running    map[string]int
 	schedCtx   context.Context
 	schedulers map[string]schedulerEntry
+
+	// activeTranscripts holds the transcript folders of runs still going.
+	activeTranscripts map[string]bool
 }
 
 type schedulerEntry struct {
@@ -442,6 +452,9 @@ type preparedRun struct {
 	workDir string
 	ttl     time.Duration
 	record  *RunRecord
+	// transcripts is the run's transcript folder, nil when the fleet has no
+	// state directory.
+	transcripts *transcript.Run
 }
 
 func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun, error) {
@@ -497,6 +510,13 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		Status:    "running",
 		StartedAt: time.Now().UTC(),
 	}
+	var tr *transcript.Run
+	if s.Config.StateDir != "" {
+		r := transcript.NewRun(transcript.Root(s.Config.StateDir), req.Agent, label, rec.StartedAt)
+		tr = &r
+		rec.TranscriptDir = r.Dir
+		rec.ContainerName = transcript.ContainerName(req.Agent, r)
+	}
 	s.recordStart(rec)
 
 	return &preparedRun{
@@ -507,6 +527,8 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		workDir: req.WorkDir,
 		ttl:     ttl,
 		record:  rec,
+
+		transcripts: tr,
 	}, nil
 }
 
@@ -580,6 +602,15 @@ func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRec
 func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	defer s.recordEnd(p.record)
 	log := clog.FromContext(ctx)
+
+	// The folder comes first, so even a run that fails before it boots has
+	// the folder its record names.
+	transcripts, done, err := s.openTranscripts(ctx, p)
+	if err != nil {
+		s.finish(p.record, "failed", 1, err)
+		return
+	}
+	defer done()
 
 	var ghToken string
 	var extraEnv map[string]string
@@ -677,6 +708,9 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		OAuth:    oauth,
 		UsageDir: usageDir,
 		ExtraEnv: extraEnv,
+
+		Transcripts:   transcripts,
+		ContainerName: p.record.ContainerName,
 	})
 
 	s.mu.Lock()

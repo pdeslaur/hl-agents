@@ -54,6 +54,9 @@ import "github.com/pdeslaur/hl/schema"
 	usageLimit?:   #UsageLimit
 	keepOpen: *true | bool
 	oauth?:   #OAuthMount
+	// Where the agent writes its session transcripts in the guest. hl-agentd
+	// mounts a new host folder there for each run and keeps it after the run.
+	transcriptPath: *"/root/.claude/projects" | (string & =~"^/[^:,]*$")
 	// Optional octo-sts trust policy identity (in <owner>/.github) used by
 	// hl-agentd to mint per-run GitHub tokens via the host SPIRE agent.
 	stsIdentity?: string
@@ -108,6 +111,9 @@ import "github.com/pdeslaur/hl/schema"
 	// When omitted, the binaries embedded in hl are installed. An hl binary
 	// without them expects <home>/bin/hl-agentd to be provisioned separately.
 	dispatcher?: schema.#Artifact
+
+	// Days to keep each run's transcripts, counted from the run's start.
+	transcriptRetentionDays: *90 | (int & >=1)
 
 	agents: [Name=string]: #Agent
 }

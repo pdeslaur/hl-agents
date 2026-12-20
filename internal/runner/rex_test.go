@@ -150,3 +150,57 @@ func TestRexKrunRunnerNoEnvFileWhenEmpty(t *testing.T) {
 		t.Errorf("unexpected --env-file: %v", args)
 	}
 }
+
+func TestRexKrunRunnerTranscriptsAndName(t *testing.T) {
+	r := &RexKrunRunner{}
+	args := r.buildNewArgs(RunRequest{
+		Label:         "issue-18",
+		Image:         "img",
+		ContainerName: "hl-agents_issue-worker_issue-18_20261220T100000Z-00ab",
+		Transcripts: &TranscriptMount{
+			HostDir:   "/var/lib/hl-agents/state/transcripts/issue-worker/issue-18_20261220T100000Z-00ab",
+			GuestPath: "/root/.claude/projects",
+		},
+	}, "")
+	i := slices.Index(args, "--name")
+	if i < 0 || args[i+1] != "hl-agents_issue-worker_issue-18_20261220T100000Z-00ab" {
+		t.Errorf("missing --name: %v", args)
+	}
+	want := "/var/lib/hl-agents/state/transcripts/issue-worker/issue-18_20261220T100000Z-00ab:/root/.claude/projects:Z"
+	if j := slices.Index(args, want); j < 1 || args[j-1] != "-v" {
+		t.Errorf("missing transcript mount %q: %v", want, args)
+	}
+	if img := slices.Index(args, "img"); i > img {
+		t.Errorf("--name after the image: %v", args)
+	}
+}
+
+func TestRexKrunRunnerNoNameOrTranscriptsByDefault(t *testing.T) {
+	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "")
+	if slices.Contains(args, "--name") {
+		t.Errorf("unexpected --name: %v", args)
+	}
+	for _, a := range args {
+		if strings.Contains(a, ".claude/projects") {
+			t.Errorf("unexpected transcript mount: %v", args)
+		}
+	}
+}
+
+func TestRexKrunRunnerRejectsBadTranscriptPaths(t *testing.T) {
+	for _, m := range []TranscriptMount{
+		{HostDir: "relative", GuestPath: "/root/.claude/projects"},
+		{HostDir: "/a:/etc", GuestPath: "/root/.claude/projects"},
+		{HostDir: "/a", GuestPath: "/root/x,ro"},
+		{HostDir: "/a", GuestPath: "/"},
+		{HostDir: "/a", GuestPath: "/root/../etc"},
+	} {
+		r := &RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
+			t.Fatalf("ran with %+v", m)
+			return nil, 0, nil
+		}}
+		if _, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", Transcripts: &m}); err == nil {
+			t.Errorf("accepted %+v", m)
+		}
+	}
+}

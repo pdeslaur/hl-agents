@@ -96,7 +96,9 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
     "blockId": "block:01a29138-c2e8-75c9-8cd0-2a0be1d7c5f4",
     "exitCode": 0,
     "startedAt": "2026-12-20T04:44:40.912435983Z",
-    "finishedAt": "2026-12-20T04:52:07.927572724Z"
+    "finishedAt": "2026-12-20T04:52:07.927572724Z",
+    "transcriptDir": "/var/lib/hl-agents/state/transcripts/claude/fix-login_20261220T044440Z-3f2a",
+    "containerName": "hl-agents_claude_fix-login_20261220T044440Z-3f2a"
   }
 ]
 ```
@@ -121,6 +123,8 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `error` | string | Why `hl-agentd` couldn't complete the run. Left out otherwise, even if the agent itself exits with an error. |
 | `startedAt` | string, a UTC time | When `hl-agentd` accepted the run |
 | `finishedAt` | string, a UTC time | When the run ended. Left out while it's going. |
+| `transcriptDir` | string | The host folder that keeps the run's [transcripts]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
+| `containerName` | string | The name of the run's container, which its [terminal logs]({{< relref "/guides/transcripts#find-a-runs-terminal-logs" >}}) are tagged with in the journal. Newer than v0.2.0. |
 
 **Use `status`, not `exitCode`, to tell whether a run worked.** If the Rex session can't start, the run is `failed` but its `exitCode` is `0`.
 

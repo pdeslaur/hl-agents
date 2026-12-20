@@ -53,6 +53,7 @@ func main() {
 	stateDir := cfg.StateDir
 	if stateDir == "" {
 		stateDir = filepath.Join(filepath.Dir(env.FleetConfig), "state")
+		cfg.StateDir = stateDir
 	}
 	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
 	if err != nil {
@@ -84,6 +85,7 @@ func main() {
 		ProxyURL:   env.ProxyURL,
 	}
 	srv.StartScheduler(ctx)
+	srv.StartTranscriptPruner(ctx)
 	go watchConfig(ctx, env.FleetConfig, srv)
 
 	_ = os.Remove(env.APISock)

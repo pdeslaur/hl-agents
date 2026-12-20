@@ -17,6 +17,8 @@ hl-agents isolates agents with two things: a microVM around each run, and a prox
 |---|---|
 | The clone at `/work` | Read and write. It's a copy, deleted after the run. |
 | The file you mount with `oauth` | Read only |
+| Its own [transcript]({{< relref "/guides/transcripts" >}}) folder | Read and write. It's kept after the run. |
+| Other runs' transcripts | Not mounted |
 | The GitHub token, with `stsIdentity` | Full use, until it expires |
 | The public internet | Open by default, through the proxy |
 | Private, loopback, link-local, multicast and Tailscale addresses | Blocked by the proxy |
@@ -34,6 +36,8 @@ hl-agents isolates agents with two things: a microVM around each run, and a prox
 **`ttl` does not stop the microVM.** It limits how long `hl-agentd` waits, so an agent that hangs can outlive it. It keeps its credentials and its network access until you [end its session]({{< relref "/guides/dispatching-runs#watch-a-run-in-rex" >}}).
 
 **The SPIRE socket stays on the host.** Only `hl-agentd` uses it. The microVM receives only the resulting GitHub token, but it can use that token for everything the [trust policy]({{< relref "/guides/github-tokens#what-the-token-covers" >}}) allows, on every repository the policy covers.
+
+**Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/transcripts#how-long-transcripts-are-kept" >}}) says. Only the fleet user can read them.
 
 **Read only doesn't mean secret.** An agent can't change the file you mount with `oauth`, but it can read it and send it somewhere.
 
