@@ -74,6 +74,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 
 	b.Package("podman")
 	b.Package("crun-krun")
+	b.Package("git-core")
 
 	owner := fmt.Sprintf("%s:%s", f.User, f.User)
 	b.User(bundle.User{
