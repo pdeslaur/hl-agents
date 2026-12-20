@@ -79,9 +79,9 @@ import "github.com/pdeslaur/hl/schema"
 		extract: "rex"
 	}
 
-	// Optional hl-agentd release binary installed to <home>/bin/hl-agentd.
-	// When omitted, the host unit expects <home>/bin/hl-agentd to be provisioned
-	// separately (e.g. during local development).
+	// Optional release archive to install hl-agentd and hl-agentctl from.
+	// When omitted, the binaries embedded in hl are installed. An hl binary
+	// without them expects <home>/bin/hl-agentd to be provisioned separately.
 	dispatcher?: schema.#Artifact
 
 	agents: [Name=string]: #Agent

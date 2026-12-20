@@ -64,7 +64,7 @@
 ```bash
 git clone https://github.com/pdeslaur/hl-agents.git
 cd hl-agents
-go generate ./cmd/hl     # cross-compile the on-host hl binaries it embeds
+go generate ./cmd/hl     # cross-compile the on-host binaries it embeds
 go build -o hl ./cmd/hl  # then put it on your PATH
 ```
 
@@ -93,12 +93,6 @@ hosts: srv01: {
 	platform: schema.#MicroOS & {arch: "amd64"}
 	ssh: host: "srv01.example.com"
 	modules: "fleet": fleet.#Fleet & {
-		// Installs hl-agentd and hl-agentctl.
-		dispatcher: {
-			url:     "https://github.com/pdeslaur/hl-agents/releases/download/v0.1.1/hl-agents-linux-amd64.tar.gz"
-			sha256:  "9472925426bb2e2377f3ecebaa0158809bedafc6e1e0d6202c8b2836b06d733e"
-			extract: "hl-agentd"
-		}
 		agents: "claude": {
 			image:    "ghcr.io/example/agent-claude:latest"
 			command:  ["claude"]
@@ -108,8 +102,6 @@ hosts: srv01: {
 	}
 }
 ```
-
-Newer releases list their checksum in `checksums.txt`.
 
 ### Apply and run
 
@@ -148,7 +140,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude -async
 
 | Field | Default | Description |
 |---|---|---|
-| `dispatcher` | | Release archive that provides `hl-agentd` and `hl-agentctl` |
+| `dispatcher` | | Release archive to install `hl-agentd` and `hl-agentctl` from, instead of the ones embedded in `hl` |
 | `user`, `uid` | `"agents"`, `3000` | Dedicated user that runs everything, with lingering enabled |
 | `home` | `"/var/lib/hl-agents"` | Binaries, configuration, state and clones |
 | `tailscale` | `true` | Serve Rex on your tailnet |
@@ -159,8 +151,6 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude -async
 ### GitHub tokens
 
 Set `spiffe: true` on the fleet and `stsIdentity` on an agent, then add a matching [octo-sts trust policy](https://github.com/octo-sts/app) to the owner's `.github` repository. For each run on a repository, `hl-agentd` exchanges a SPIRE JWT-SVID for a GitHub token and passes it to the microVM as `GH_TOKEN`. The trust policy decides which repositories and permissions the token covers.
-
-This is newer than v0.1.1, so it needs an `hl-agentd` built from `main` until the next release.
 
 ## Dispatching Runs
 
