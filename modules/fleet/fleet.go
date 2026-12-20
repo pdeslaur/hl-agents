@@ -44,10 +44,11 @@ type GitHubIssuesRule struct {
 
 // GitHubIssuesTrigger mirrors #GitHubIssuesTrigger in fleet.cue.
 type GitHubIssuesTrigger struct {
-	Label         string             `json:"label,omitempty"`
-	ExcludeLabels []string           `json:"excludeLabels,omitempty"`
-	Authors       []string           `json:"authors,omitempty"`
-	Any           []GitHubIssuesRule `json:"any,omitempty"`
+	Label          string             `json:"label,omitempty"`
+	ExcludeLabels  []string           `json:"excludeLabels,omitempty"`
+	Authors        []string           `json:"authors,omitempty"`
+	Any            []GitHubIssuesRule `json:"any,omitempty"`
+	IncludeBlocked bool               `json:"includeBlocked,omitempty"`
 }
 
 // Trigger mirrors #Trigger in fleet.cue.

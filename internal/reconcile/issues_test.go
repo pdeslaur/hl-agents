@@ -223,6 +223,15 @@ func TestGitHubPollerSkipsBlockedAndParentIssues(t *testing.T) {
 	if iss == nil || iss.Number != 23 {
 		t.Fatalf("NextIssue() = %+v, want #23", iss)
 	}
+
+	// IncludeBlocked allows picking parent issues with open sub-issues and blocked issues.
+	iss, err = p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "needs-polish", IncludeBlocked: true}, "ghs_tok", nil)
+	if err != nil {
+		t.Fatalf("NextIssue(IncludeBlocked) error = %v", err)
+	}
+	if iss == nil || iss.Number != 20 {
+		t.Fatalf("NextIssue(IncludeBlocked) = %+v, want #20", iss)
+	}
 }
 
 func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
