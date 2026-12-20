@@ -141,7 +141,7 @@ hl-agentctl reconcile issues -async
 | Code | Meaning |
 |---|---|
 | `0` | `hl-agentd` accepted the request. For `reconcile`, that includes finding no work. |
-| `1` | The request failed, for example because the agent doesn't exist, it reached its `dailyCap`, or `hl-agentd` isn't running. A missing agent name or a wrong option after the command also exits with `1`. |
+| `1` | The request failed, for example because the agent doesn't exist, it reached its `dailyCap`, its plan is over its `usageLimit`, or `hl-agentd` isn't running. A missing agent name or a wrong option after the command also exits with `1`. |
 | `2` | The command is missing or unknown, or a global option is wrong |
 
 **A run that fails still exits with `0`.** Read `status` in the output.

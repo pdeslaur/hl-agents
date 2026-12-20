@@ -68,7 +68,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | Field | Type | Description |
 |---|---|---|
 | `image`, `command`, `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's settings |
-| `oauth`, `stsIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
+| `dailyAttempts`, `usageLimit`, `oauth`, `stsIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `usedToday` | int | The runs started this UTC day |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
 
@@ -166,7 +166,7 @@ The response is a [run record](#run-record).
 | `202` | The run is accepted, with `async` |
 | `400` | The body isn't valid JSON, or the agent can't use this `repo` |
 | `404` | The agent doesn't exist |
-| `429` | The agent reached its `dailyCap` |
+| `429` | The agent reached its `dailyCap`, or its plan is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't save the agent's quota |
 
 **With `202`, the run can still fail before the agent starts.** Minting a token and cloning the repository come after the response. Look for the run in [`GET /runs`](#get-runs).
@@ -202,7 +202,7 @@ The response is a [run record](#run-record), or empty with `204`.
 | `204` | No run started. There's no work, the agent is already running, or `hl-agentd` [couldn't look for work]({{< relref "/guides/github-issues#sweep-now" >}}). |
 | `400` | The body isn't valid JSON |
 | `404` | The agent doesn't exist |
-| `429` | There's work, but the agent reached its `dailyCap` |
+| `429` | There's work, but the agent reached its `dailyCap`, or its plan is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't fill in the `prompt` or save the agent's quota |
 
 ## Errors

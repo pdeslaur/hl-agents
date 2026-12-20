@@ -53,7 +53,7 @@ type GitHubIssuesSource struct {
 }
 
 // Next returns the first actionable issue across repos as a WorkItem.
-func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor TokenFunc) (*WorkItem, error) {
+func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor TokenFunc, skip SkipFunc) (*WorkItem, error) {
 	log := clog.FromContext(ctx)
 	poller := s.Poller
 	if poller == nil {
@@ -69,7 +69,7 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 				continue
 			}
 		}
-		iss, err := poller.NextIssue(ctx, repo, s.Filter, tok)
+		iss, err := poller.NextIssue(ctx, repo, s.Filter, tok, skip)
 		if err != nil {
 			log.Warn("githubIssues trigger: poll failed", "repo", repo, "err", err)
 			continue
@@ -106,9 +106,10 @@ func BranchName(number int) string {
 }
 
 // NextIssue returns the oldest open issue in repo matching filter that does
-// not already have an open pull request from BranchName(issue.Number).
+// not already have an open pull request from BranchName(issue.Number) and that
+// skip, when set, doesn't pass over.
 // It returns (nil, nil) when no actionable issue exists.
-func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueFilter, token string) (*Issue, error) {
+func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueFilter, token string, skip SkipFunc) (*Issue, error) {
 	if repo == "" {
 		return nil, fmt.Errorf("repo is required")
 	}
@@ -128,6 +129,9 @@ func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueF
 
 	for _, iss := range issues {
 		if openBranches[BranchName(iss.Number)] {
+			continue
+		}
+		if skip != nil && skip(repo, RunLabel(iss.Number)) {
 			continue
 		}
 		out := iss

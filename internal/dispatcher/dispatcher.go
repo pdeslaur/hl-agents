@@ -20,6 +20,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -32,6 +33,9 @@ type DispatchRequest struct {
 	WorkDir string   `json:"workDir,omitempty"`
 	Command []string `json:"command,omitempty"`
 	Async   bool     `json:"async,omitempty"`
+
+	// attemptKey counts the run against its work item's dailyAttempts.
+	attemptKey string
 }
 
 // RunRecord tracks the lifecycle and outcome of a dispatched microVM run.
@@ -57,6 +61,9 @@ type AgentStatus struct {
 
 // ErrQuotaExceeded is returned when an agent has reached its dailyCap.
 var ErrQuotaExceeded = errors.New("daily quota exceeded")
+
+// ErrUsageLimitReached is returned when an agent's plan is used beyond its usageLimit.
+var ErrUsageLimitReached = errors.New("usage limit reached")
 
 // ReconcileRequest is the JSON payload for POST /reconcile.
 type ReconcileRequest struct {
@@ -193,6 +200,10 @@ func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval
 			rec, err := s.Reconcile(ctx, agentName, false)
 			if errors.Is(err, ErrQuotaExceeded) {
 				log.Info("skipping scheduled run: daily quota reached", "agent", agentName)
+				continue
+			}
+			if errors.Is(err, ErrUsageLimitReached) {
+				log.Info("skipping scheduled run", "agent", agentName, "reason", err)
 				continue
 			}
 			if err != nil {
@@ -367,7 +378,10 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		}
 	}
 
-	item, err := src.Next(ctx, agent.Repos, tokenFor)
+	skip := func(repo, label string) bool {
+		return s.attemptsUsed(ctx, agentName, agent, repo, label)
+	}
+	item, err := src.Next(ctx, agent.Repos, tokenFor, skip)
 	if err != nil {
 		return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
 	}
@@ -392,12 +406,14 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		Label:   item.Label,
 		Command: append(slices.Clone(agent.Command), prompt),
 		Async:   async,
+
+		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 	})
 }
 
 func writeDispatchError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrQuotaExceeded):
+	case errors.Is(err, ErrQuotaExceeded), errors.Is(err, ErrUsageLimitReached):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 	case errors.Is(err, errUnknownAgent):
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -423,7 +439,7 @@ type preparedRun struct {
 	record  *RunRecord
 }
 
-func (s *Server) prepare(req DispatchRequest) (*preparedRun, error) {
+func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun, error) {
 	agent, ok := s.agentConfig(req.Agent)
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, req.Agent)
@@ -437,6 +453,10 @@ func (s *Server) prepare(req DispatchRequest) (*preparedRun, error) {
 		return nil, fmt.Errorf("%w: repo %q not allowed for agent %q", errInvalidRequest, repo, req.Agent)
 	}
 
+	if err := s.checkUsage(ctx, agent); err != nil {
+		return nil, fmt.Errorf("agent %q: %w", req.Agent, err)
+	}
+
 	if s.Quotas != nil {
 		_, allowed, err := s.Quotas.TryConsume(req.Agent, agent.DailyCap)
 		if err != nil {
@@ -444,6 +464,11 @@ func (s *Server) prepare(req DispatchRequest) (*preparedRun, error) {
 		}
 		if !allowed {
 			return nil, fmt.Errorf("%w: agent %q reached dailyCap %d", ErrQuotaExceeded, req.Agent, agent.DailyCap)
+		}
+		if req.attemptKey != "" {
+			if _, _, err := s.Quotas.TryConsume(req.attemptKey, 0); err != nil {
+				return nil, fmt.Errorf("count attempt: %w", err)
+			}
 		}
 	}
 
@@ -480,9 +505,49 @@ func (s *Server) prepare(req DispatchRequest) (*preparedRun, error) {
 	}, nil
 }
 
+// checkUsage returns ErrUsageLimitReached when agent's plan is used beyond its
+// usageLimit. Usage only goes up within a window, so a report that's over the
+// limit holds until the window resets, however old it is. A report that can't be
+// read doesn't block, because only a new run can replace it.
+func (s *Server) checkUsage(ctx context.Context, agent fleet.Agent) error {
+	limit := agent.UsageLimit
+	if limit == nil {
+		return nil
+	}
+	windows, err := usage.Read(usage.Dir(s.Config.StateDir, limit.Plan), time.Now())
+	if err != nil {
+		clog.FromContext(ctx).Warn("ignoring usage report", "plan", limit.Plan, "err", err)
+		return nil
+	}
+	for _, w := range windows {
+		if w.UsedPercent >= float64(limit.MaxPercent) {
+			return fmt.Errorf("%w: %s plan has used %.0f%% of its %s limit, maxPercent is %d, resets at %s",
+				ErrUsageLimitReached, limit.Plan, w.UsedPercent, w.Name, limit.MaxPercent, w.ResetsAt.Format(time.RFC3339))
+		}
+	}
+	return nil
+}
+
+// attemptKey is the quota key counting agent's runs on one work item.
+func attemptKey(agent, repo, label string) string {
+	return agent + " " + repo + " " + label
+}
+
+// attemptsUsed reports whether agent already used its dailyAttempts on a work item.
+func (s *Server) attemptsUsed(ctx context.Context, name string, agent fleet.Agent, repo, label string) bool {
+	if s.Quotas == nil || agent.DailyAttempts <= 0 {
+		return false
+	}
+	if s.Quotas.Counts()[attemptKey(name, repo, label)] < agent.DailyAttempts {
+		return false
+	}
+	clog.FromContext(ctx).Info("skipping work item: daily attempts used", "agent", name, "repo", repo, "label", label)
+	return true
+}
+
 // Dispatch validates, consumes quota, and runs an agent synchronously.
 func (s *Server) Dispatch(ctx context.Context, req DispatchRequest) (RunRecord, error) {
-	p, err := s.prepare(req)
+	p, err := s.prepare(ctx, req)
 	if err != nil {
 		return RunRecord{}, err
 	}
@@ -495,7 +560,7 @@ func (s *Server) Dispatch(ctx context.Context, req DispatchRequest) (RunRecord, 
 
 // DispatchAsync validates, consumes quota, and runs an agent in the background.
 func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRecord, error) {
-	p, err := s.prepare(req)
+	p, err := s.prepare(ctx, req)
 	if err != nil {
 		return RunRecord{}, err
 	}
@@ -525,13 +590,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			return
 		}
 		extraEnv = map[string]string{
-			"GH_TOKEN":           ghToken,
-			"GIT_CONFIG_COUNT":   "1",
-			"GIT_CONFIG_KEY_0":   "credential.https://github.com.helper",
-			"GIT_CONFIG_VALUE_0": "!gh auth git-credential",
-			"GIT_AUTHOR_NAME":    "hl-agents[bot]",
-			"GIT_AUTHOR_EMAIL":   "hl-agents[bot]@users.noreply.github.com",
-			"GIT_COMMITTER_NAME": "hl-agents[bot]",
+			"GH_TOKEN":            ghToken,
+			"GIT_CONFIG_COUNT":    "1",
+			"GIT_CONFIG_KEY_0":    "credential.https://github.com.helper",
+			"GIT_CONFIG_VALUE_0":  "!gh auth git-credential",
+			"GIT_AUTHOR_NAME":     "hl-agents[bot]",
+			"GIT_AUTHOR_EMAIL":    "hl-agents[bot]@users.noreply.github.com",
+			"GIT_COMMITTER_NAME":  "hl-agents[bot]",
 			"GIT_COMMITTER_EMAIL": "hl-agents[bot]@users.noreply.github.com",
 		}
 	}
@@ -570,6 +635,22 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}
 	}
 
+	command := p.command
+	var usageDir string
+	if limit := p.agent.UsageLimit; limit != nil {
+		args, err := usage.Args(limit.Plan)
+		if err != nil {
+			s.finish(p.record, "failed", 1, err)
+			return
+		}
+		usageDir = usage.Dir(s.Config.StateDir, limit.Plan)
+		if err := os.MkdirAll(usageDir, 0o750); err != nil {
+			s.finish(p.record, "failed", 1, err)
+			return
+		}
+		command = append(slices.Clone(command), args...)
+	}
+
 	proxyURL := s.ProxyURL
 	if proxyURL == "" {
 		host := s.ProxyHost
@@ -582,13 +663,14 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
 		Label:    p.label,
 		Image:    p.agent.Image,
-		Command:  p.command,
+		Command:  command,
 		WorkDir:  workDir,
 		Network:  s.Config.Network,
 		ProxyURL: proxyURL,
 		TTL:      p.ttl,
 		KeepOpen: p.agent.KeepOpen,
 		OAuth:    oauth,
+		UsageDir: usageDir,
 		ExtraEnv: extraEnv,
 	})
 

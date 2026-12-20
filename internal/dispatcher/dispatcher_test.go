@@ -5,11 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -213,7 +217,10 @@ type fakeSource struct {
 	item *reconcile.WorkItem
 }
 
-func (f *fakeSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc) (*reconcile.WorkItem, error) {
+func (f *fakeSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
+	if f.item != nil && skip(f.item.Repo, f.item.Label) {
+		return nil, nil
+	}
 	return f.item, nil
 }
 
@@ -236,13 +243,14 @@ func TestReconcileTrigger(t *testing.T) {
 			WorkDir:   filepath.Join(dir, "work"),
 			Agents: map[string]fleet.Agent{
 				"worker": {
-					Image:       "ghcr.io/pdeslaur/agent-claude:latest",
-					Repos:       []string{"pdeslaur/hl-agents", "pdeslaur/hl"},
-					TTL:         "30m",
-					DailyCap:    6,
-					STSIdentity: "hl-agents",
-					Trigger:     &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
-					Prompt:      "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}.",
+					Image:         "ghcr.io/pdeslaur/agent-claude:latest",
+					Repos:         []string{"pdeslaur/hl-agents", "pdeslaur/hl"},
+					TTL:           "30m",
+					DailyCap:      6,
+					DailyAttempts: 1,
+					STSIdentity:   "hl-agents",
+					Trigger:       &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
+					Prompt:        "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}.",
 				},
 			},
 		},
@@ -299,5 +307,86 @@ func TestReconcileTrigger(t *testing.T) {
 	}
 	if qs.Counts()["worker"] != 1 {
 		t.Fatalf("quota used = %d, want 1", qs.Counts()["worker"])
+	}
+
+	// The item used its only attempt of the day, so it's passed over.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/reconcile", bytes.NewReader(body)))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("second attempt status = %d, want 204", rec.Code)
+	}
+	if qs.Counts()["worker"] != 1 {
+		t.Fatalf("quota used = %d, want 1", qs.Counts()["worker"])
+	}
+}
+
+func TestDispatchUsageLimit(t *testing.T) {
+	stateDir := t.TempDir()
+	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	srv := &Server{
+		Config: fleet.Config{
+			WorkDir:  t.TempDir(),
+			StateDir: stateDir,
+			Agents: map[string]fleet.Agent{
+				"worker": {
+					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
+					Command:    []string{"claude"},
+					DailyCap:   5,
+					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
+				},
+			},
+		},
+		Runner: fr,
+		Quotas: qs,
+	}
+	usageDir := filepath.Join(stateDir, "usage", "claude")
+	report := func(percent int, resetsAt time.Time) {
+		t.Helper()
+		raw := fmt.Sprintf(`{"rate_limits":{"seven_day":{"used_percentage":%d,"resets_at":%d}}}`, percent, resetsAt.Unix())
+		if err := os.WriteFile(filepath.Join(usageDir, "usage.json"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dispatch := func() error {
+		_, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "worker"})
+		return err
+	}
+
+	// Without a report, the run starts and is set up to write one.
+	if err := dispatch(); err != nil {
+		t.Fatalf("Dispatch() without a report: %v", err)
+	}
+	if fr.lastReq.UsageDir != usageDir || !slices.Contains(fr.lastReq.Command, "--settings") {
+		t.Errorf("run request = %+v, want a usage report", fr.lastReq)
+	}
+
+	report(59, time.Now().Add(time.Hour))
+	if err := dispatch(); err != nil {
+		t.Fatalf("Dispatch() under the limit: %v", err)
+	}
+
+	report(60, time.Now().Add(time.Hour))
+	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
+		t.Fatalf("Dispatch() at the limit = %v, want ErrUsageLimitReached", err)
+	}
+	if got := qs.Counts()["worker"]; got != 2 {
+		t.Errorf("quota used = %d, want 2", got)
+	}
+
+	report(60, time.Now().Add(-time.Minute))
+	if err := dispatch(); err != nil {
+		t.Fatalf("Dispatch() after the reset: %v", err)
+	}
+
+	// Only a new run can replace a broken report, so it doesn't block.
+	if err := os.WriteFile(filepath.Join(usageDir, "usage.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := dispatch(); err != nil {
+		t.Fatalf("Dispatch() with a broken report: %v", err)
 	}
 }

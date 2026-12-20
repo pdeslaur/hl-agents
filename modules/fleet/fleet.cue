@@ -33,6 +33,15 @@ import "github.com/pdeslaur/hl/schema"
 	githubIssues: #GitHubIssuesTrigger
 }
 
+// #UsageLimit stops an agent from starting runs once its model subscription is
+// used beyond maxPercent, in any of its rate limit windows.
+#UsageLimit: {
+	// Subscription the agent runs on. Agents with the same plan share its usage.
+	// "claude" needs a command that starts Claude Code in interactive mode.
+	plan:       "claude"
+	maxPercent: int & >=1 & <=100
+}
+
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
 	image: schema.#Image
@@ -40,6 +49,9 @@ import "github.com/pdeslaur/hl/schema"
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 	ttl:      *"30m" | string
 	dailyCap: *10 | (int & >=1)
+	// Most runs per UTC day on one work item found by trigger.
+	dailyAttempts: *2 | (int & >=1)
+	usageLimit?:   #UsageLimit
 	keepOpen: *true | bool
 	oauth?:   #OAuthMount
 	// Optional octo-sts trust policy identity (in <owner>/.github) used by

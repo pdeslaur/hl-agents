@@ -29,6 +29,7 @@ func TestRexKrunRunner(t *testing.T) {
 		ProxyURL: "http://hl-agentd-proxy:3128",
 		TTL:      15 * time.Minute,
 		KeepOpen: true,
+		UsageDir: "/var/lib/hl-agents/state/usage/claude",
 		OAuth: &OAuthMount{
 			HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
 			GuestPath: "/root/.claude/.credentials.json",
@@ -58,6 +59,7 @@ func TestRexKrunRunner(t *testing.T) {
 		"https_proxy=http://hl-agentd-proxy:3128",
 		"/var/lib/hl-agents/oauth/claude/.credentials.json:/root/.claude/.credentials.json:ro,Z",
 		"/var/lib/hl-agents/worktrees/run-1:/work:Z",
+		"/var/lib/hl-agents/state/usage/claude:/run/hl-agents/usage:z",
 		"ghcr.io/pdeslaur/agent-claude:latest",
 		"claude",
 	} {

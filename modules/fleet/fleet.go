@@ -53,20 +53,28 @@ type Trigger struct {
 	GitHubIssues *GitHubIssuesTrigger `json:"githubIssues,omitempty"`
 }
 
+// UsageLimit mirrors #UsageLimit in fleet.cue.
+type UsageLimit struct {
+	Plan       string `json:"plan"`
+	MaxPercent int    `json:"maxPercent"`
+}
+
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
-	Image       string      `json:"image"`
-	Command     []string    `json:"command"`
-	Repos       []string    `json:"repos"`
-	TTL         string      `json:"ttl"`
-	DailyCap    int         `json:"dailyCap"`
-	KeepOpen    bool        `json:"keepOpen"`
-	OAuth       *OAuthMount `json:"oauth,omitempty"`
-	STSIdentity string      `json:"stsIdentity,omitempty"`
-	AllowHosts  []string    `json:"allowHosts,omitempty"`
-	Schedule    string      `json:"schedule,omitempty"`
-	Trigger     *Trigger    `json:"trigger,omitempty"`
-	Prompt      string      `json:"prompt,omitempty"`
+	Image         string      `json:"image"`
+	Command       []string    `json:"command"`
+	Repos         []string    `json:"repos"`
+	TTL           string      `json:"ttl"`
+	DailyCap      int         `json:"dailyCap"`
+	DailyAttempts int         `json:"dailyAttempts,omitempty"`
+	UsageLimit    *UsageLimit `json:"usageLimit,omitempty"`
+	KeepOpen      bool        `json:"keepOpen"`
+	OAuth         *OAuthMount `json:"oauth,omitempty"`
+	STSIdentity   string      `json:"stsIdentity,omitempty"`
+	AllowHosts    []string    `json:"allowHosts,omitempty"`
+	Schedule      string      `json:"schedule,omitempty"`
+	Trigger       *Trigger    `json:"trigger,omitempty"`
+	Prompt        string      `json:"prompt,omitempty"`
 }
 
 // Fleet mirrors #Fleet in fleet.cue.

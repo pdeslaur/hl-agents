@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os/exec"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
 // OAuthMount specifies a host credential file mounted read-only into the guest.
@@ -20,16 +22,18 @@ type OAuthMount struct {
 
 // RunRequest describes one ephemeral microVM execution.
 type RunRequest struct {
-	Label      string
-	Image      string
-	Command    []string
-	WorkDir    string
-	Network    string
-	ProxyURL   string
-	TTL        time.Duration
-	KeepOpen   bool
-	OAuth      *OAuthMount
-	ExtraEnv   map[string]string
+	Label    string
+	Image    string
+	Command  []string
+	WorkDir  string
+	Network  string
+	ProxyURL string
+	TTL      time.Duration
+	KeepOpen bool
+	OAuth    *OAuthMount
+	// UsageDir is mounted at usage.GuestDir for the agent to report its usage.
+	UsageDir string
+	ExtraEnv map[string]string
 }
 
 // RunResult is the outcome of a completed microVM run.
@@ -137,6 +141,9 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest) []string {
 	}
 	if req.OAuth != nil && req.OAuth.HostPath != "" && req.OAuth.GuestPath != "" {
 		args = append(args, "-v", fmt.Sprintf("%s:%s:ro,Z", req.OAuth.HostPath, req.OAuth.GuestPath))
+	}
+	if req.UsageDir != "" {
+		args = append(args, "-v", req.UsageDir+":"+usage.GuestDir+":z")
 	}
 	for k, v := range req.ExtraEnv {
 		args = append(args, "-e", k+"="+v)
