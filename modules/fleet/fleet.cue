@@ -26,6 +26,10 @@ import "github.com/pdeslaur/hl/schema"
 	// Optional OR of match rules: an issue is eligible if it matches at least
 	// one rule (in addition to passing top-level label, authors, and excludeLabels).
 	any?: [...#GitHubIssuesRule]
+	// When true, also consider issues with open "blocked by" dependencies or
+	// open sub-issues. Useful for read-only maintenance agents (e.g., polishing
+	// issue descriptions) that should still run on blocked or parent issues.
+	includeBlocked?: bool
 }
 
 // #Trigger selects the work source driving an agent's reconciler loop.

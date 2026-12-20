@@ -44,6 +44,8 @@ type IssueFilter struct {
 	Authors []string
 	// Any, when non-empty, requires an issue to match at least one rule.
 	Any []IssueRule
+	// IncludeBlocked disables skipping issues with open blockers or open sub-issues.
+	IncludeBlocked bool
 }
 
 // GitHubIssuesSource implements Source by polling open GitHub issues matching
@@ -199,11 +201,13 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		if len(item.PullRequest) > 0 && string(item.PullRequest) != "null" {
 			continue
 		}
-		if item.SubIssuesSummary.Total > item.SubIssuesSummary.Completed {
-			continue
-		}
-		if item.IssueDependenciesSummary.BlockedBy > 0 {
-			continue
+		if !filter.IncludeBlocked {
+			if item.SubIssuesSummary.Total > item.SubIssuesSummary.Completed {
+				continue
+			}
+			if item.IssueDependenciesSummary.BlockedBy > 0 {
+				continue
+			}
 		}
 		labels := make([]string, 0, len(item.Labels))
 		excluded := false
