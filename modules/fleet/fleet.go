@@ -34,6 +34,16 @@ type OAuthMount struct {
 	GuestPath string `json:"guestPath"`
 }
 
+// GitHubIssuesTrigger mirrors #GitHubIssuesTrigger in fleet.cue.
+type GitHubIssuesTrigger struct {
+	Label string `json:"label"`
+}
+
+// Trigger mirrors #Trigger in fleet.cue.
+type Trigger struct {
+	GitHubIssues *GitHubIssuesTrigger `json:"githubIssues,omitempty"`
+}
+
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
 	Image       string      `json:"image"`
@@ -46,7 +56,7 @@ type Agent struct {
 	STSIdentity string      `json:"stsIdentity,omitempty"`
 	AllowHosts  []string    `json:"allowHosts,omitempty"`
 	Schedule    string      `json:"schedule,omitempty"`
-	IssueLabel  string      `json:"issueLabel,omitempty"`
+	Trigger     *Trigger    `json:"trigger,omitempty"`
 	Prompt      string      `json:"prompt,omitempty"`
 }
 

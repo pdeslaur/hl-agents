@@ -1,0 +1,72 @@
+// Package reconcile defines composable host-side work sources (triggers) and
+// prompt template rendering so hl-agentd only boots a microVM when actionable
+// work exists.
+package reconcile
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"text/template"
+
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+// TokenFunc mints a short-lived auth token scoped to repo when configured.
+type TokenFunc func(ctx context.Context, repo string) (string, error)
+
+// WorkItem is one unit of actionable work discovered by a trigger Source.
+type WorkItem struct {
+	Repo   string
+	Label  string
+	Branch string
+	Issue  *Issue
+	Data   any
+}
+
+// Source polls an external system for the next actionable WorkItem.
+// It returns (nil, nil) when no actionable work is pending.
+type Source interface {
+	Next(ctx context.Context, repos []string, tokenFor TokenFunc) (*WorkItem, error)
+}
+
+// PromptData holds the template variables exposed to an agent's CUE-defined
+// prompt template.
+type PromptData struct {
+	Agent  string
+	Repo   string
+	Label  string
+	Branch string
+	Issue  *Issue
+	Data   any
+}
+
+// RenderPrompt evaluates an agent's Go text/template prompt with data.
+func RenderPrompt(tmplStr string, data PromptData) (string, error) {
+	t, err := template.New("prompt").Option("missingkey=error").Parse(tmplStr)
+	if err != nil {
+		return "", fmt.Errorf("parse prompt template: %w", err)
+	}
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		return "", fmt.Errorf("execute prompt template: %w", err)
+	}
+	return strings.TrimSpace(buf.String()), nil
+}
+
+// SourceFor builds the Source corresponding to an agent's configured Trigger.
+func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
+	if t == nil {
+		return nil, errors.New("trigger is nil")
+	}
+	if t.GitHubIssues != nil {
+		return &GitHubIssuesSource{
+			Label:  t.GitHubIssues.Label,
+			Poller: &GitHubPoller{HTTPClient: client},
+		}, nil
+	}
+	return nil, errors.New("unsupported or empty trigger")
+}

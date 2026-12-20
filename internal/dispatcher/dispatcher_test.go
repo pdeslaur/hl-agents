@@ -209,15 +209,15 @@ func TestDispatchGitHubAuth(t *testing.T) {
 	})
 }
 
-type fakePoller struct {
-	issues map[string]*reconcile.Issue
+type fakeSource struct {
+	item *reconcile.WorkItem
 }
 
-func (f *fakePoller) NextIssue(_ context.Context, repo, _, _ string) (*reconcile.Issue, error) {
-	return f.issues[repo], nil
+func (f *fakeSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc) (*reconcile.WorkItem, error) {
+	return f.item, nil
 }
 
-func TestReconcileIssues(t *testing.T) {
+func TestReconcileTrigger(t *testing.T) {
 	dir := t.TempDir()
 	qs, err := quota.Open(filepath.Join(dir, "quota.json"))
 	if err != nil {
@@ -226,7 +226,7 @@ func TestReconcileIssues(t *testing.T) {
 	fr := &fakeRunner{
 		result: runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: 0},
 	}
-	fp := &fakePoller{issues: map[string]*reconcile.Issue{}}
+	fs := &fakeSource{}
 
 	srv := &Server{
 		Config: fleet.Config{
@@ -241,7 +241,7 @@ func TestReconcileIssues(t *testing.T) {
 					TTL:         "30m",
 					DailyCap:    6,
 					STSIdentity: "hl-agents",
-					IssueLabel:  "agent",
+					Trigger:     &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
 					Prompt:      "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}.",
 				},
 			},
@@ -249,11 +249,16 @@ func TestReconcileIssues(t *testing.T) {
 		Runner:     fr,
 		Quotas:     qs,
 		GitHubAuth: &fakeMinter{token: "ghs_reconcile"},
-		Issues:     fp,
+		SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
+			if tr.GitHubIssues == nil || tr.GitHubIssues.Label != "agent" {
+				t.Errorf("unexpected trigger: %+v", tr)
+			}
+			return fs, nil
+		},
 	}
 	h := srv.Handler(context.Background())
 
-	// No open issues: returns 204 and consumes 0 quota.
+	// No actionable work: returns 204 and consumes 0 quota.
 	body, _ := json.Marshal(ReconcileRequest{Agent: "worker"})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/reconcile", bytes.NewReader(body)))
@@ -264,12 +269,19 @@ func TestReconcileIssues(t *testing.T) {
 		t.Fatalf("quota used = %d, want 0", qs.Counts()["worker"])
 	}
 
-	// Add an actionable issue in the second repo.
-	fp.issues["pdeslaur/hl"] = &reconcile.Issue{
+	// Add an actionable WorkItem.
+	iss := &reconcile.Issue{
 		Number:  42,
 		Title:   "Add flag",
 		Body:    "Please add --foo",
 		HTMLURL: "https://github.com/pdeslaur/hl/issues/42",
+	}
+	fs.item = &reconcile.WorkItem{
+		Repo:   "pdeslaur/hl",
+		Label:  "issue-42",
+		Branch: "agent/issue-42",
+		Issue:  iss,
+		Data:   iss,
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/reconcile", bytes.NewReader(body)))
