@@ -50,6 +50,7 @@ func TestRexKrunRunner(t *testing.T) {
 		"--keep-open",
 		"--pull=newer",
 		"/usr/bin/krun",
+		"IS_SANDBOX=1",
 		"hl-agents",
 		"HTTP_PROXY=http://hl-agentd-proxy:3128",
 		"http_proxy=http://hl-agentd-proxy:3128",

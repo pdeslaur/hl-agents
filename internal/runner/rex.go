@@ -117,7 +117,7 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest) []string {
 	if req.KeepOpen {
 		args = append(args, "--keep-open")
 	}
-	args = append(args, "--", r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin())
+	args = append(args, "--", r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin(), "-e", "IS_SANDBOX=1")
 
 	if req.Network != "" {
 		args = append(args, "--network", req.Network)
