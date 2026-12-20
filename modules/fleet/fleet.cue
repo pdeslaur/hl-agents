@@ -99,6 +99,18 @@ import "github.com/pdeslaur/hl/schema"
 	// .Repo, .Label, .Branch, .Data, and trigger-specific fields such as
 	// .Issue.{Number,Title,Body,HTMLURL}.
 	prompt?: string
+	// Optional skills, by name, each a map of file names to their text, such
+	// as {"SKILL.md": "..."}. Every skill needs a SKILL.md. Skill and file
+	// names must be plain: letters, digits, ".", "_" and "-", without a
+	// leading dot or "..". hl-agentd mounts each one read-only into the
+	// microVM where cli reads personal skills (/root/.claude/skills/<name>
+	// for Claude Code), only for this agent and with what it had when the run
+	// started. A skill holds at most 256 KiB of text. Skills are instructions
+	// to the agent: review them like code and keep secrets out.
+	skills?: [string]: {
+		"SKILL.md": string
+		[string]:   string
+	}
 	if trigger != _|_ {
 		prompt: string & != ""
 	}

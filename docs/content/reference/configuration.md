@@ -121,6 +121,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
 | `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
+| `skills` | map of skill name to a map of file name to text | None | [Skills]({{< relref "/guides/skills" >}}) that the agent can use, mounted read-only where `cli` reads them: `/root/.claude/skills/<name>` for Claude Code. Each needs a `SKILL.md`, names must be plain, and a skill holds at most 256 KiB. Newer than v0.3.0. |
 
 **`hl check` doesn't validate durations.** With an invalid `ttl`, `hl-agentd` uses 30 minutes. With an invalid `closeAfter`, it uses 2 minutes. With an invalid `schedule`, the agent never runs on its own.
 

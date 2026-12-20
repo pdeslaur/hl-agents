@@ -456,3 +456,45 @@ func TestRexKrunRunnerCanceledRexNewMayHaveStarted(t *testing.T) {
 		t.Fatalf("err = %v, want an error that doesn't match ErrNotStarted", err)
 	}
 }
+
+func TestRexKrunRunnerSkills(t *testing.T) {
+	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{
+		Label: "x",
+		Image: "img",
+		Skills: []SkillMount{
+			{HostDir: "/var/lib/hl-agents/state/skills/x-1/issue", GuestPath: "/root/.claude/skills/issue"},
+			{HostDir: "/var/lib/hl-agents/state/skills/x-1/pr", GuestPath: "/root/.claude/skills/pr"},
+		},
+	}, "")
+	img := slices.Index(args, "img")
+	for _, want := range []string{
+		"/var/lib/hl-agents/state/skills/x-1/issue:/root/.claude/skills/issue:ro,Z",
+		"/var/lib/hl-agents/state/skills/x-1/pr:/root/.claude/skills/pr:ro,Z",
+	} {
+		if j := slices.Index(args, want); j < 1 || args[j-1] != "-v" || j > img {
+			t.Errorf("missing read-only skill mount %q before the image: %v", want, args)
+		}
+	}
+
+	for _, a := range (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "") {
+		if strings.Contains(a, "skills") {
+			t.Errorf("unexpected skill mount without skills: %q", a)
+		}
+	}
+}
+
+func TestRexKrunRunnerRejectsBadSkillPaths(t *testing.T) {
+	for _, m := range []SkillMount{
+		{HostDir: "relative", GuestPath: "/root/.claude/skills/a"},
+		{HostDir: "/state/skills/a", GuestPath: "/root/.claude/skills/../a"},
+		{HostDir: "/state/skills/a,b", GuestPath: "/root/.claude/skills/a"},
+	} {
+		_, err := (&RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
+			t.Fatal("rex called with a bad skill mount")
+			return nil, 0, nil
+		}}).Run(context.Background(), RunRequest{Label: "x", Image: "img", Skills: []SkillMount{m}})
+		if !errors.Is(err, ErrNotStarted) {
+			t.Errorf("Run(%+v) = %v, want ErrNotStarted", m, err)
+		}
+	}
+}
