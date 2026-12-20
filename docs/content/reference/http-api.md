@@ -68,7 +68,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | Field | Type | Description |
 |---|---|---|
 | `image`, `command`, `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's settings |
-| `dailyAttempts`, `usageLimit`, `oauth`, `stsIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
+| `dailyAttempts`, `usageLimit`, `oauth`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `usedToday` | int | The runs started this UTC day |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
 

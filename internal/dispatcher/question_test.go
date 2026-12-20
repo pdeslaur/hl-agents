@@ -1,0 +1,619 @@
+package dispatcher
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/question"
+	"github.com/pdeslaur/hl-agents/internal/quota"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+const (
+	qRepo  = "example/app"
+	qIssue = 42
+)
+
+// fakeIssues is GitHub with one issue, qRepo#qIssue.
+type fakeIssues struct {
+	mu       sync.Mutex
+	state    string
+	body     string
+	comments []question.Comment
+	nextID   int64
+	tokens   map[string]bool
+	posts    []string
+	// failCreate fails that many comment posts. With postAnyway, the
+	// comment is posted before the call fails, as after a timeout.
+	failCreate int
+	postAnyway bool
+	// posted is closed at the first post.
+	posted chan struct{}
+}
+
+func newFakeIssues() *fakeIssues {
+	return &fakeIssues{
+		state:  "open",
+		body:   "Add a flag.\n\n<details>\n<summary>Notes</summary>\n\nhidden\n</details>\n",
+		nextID: 100,
+		tokens: map[string]bool{},
+		posted: make(chan struct{}),
+	}
+}
+
+func (f *fakeIssues) check(token, repo string, issue int) error {
+	f.tokens[token] = true
+	if repo != qRepo || issue != qIssue {
+		return fmt.Errorf("unexpected issue %s#%d", repo, issue)
+	}
+	return nil
+}
+
+func (f *fakeIssues) GetIssue(_ context.Context, token, repo string, issue int) (question.Issue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(token, repo, issue); err != nil {
+		return question.Issue{}, err
+	}
+	return question.Issue{State: f.state, Body: f.body}, nil
+}
+
+func (f *fakeIssues) UpdateIssueBody(_ context.Context, token, repo string, issue int, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(token, repo, issue); err != nil {
+		return err
+	}
+	f.body = body
+	return nil
+}
+
+func (f *fakeIssues) add(author, assoc, body string) question.Comment {
+	f.nextID++
+	c := question.Comment{
+		ID:                f.nextID,
+		Body:              body,
+		HTMLURL:           fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%d", qRepo, qIssue, f.nextID),
+		Author:            author,
+		AuthorAssociation: assoc,
+		CreatedAt:         time.Now().UTC(),
+	}
+	f.comments = append(f.comments, c)
+	return c
+}
+
+func (f *fakeIssues) comment(author, assoc, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	time.Sleep(time.Millisecond)
+	f.add(author, assoc, body)
+}
+
+func (f *fakeIssues) CreateComment(_ context.Context, token, repo string, issue int, body string) (question.Comment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(token, repo, issue); err != nil {
+		f.posts = append(f.posts, "WRONG ISSUE")
+		return question.Comment{}, err
+	}
+	if f.failCreate > 0 {
+		f.failCreate--
+		if f.postAnyway {
+			f.add("hl-agents[bot]", "NONE", body)
+			f.posts = append(f.posts, body)
+		}
+		return question.Comment{}, errors.New("github api 502 Bad Gateway")
+	}
+	c := f.add("hl-agents[bot]", "NONE", body)
+	f.posts = append(f.posts, body)
+	if len(f.posts) == 1 {
+		close(f.posted)
+	}
+	return c, nil
+}
+
+func (f *fakeIssues) GetComment(_ context.Context, token, repo string, id int64) (question.Comment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokens[token] = true
+	for _, c := range f.comments {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return question.Comment{}, question.ErrNotFound
+}
+
+func (f *fakeIssues) ListComments(_ context.Context, token, repo string, issue int, since time.Time) ([]question.Comment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(token, repo, issue); err != nil {
+		return nil, err
+	}
+	var out []question.Comment
+	for _, c := range f.comments {
+		if !c.CreatedAt.Before(since) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeIssues) edit(id int64, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.comments {
+		if f.comments[i].ID == id {
+			f.comments[i].Body = body
+		}
+	}
+}
+
+func (f *fakeIssues) remove(id int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.comments {
+		if f.comments[i].ID == id {
+			f.comments = append(f.comments[:i], f.comments[i+1:]...)
+			return
+		}
+	}
+}
+
+func (f *fakeIssues) snapshot() (posts []string, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.posts...), f.body
+}
+
+// identMinter mints "tok-<identity>".
+type identMinter struct{}
+
+func (identMinter) Token(_ context.Context, _, identity string) (string, error) {
+	return "tok-" + identity, nil
+}
+
+// askRunner writes ask to the run's question file, unless it's empty.
+type askRunner struct {
+	mu   sync.Mutex
+	ask  string
+	reqs []runner.RunRequest
+	// write, when set, replaces how the question is written.
+	write func(dir string) error
+	// wait, when set, keeps the run going until it's closed.
+	wait <-chan struct{}
+}
+
+func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunResult, error) {
+	r.mu.Lock()
+	r.reqs = append(r.reqs, req)
+	ask, write, wait := r.ask, r.write, r.wait
+	r.mu.Unlock()
+	if req.QuestionDir != "" {
+		switch {
+		case write != nil:
+			if err := write(req.QuestionDir); err != nil {
+				return runner.RunResult{}, err
+			}
+		case ask != "":
+			if err := os.WriteFile(filepath.Join(req.QuestionDir, question.FileName), []byte(ask), 0o644); err != nil {
+				return runner.RunResult{}, err
+			}
+		}
+	}
+	if wait != nil {
+		<-wait
+	}
+	return runner.RunResult{SessionID: "s", BlockID: "b"}, nil
+}
+
+func (r *askRunner) runs() []runner.RunRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]runner.RunRequest(nil), r.reqs...)
+}
+
+// issueSource yields qRepo#qIssue with the body the fake GitHub has now.
+type issueSource struct{ gh *fakeIssues }
+
+func (s issueSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
+	label := reconcile.RunLabel(qIssue)
+	if skip(qRepo, label) {
+		return nil, nil
+	}
+	_, body := s.gh.snapshot()
+	iss := &reconcile.Issue{Number: qIssue, Title: "Add a flag", Body: body}
+	return &reconcile.WorkItem{Repo: qRepo, Label: label, Branch: "agent/" + label, Issue: iss, Data: iss}, nil
+}
+
+func questionAgent() fleet.Agent {
+	return fleet.Agent{
+		Image:            "ghcr.io/example/agent:latest",
+		Repos:            []string{qRepo},
+		DailyCap:         10,
+		DailyAttempts:    2,
+		STSIdentity:      "runner",
+		QuestionIdentity: "asker",
+		Trigger:          &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
+		Prompt:           "Work on #{{.Issue.Number}}.\n{{.Issue.Body}}",
+	}
+}
+
+// newQuestionServer returns a server whose state is in stateDir, as if
+// hl-agentd started again on it.
+func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *fakeIssues, r runner.Runner) *Server {
+	t.Helper()
+	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := question.Open(QuestionsFile(stateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Server{
+		Config: fleet.Config{
+			WorkDir:  filepath.Join(stateDir, "work"),
+			StateDir: stateDir,
+			Agents:   map[string]fleet.Agent{"worker": agent},
+		},
+		Runner:       r,
+		Quotas:       qs,
+		GitHubAuth:   identMinter{},
+		Questions:    store,
+		IssueAPI:     gh,
+		questionPoll: time.Hour,
+		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
+			return issueSource{gh}, nil
+		},
+	}
+}
+
+func reconcileOnce(t *testing.T, s *Server) *RunRecord {
+	t.Helper()
+	rec, err := s.Reconcile(context.Background(), "worker", false)
+	if err != nil {
+		t.Fatalf("Reconcile() error = %v", err)
+	}
+	return rec
+}
+
+func TestQuestionAskedAndAnswered(t *testing.T) {
+	stateDir := t.TempDir()
+	gh := newFakeIssues()
+	r := &askRunner{ask: "Should the flag be --foo or --bar? cc @admin <!-- hidden -->\n"}
+	srv := newQuestionServer(t, stateDir, questionAgent(), gh, r)
+
+	if rec := reconcileOnce(t, srv); rec == nil {
+		t.Fatal("first sweep started no run")
+	}
+
+	// The question is posted on the run's issue, sanitized, with the
+	// questionIdentity token, which the microVM never gets.
+	posts, _ := gh.snapshot()
+	if len(posts) != 1 {
+		t.Fatalf("posts = %q, want one", posts)
+	}
+	if !strings.Contains(posts[0], "--foo or --bar? cc @\u200badmin &lt;!-- hidden -->") {
+		t.Errorf("question not sanitized:\n%s", posts[0])
+	}
+	if !gh.tokens["tok-asker"] || gh.tokens["tok-runner"] {
+		t.Errorf("GitHub tokens used = %v, want only tok-asker", gh.tokens)
+	}
+	req := r.runs()[0]
+	if req.ExtraEnv["GH_TOKEN"] != "tok-runner" {
+		t.Errorf("guest GH_TOKEN = %q", req.ExtraEnv["GH_TOKEN"])
+	}
+	if strings.Contains(fmt.Sprint(req), "tok-asker") {
+		t.Error("the run request carries the questionIdentity token")
+	}
+	if req.QuestionDir == "" {
+		t.Fatal("no question folder mounted")
+	}
+	if _, err := os.Lstat(req.QuestionDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("question folder kept after the run: %v", err)
+	}
+
+	// The issue isn't retried while the question is open, even though it
+	// has an attempt left today.
+	r.ask = ""
+	if rec := reconcileOnce(t, srv); rec != nil {
+		t.Fatalf("sweep with an open question started %+v", rec)
+	}
+
+	// After a restart, the question is still open and isn't posted again.
+	srv = newQuestionServer(t, stateDir, questionAgent(), gh, r)
+	if rec := reconcileOnce(t, srv); rec != nil {
+		t.Fatalf("sweep after restart started %+v", rec)
+	}
+	if posts, _ := gh.snapshot(); len(posts) != 1 {
+		t.Fatalf("posts after restart = %d, want 1", len(posts))
+	}
+
+	// Answers that don't count.
+	gh.comment("stranger", "NONE", "/answer use --evil")
+	gh.comment("contrib", "CONTRIBUTOR", "/answer use --evil")
+	gh.comment("owner", "OWNER", "I'd say /answer --evil")
+	if rec := reconcileOnce(t, srv); rec != nil {
+		t.Fatalf("an answer that doesn't count started %+v", rec)
+	}
+
+	// An answer from a collaborator is recorded in the visible part of the
+	// body and starts a fresh run that sees it.
+	gh.comment("octocat", "COLLABORATOR", "/answer option 1: --foo")
+	rec := reconcileOnce(t, srv)
+	if rec == nil {
+		t.Fatal("the answer started no run")
+	}
+	_, body := gh.snapshot()
+	decisions := strings.Index(body, "## Decisions")
+	details := strings.Index(body, "<details>")
+	if decisions < 0 || decisions > details || !strings.HasPrefix(body, "Add a flag.\n\n") ||
+		!strings.HasSuffix(body, "<details>\n<summary>Notes</summary>\n\nhidden\n</details>\n") {
+		t.Fatalf("issue body =\n%s", body)
+	}
+	if !strings.Contains(body, "> option 1: --foo") || strings.Contains(body, "--evil") {
+		t.Errorf("decision not recorded as expected:\n%s", body)
+	}
+	fresh := r.runs()[len(r.runs())-1]
+	if !strings.Contains(fresh.Command[len(fresh.Command)-1], "option 1: --foo") {
+		t.Errorf("fresh run's prompt doesn't have the answer: %q", fresh.Command)
+	}
+	if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
+		t.Error("question still open after its answer")
+	}
+	// The fresh run got a fresh set of dailyAttempts.
+	if got := srv.Quotas.Counts()[attemptKey("worker", qRepo, "issue-42")]; got != 1 {
+		t.Errorf("attempts after the answer = %d, want 1", got)
+	}
+	if got := srv.Quotas.Counts()["worker"]; got != 2 {
+		t.Errorf("dailyCap count = %d, want 2", got)
+	}
+}
+
+func TestQuestionAnswerStillObeysDailyCap(t *testing.T) {
+	stateDir := t.TempDir()
+	gh := newFakeIssues()
+	agent := questionAgent()
+	agent.DailyCap = 1
+	r := &askRunner{ask: "Which flag?"}
+	srv := newQuestionServer(t, stateDir, agent, gh, r)
+	reconcileOnce(t, srv)
+
+	gh.comment("octocat", "OWNER", "/answer --foo")
+	_, err := srv.Reconcile(context.Background(), "worker", false)
+	if !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("Reconcile() err = %v, want ErrQuotaExceeded", err)
+	}
+	if len(r.runs()) != 1 {
+		t.Fatalf("runs = %d, want 1", len(r.runs()))
+	}
+	// The answer is recorded all the same, once.
+	if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
+		t.Error("question still open")
+	}
+	_, body := gh.snapshot()
+	if strings.Count(body, "> --foo") != 1 {
+		t.Errorf("issue body =\n%s", body)
+	}
+}
+
+func TestQuestionAnswerRecordedOnce(t *testing.T) {
+	// A sweep that updated the body and stopped before it dropped the
+	// question doesn't record the answer twice.
+	stateDir := t.TempDir()
+	gh := newFakeIssues()
+	r := &askRunner{ask: "Which flag?"}
+	srv := newQuestionServer(t, stateDir, questionAgent(), gh, r)
+	reconcileOnce(t, srv)
+	q, _ := srv.Questions.Get(qRepo, qIssue)
+	gh.comment("octocat", "OWNER", "/answer --foo")
+
+	r.ask = ""
+	reconcileOnce(t, srv)
+	if err := srv.Questions.Update(q); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, srv)
+	if _, body := gh.snapshot(); strings.Count(body, "> --foo") != 1 {
+		t.Errorf("issue body =\n%s", body)
+	}
+}
+
+func TestQuestionFailedPost(t *testing.T) {
+	t.Run("retried at the next sweep", func(t *testing.T) {
+		gh := newFakeIssues()
+		gh.failCreate = 1
+		r := &askRunner{ask: "Which flag?"}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		reconcileOnce(t, srv)
+		q, ok := srv.Questions.Get(qRepo, qIssue)
+		if !ok || q.Posted() || q.FailedPosts != 1 {
+			t.Fatalf("question after a failed post = %+v, %v", q, ok)
+		}
+		r.ask = ""
+		if rec := reconcileOnce(t, srv); rec != nil {
+			t.Fatalf("issue retried while its question is pending: %+v", rec)
+		}
+		if posts, _ := gh.snapshot(); len(posts) != 1 {
+			t.Fatalf("posts = %d, want 1", len(posts))
+		}
+		if q, _ := srv.Questions.Get(qRepo, qIssue); !q.Posted() || q.Text != "" {
+			t.Fatalf("question after retry = %+v", q)
+		}
+	})
+
+	t.Run("posted despite the error", func(t *testing.T) {
+		gh := newFakeIssues()
+		gh.failCreate, gh.postAnyway = 1, true
+		r := &askRunner{ask: "Which flag?"}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		reconcileOnce(t, srv)
+		r.ask = ""
+		reconcileOnce(t, srv)
+		if posts, _ := gh.snapshot(); len(posts) != 1 {
+			t.Fatalf("posts = %d, want 1: the comment was posted twice", len(posts))
+		}
+		if q, _ := srv.Questions.Get(qRepo, qIssue); !q.Posted() {
+			t.Fatalf("question not adopted: %+v", q)
+		}
+	})
+
+	t.Run("dropped after repeated failures", func(t *testing.T) {
+		gh := newFakeIssues()
+		gh.failCreate = maxFailedPosts
+		r := &askRunner{ask: "Which flag?"}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		reconcileOnce(t, srv)
+		r.ask = ""
+		for i := 1; i < maxFailedPosts; i++ {
+			if rec := reconcileOnce(t, srv); rec != nil && i < maxFailedPosts-1 {
+				t.Fatalf("sweep %d started %+v", i, rec)
+			}
+		}
+		if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
+			t.Fatal("question kept after repeated failures")
+		}
+	})
+}
+
+func TestQuestionDropped(t *testing.T) {
+	for name, change := range map[string]func(gh *fakeIssues, id int64){
+		"issue closed":    func(gh *fakeIssues, _ int64) { gh.mu.Lock(); gh.state = "closed"; gh.mu.Unlock() },
+		"comment deleted": func(gh *fakeIssues, id int64) { gh.remove(id) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			gh := newFakeIssues()
+			r := &askRunner{ask: "Which flag?"}
+			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+			reconcileOnce(t, srv)
+			q, _ := srv.Questions.Get(qRepo, qIssue)
+			change(gh, q.CommentID)
+			r.ask = ""
+			reconcileOnce(t, srv)
+			if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
+				t.Fatal("question still open")
+			}
+			if _, body := gh.snapshot(); strings.Contains(body, "Decisions") {
+				t.Errorf("body changed:\n%s", body)
+			}
+		})
+	}
+}
+
+func TestQuestionEdited(t *testing.T) {
+	// Someone removed a private detail from the question: the decision
+	// copies the question as it reads now.
+	gh := newFakeIssues()
+	r := &askRunner{ask: "Use the key sk-secret or a new one?"}
+	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+	reconcileOnce(t, srv)
+	q, _ := srv.Questions.Get(qRepo, qIssue)
+	posts, _ := gh.snapshot()
+	gh.edit(q.CommentID, strings.Replace(posts[0], "sk-secret", "[redacted]", 1))
+	gh.comment("octocat", "OWNER", "/answer a new one")
+	r.ask = ""
+	reconcileOnce(t, srv)
+	_, body := gh.snapshot()
+	if strings.Contains(body, "sk-secret") || !strings.Contains(body, "> Use the key [redacted] or a new one?") {
+		t.Errorf("issue body =\n%s", body)
+	}
+}
+
+func TestQuestionAskedWhileRunning(t *testing.T) {
+	gh := newFakeIssues()
+	wait := make(chan struct{})
+	r := &askRunner{ask: "Which flag?", wait: wait}
+	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+	srv.questionPoll = 5 * time.Millisecond
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reconcileOnce(t, srv)
+	}()
+	select {
+	case <-gh.posted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("question not posted while the run was going")
+	}
+	close(wait)
+	<-done
+	if posts, _ := gh.snapshot(); len(posts) != 1 {
+		t.Fatalf("posts = %d, want 1", len(posts))
+	}
+}
+
+func TestQuestionRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ask   string
+		write func(dir string) error
+	}{
+		"symlink": {write: func(dir string) error {
+			secret := filepath.Join(dir, "..", "secret")
+			if err := os.WriteFile(secret, []byte("host secret"), 0o600); err != nil {
+				return err
+			}
+			return os.Symlink(secret, filepath.Join(dir, question.FileName))
+		}},
+		"too large":    {ask: strings.Repeat("a", question.MaxSize+1)},
+		"guest token":  {ask: "Is tok-runner the right token?"},
+		"only spaces":  {ask: " \n\t"},
+		"only control": {ask: "\x00\x01"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gh := newFakeIssues()
+			r := &askRunner{ask: tc.ask, write: tc.write}
+			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+			reconcileOnce(t, srv)
+			if posts, _ := gh.snapshot(); len(posts) != 0 {
+				t.Fatalf("posted %q", posts)
+			}
+			if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
+				t.Fatal("question saved")
+			}
+		})
+	}
+}
+
+func TestQuestionsOff(t *testing.T) {
+	for name, edit := range map[string]func(*fleet.Agent){
+		"no questionIdentity":        func(a *fleet.Agent) { a.QuestionIdentity = "" },
+		"same identity as the run's": func(a *fleet.Agent) { a.QuestionIdentity = a.STSIdentity },
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent := questionAgent()
+			edit(&agent)
+			gh := newFakeIssues()
+			r := &askRunner{ask: "Which flag?"}
+			srv := newQuestionServer(t, t.TempDir(), agent, gh, r)
+			reconcileOnce(t, srv)
+			if runs := r.runs(); len(runs) != 1 || runs[0].QuestionDir != "" {
+				t.Fatalf("runs = %+v, want one without a question folder", runs)
+			}
+			if posts, _ := gh.snapshot(); len(posts) != 0 || len(gh.tokens) != 0 {
+				t.Fatalf("GitHub used: posts %q, tokens %v", posts, gh.tokens)
+			}
+		})
+	}
+
+	t.Run("runs started by hand", func(t *testing.T) {
+		gh := newFakeIssues()
+		r := &askRunner{ask: "Which flag?"}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		if _, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "worker", Label: "issue-42"}); err != nil {
+			t.Fatal(err)
+		}
+		if runs := r.runs(); runs[0].QuestionDir != "" {
+			t.Fatal("a run without an issue got a question folder")
+		}
+	})
+}

@@ -47,6 +47,10 @@ func (a *Agent) Render(h modules.Host, b *modules.Builder) error {
 		}
 	}
 
+	if err := a.CheckQuestionIdentity(); err != nil {
+		return fmt.Errorf("agent %q: %w", a.Name, err)
+	}
+
 	raw, err := json.MarshalIndent(a.Agent, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal agent %q config: %w", a.Name, err)

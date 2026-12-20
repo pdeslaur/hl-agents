@@ -113,6 +113,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
 | `transcriptPath` | string, an absolute path with no `:` or `,` | `"/root/.claude/projects"` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
+| `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/guides/questions" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. Newer than v0.2.0. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |

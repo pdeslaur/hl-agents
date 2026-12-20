@@ -45,3 +45,33 @@ func TestStoreEnforcesCapPersistsAndRollsOver(t *testing.T) {
 		t.Fatalf("TryConsume next day = (%d, %v, %v), want (1, true, nil)", used, ok, err)
 	}
 }
+
+func TestStoreReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quota.json")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, _, err := s.TryConsume("worker o/r issue-1", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.TryConsume("worker", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reset("worker o/r issue-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reset("missing"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := reopened.Counts()
+	if counts["worker o/r issue-1"] != 0 || counts["worker"] != 1 {
+		t.Fatalf("counts after Reset = %v", counts)
+	}
+}

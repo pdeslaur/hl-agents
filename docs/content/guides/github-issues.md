@@ -88,6 +88,8 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 > [!WARNING]
 > The issue's author can edit its title and body after you label it. `hl-agentd` reads them again at each sweep, so the agent can get instructions you haven't seen. Only label issues from people you trust with everything the agent can access, including its GitHub token.
 
+**An agent can ask before it's tried again.** With [`questionIdentity`]({{< relref "/guides/questions" >}}), a stuck agent can post one question on the issue. The issue is passed over until you answer it with `/answer`.
+
 ## Sweep now
 
 `hl-agentctl reconcile` does a sweep right away, with the same rules:

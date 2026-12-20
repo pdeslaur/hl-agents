@@ -23,15 +23,16 @@ func TestRexKrunRunner(t *testing.T) {
 	}
 
 	res, err := r.Run(context.Background(), RunRequest{
-		Label:    "homelab-fix",
-		Image:    "ghcr.io/pdeslaur/agent-claude:latest",
-		Command:  []string{"claude"},
-		WorkDir:  "/var/lib/hl-agents/worktrees/run-1",
-		Network:  "hl-agents",
-		ProxyURL: "http://hl-agentd-proxy:3128",
-		TTL:      15 * time.Minute,
-		KeepOpen: true,
-		UsageDir: "/var/lib/hl-agents/state/usage/claude",
+		Label:       "homelab-fix",
+		Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+		Command:     []string{"claude"},
+		WorkDir:     "/var/lib/hl-agents/worktrees/run-1",
+		Network:     "hl-agents",
+		ProxyURL:    "http://hl-agentd-proxy:3128",
+		TTL:         15 * time.Minute,
+		KeepOpen:    true,
+		UsageDir:    "/var/lib/hl-agents/state/usage/claude",
+		QuestionDir: "/var/lib/hl-agents/state/questions/runs/issue-1-123",
 		OAuth: &OAuthMount{
 			HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
 			GuestPath: "/root/.claude/.credentials.json",
@@ -62,6 +63,8 @@ func TestRexKrunRunner(t *testing.T) {
 		"/var/lib/hl-agents/oauth/claude/.credentials.json:/root/.claude/.credentials.json:ro,Z",
 		"/var/lib/hl-agents/worktrees/run-1:/work:Z",
 		"/var/lib/hl-agents/state/usage/claude:/run/hl-agents/usage:z",
+		"/var/lib/hl-agents/state/questions/runs/issue-1-123:/run/hl-agents/question:Z",
+		"HL_AGENTS_QUESTION_FILE=/run/hl-agents/question/question.md",
 		"ghcr.io/pdeslaur/agent-claude:latest",
 		"claude",
 	} {

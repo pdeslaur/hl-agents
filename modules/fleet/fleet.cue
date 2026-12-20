@@ -60,6 +60,11 @@ import "github.com/pdeslaur/hl/schema"
 	// Optional octo-sts trust policy identity (in <owner>/.github) used by
 	// hl-agentd to mint per-run GitHub tokens via the host SPIRE agent.
 	stsIdentity?: string
+	// Optional octo-sts trust policy identity that hl-agentd uses to post the
+	// agent's question on its issue and to record the answer. Its token stays
+	// on the host. It must differ from stsIdentity and needs a githubIssues
+	// trigger. Questions are off when it's not set.
+	questionIdentity?: string & != ""
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]
