@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -36,7 +37,19 @@ type RunRequest struct {
 	OAuth    *OAuthMount
 	// UsageDir is mounted at usage.GuestDir for the agent to report its usage.
 	UsageDir string
-	ExtraEnv map[string]string
+	// Transcripts mounts the run's own transcript folder read-write.
+	Transcripts *TranscriptMount
+	// ContainerName names the container, so its logs can be found after it's
+	// removed. Podman picks a random name when it's empty.
+	ContainerName string
+	ExtraEnv      map[string]string
+}
+
+// TranscriptMount mounts a host folder at the path the agent writes its
+// session transcripts to.
+type TranscriptMount struct {
+	HostDir   string
+	GuestPath string
 }
 
 // RunResult is the outcome of a completed microVM run.
@@ -79,6 +92,14 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	}
 	if req.Image == "" {
 		return RunResult{}, errors.New("run image is required")
+	}
+	if t := req.Transcripts; t != nil {
+		if err := checkMountPath(t.HostDir); err != nil {
+			return RunResult{}, fmt.Errorf("transcript folder: %w", err)
+		}
+		if err := checkMountPath(t.GuestPath); err != nil {
+			return RunResult{}, fmt.Errorf("transcript guest path: %w", err)
+		}
 	}
 
 	execFn := r.Exec
@@ -135,6 +156,9 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 		args = append(args, "--keep-open")
 	}
 	args = append(args, "--", r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin(), "-e", "IS_SANDBOX=1")
+	if req.ContainerName != "" {
+		args = append(args, "--name", req.ContainerName)
+	}
 
 	if req.Network != "" {
 		args = append(args, "--network", req.Network)
@@ -158,6 +182,10 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	if req.UsageDir != "" {
 		args = append(args, "-v", req.UsageDir+":"+usage.GuestDir+":z")
 	}
+	if t := req.Transcripts; t != nil {
+		// Z gives the folder a label private to this container.
+		args = append(args, "-v", t.HostDir+":"+t.GuestPath+":Z")
+	}
 	if envFile != "" {
 		args = append(args, "--env-file", envFile)
 	}
@@ -165,6 +193,17 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	args = append(args, req.Image)
 	args = append(args, req.Command...)
 	return args
+}
+
+// checkMountPath rejects a path that podman's -v syntax can't carry as is.
+func checkMountPath(p string) error {
+	if !path.IsAbs(p) || path.Clean(p) != p || p == "/" {
+		return fmt.Errorf("%q is not a clean absolute path", p)
+	}
+	if strings.ContainsAny(p, ":,\n") {
+		return fmt.Errorf("%q contains a colon, comma or newline", p)
+	}
+	return nil
 }
 
 // writeEnvFile writes env to a new 0600 temp file and returns its path, or ""

@@ -62,6 +62,7 @@ The settings for a host. All of them are optional.
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`](#agent) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
 | `dispatcher` | [artifact](#artifacts) | None | A release archive to install `hl-agentd` and `hl-agentctl` from |
+| `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/transcripts" >}}), counted from when the run started. Newer than v0.2.0. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
 
@@ -110,6 +111,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. Newer than v0.2.0. |
 | `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
+| `transcriptPath` | string, an absolute path with no `:` or `,` | `"/root/.claude/projects"` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |

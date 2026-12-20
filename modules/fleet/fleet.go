@@ -75,6 +75,9 @@ type Agent struct {
 	Schedule      string      `json:"schedule,omitempty"`
 	Trigger       *Trigger    `json:"trigger,omitempty"`
 	Prompt        string      `json:"prompt,omitempty"`
+
+	// TranscriptPath is where the agent writes its transcripts in the guest.
+	TranscriptPath string `json:"transcriptPath,omitempty"`
 }
 
 // Fleet mirrors #Fleet in fleet.cue.
@@ -91,6 +94,8 @@ type Fleet struct {
 	Rex               bundle.Artifact  `json:"rex"`
 	Dispatcher        *bundle.Artifact `json:"dispatcher,omitempty"`
 	Agents            map[string]Agent `json:"agents"`
+
+	TranscriptRetentionDays int `json:"transcriptRetentionDays"`
 }
 
 // Needs asks for the host's SPIRE agent when SPIFFE is enabled.
@@ -105,6 +110,10 @@ type Config struct {
 	WorkDir   string           `json:"workDir"`
 	StateDir  string           `json:"stateDir"`
 	Agents    map[string]Agent `json:"agents"`
+
+	// TranscriptRetentionDays is how long run transcripts are kept. Zero
+	// means transcript.DefaultRetention.
+	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
 }
 
 // Render configures crun-krun, the lingering agents user, Rex Server, the
@@ -147,6 +156,8 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	for _, dir := range []string{binDir, stateDir, workDir} {
 		b.Dir(bundle.Dir{Path: dir, Owner: owner, Mode: 0o750})
 	}
+	// Transcripts can hold private code and any secret an agent printed.
+	b.Dir(bundle.Dir{Path: path.Join(stateDir, "transcripts"), Owner: owner, Mode: 0o700})
 	// config/ is mounted read-only into the hl-agents-proxy container, which
 	// reads fleet.json and agents/*.json for per-agent allowHosts.
 	for _, dir := range []string{
@@ -221,6 +232,8 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		WorkDir:   workDir,
 		StateDir:  stateDir,
 		Agents:    f.Agents,
+
+		TranscriptRetentionDays: f.TranscriptRetentionDays,
 	}
 	rawCfg, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

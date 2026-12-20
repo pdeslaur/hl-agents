@@ -20,6 +20,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -50,6 +51,12 @@ type RunRecord struct {
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	// TranscriptDir is the host folder holding the run's session transcripts.
+	TranscriptDir string `json:"transcriptDir,omitempty"`
+	// ContainerName is the run's Podman container, which its terminal logs
+	// in the journal are tagged with.
+	ContainerName string `json:"containerName,omitempty"`
 }
 
 // AgentStatus is returned by GET /agents.
@@ -87,6 +94,9 @@ type Server struct {
 	running    map[string]int
 	schedCtx   context.Context
 	schedulers map[string]schedulerEntry
+
+	// activeTranscripts holds the transcript folders of runs still going.
+	activeTranscripts map[string]bool
 }
 
 type schedulerEntry struct {
@@ -442,6 +452,9 @@ type preparedRun struct {
 	workDir string
 	ttl     time.Duration
 	record  *RunRecord
+	// transcripts is the run's transcript folder, nil when the fleet has no
+	// state directory.
+	transcripts *transcript.Run
 }
 
 func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun, error) {
@@ -497,6 +510,13 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		Status:    "running",
 		StartedAt: time.Now().UTC(),
 	}
+	var tr *transcript.Run
+	if s.Config.StateDir != "" {
+		r := transcript.NewRun(transcript.Root(s.Config.StateDir), req.Agent, label, rec.StartedAt)
+		tr = &r
+		rec.TranscriptDir = r.Dir
+		rec.ContainerName = transcript.ContainerName(req.Agent, r)
+	}
 	s.recordStart(rec)
 
 	return &preparedRun{
@@ -507,6 +527,8 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		workDir: req.WorkDir,
 		ttl:     ttl,
 		record:  rec,
+
+		transcripts: tr,
 	}, nil
 }
 
@@ -580,6 +602,15 @@ func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRec
 func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	defer s.recordEnd(p.record)
 	log := clog.FromContext(ctx)
+
+	// The folder comes first, so even a run that fails before it boots has
+	// the folder its record names.
+	transcripts, done, err := s.openTranscripts(ctx, p)
+	if err != nil {
+		s.finish(p.record, "failed", 1, err)
+		return
+	}
+	defer done()
 
 	var ghToken string
 	var extraEnv map[string]string
@@ -677,6 +708,9 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		OAuth:    oauth,
 		UsageDir: usageDir,
 		ExtraEnv: extraEnv,
+
+		Transcripts:   transcripts,
+		ContainerName: p.record.ContainerName,
 	})
 
 	s.mu.Lock()
@@ -689,6 +723,89 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		return
 	}
 	s.finish(p.record, "succeeded", 0, nil)
+}
+
+// openTranscripts creates p's transcript folder and returns its mount, or nil
+// when p has none. Call done once the run is over: it sets the folder's mode
+// back to 0700 and lets PruneTranscripts delete it.
+func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner.TranscriptMount, done func(), _ error) {
+	if p.transcripts == nil {
+		return nil, func() {}, nil
+	}
+	dir := p.transcripts.Dir
+	s.mu.Lock()
+	if s.activeTranscripts == nil {
+		s.activeTranscripts = map[string]bool{}
+	}
+	s.activeTranscripts[dir] = true
+	s.mu.Unlock()
+	release := func() {
+		s.mu.Lock()
+		delete(s.activeTranscripts, dir)
+		s.mu.Unlock()
+	}
+
+	if err := transcript.Create(transcript.Root(s.Config.StateDir), *p.transcripts); err != nil {
+		release()
+		return nil, nil, err
+	}
+	guestPath := p.agent.TranscriptPath
+	if guestPath == "" {
+		guestPath = transcript.DefaultGuestPath
+	}
+	done = func() {
+		defer release()
+		// The guest can change its folder's mode; this doesn't log its contents.
+		if err := transcript.Seal(dir); err != nil {
+			clog.FromContext(ctx).Warn("seal transcript folder failed", "label", p.label, "err", err)
+		}
+	}
+	return &runner.TranscriptMount{HostDir: dir, GuestPath: guestPath}, done, nil
+}
+
+// transcriptPruneInterval is how often old transcripts are looked for.
+const transcriptPruneInterval = time.Hour
+
+// StartTranscriptPruner deletes old transcripts now and then every hour, until
+// ctx is done.
+func (s *Server) StartTranscriptPruner(ctx context.Context) {
+	if s.Config.StateDir == "" {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(transcriptPruneInterval)
+		defer ticker.Stop()
+		for {
+			s.PruneTranscripts(ctx, time.Now())
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+}
+
+// PruneTranscripts deletes the transcripts of runs that started longer ago
+// than the fleet's retention, except those of runs still going.
+func (s *Server) PruneTranscripts(ctx context.Context, now time.Time) {
+	log := clog.FromContext(ctx)
+	retention := transcript.DefaultRetention
+	if days := s.Config.TranscriptRetentionDays; days > 0 {
+		retention = time.Duration(days) * 24 * time.Hour
+	}
+	keep := func(dir string) bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.activeTranscripts[dir]
+	}
+	removed, err := transcript.Prune(transcript.Root(s.Config.StateDir), retention, now, keep)
+	if len(removed) > 0 {
+		log.Info("deleted old transcripts", "runs", len(removed), "retention", retention.String())
+	}
+	if err != nil {
+		log.Warn("delete old transcripts failed", "err", err)
+	}
 }
 
 func (s *Server) recordStart(rec *RunRecord) {

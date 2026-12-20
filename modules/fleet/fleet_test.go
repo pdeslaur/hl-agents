@@ -29,6 +29,7 @@ func TestRender(t *testing.T) {
 			SHA256:  strings.Repeat("a", 64),
 			Extract: "rex",
 		},
+		TranscriptRetentionDays: 30,
 		Agents: map[string]Agent{
 			"homelab-sweeper": {
 				Image:    "ghcr.io/pdeslaur/agent-claude:latest",
@@ -81,6 +82,19 @@ func TestRender(t *testing.T) {
 		}
 	}
 
+	var foundTranscripts bool
+	for _, d := range bnd.Dirs {
+		if d.Path == "/var/lib/hl-agents/state/transcripts" {
+			foundTranscripts = true
+			if d.Mode != 0o700 || d.Owner != "agents:agents" {
+				t.Errorf("transcripts dir = %+v, want agents:agents 0700", d)
+			}
+		}
+	}
+	if !foundTranscripts {
+		t.Errorf("no transcripts dir in %+v", bnd.Dirs)
+	}
+
 	var foundCfg, foundNet, foundProxy bool
 	for _, file := range bnd.Files {
 		switch file.Path {
@@ -92,6 +106,9 @@ func TestRender(t *testing.T) {
 			}
 			if cfg.Host != "mini01" || cfg.ProxyPort != 3128 || cfg.StateDir != "/var/lib/hl-agents/state" {
 				t.Errorf("cfg = %+v", cfg)
+			}
+			if cfg.TranscriptRetentionDays != 30 {
+				t.Errorf("transcriptRetentionDays = %d, want 30", cfg.TranscriptRetentionDays)
 			}
 			if _, ok := cfg.Agents["homelab-sweeper"]; !ok {
 				t.Errorf("missing homelab-sweeper in %+v", cfg.Agents)
