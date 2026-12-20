@@ -4,11 +4,16 @@
 package fleet
 
 import (
+	"bytes"
+	"compress/gzip"
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"path"
 
+	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
 )
@@ -120,6 +125,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	})
 
 	agentdPath := path.Join(binDir, "hl-agentd")
+	agentctlPath := path.Join(binDir, "hl-agentctl")
 	if f.Dispatcher != nil {
 		art := *f.Dispatcher
 		b.File(bundle.File{
@@ -132,11 +138,33 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		ctlArt := *f.Dispatcher
 		ctlArt.Extract = "hl-agentctl"
 		b.File(bundle.File{
-			Path:     path.Join(binDir, "hl-agentctl"),
+			Path:     agentctlPath,
 			Owner:    owner,
 			Mode:     0o755,
 			Artifact: &ctlArt,
 		})
+	} else {
+		if bin, ok, err := embeddedBin("hl-agentd", h.Platform.Arch); err != nil {
+			return err
+		} else if ok {
+			b.File(bundle.File{
+				Path:  agentdPath,
+				Owner: owner,
+				Mode:  0o755,
+				Unit:  "hl-agentd.service",
+				Parts: []bundle.Part{bundle.Bytes(bin)},
+			})
+		}
+		if bin, ok, err := embeddedBin("hl-agentctl", h.Platform.Arch); err != nil {
+			return err
+		} else if ok {
+			b.File(bundle.File{
+				Path:  agentctlPath,
+				Owner: owner,
+				Mode:  0o755,
+				Parts: []bundle.Part{bundle.Bytes(bin)},
+			})
+		}
 	}
 
 	cfg := Config{
@@ -275,4 +303,47 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	})
 
 	return nil
+}
+
+// embeddedBin looks up a cross-compiled binary in hl.AgentBins() matching the
+// same layout hl uses for hl-agent and hlet: bin/<name>-linux-<arch>[.gz] or
+// <name>-linux-<arch>[.gz].
+func embeddedBin(name, arch string) ([]byte, bool, error) {
+	fsys := hl.AgentBins()
+	if fsys == nil || arch == "" {
+		return nil, false, nil
+	}
+	base := name + "-linux-" + arch
+	candidates := []struct {
+		path string
+		gz   bool
+	}{
+		{"bin/" + base + ".gz", true},
+		{base + ".gz", true},
+		{"bin/" + base, false},
+		{base, false},
+	}
+	for _, c := range candidates {
+		raw, err := fs.ReadFile(fsys, c.path)
+		if err != nil {
+			continue
+		}
+		if !c.gz {
+			return raw, true, nil
+		}
+		gr, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, false, fmt.Errorf("gunzip %s: %w", c.path, err)
+		}
+		out, readErr := io.ReadAll(gr)
+		closeErr := gr.Close()
+		if readErr != nil {
+			return nil, false, fmt.Errorf("read gunzipped %s: %w", c.path, readErr)
+		}
+		if closeErr != nil {
+			return nil, false, fmt.Errorf("close gunzip %s: %w", c.path, closeErr)
+		}
+		return out, true, nil
+	}
+	return nil, false, nil
 }
