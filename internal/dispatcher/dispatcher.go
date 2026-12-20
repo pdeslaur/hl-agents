@@ -576,9 +576,10 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 }
 
 // checkUsage returns ErrUsageLimitReached when agent's plan is used beyond its
-// usageLimit. Usage only goes up within a window, so a report that's over the
-// limit holds until the window resets, however old it is. A report that can't be
-// read doesn't block, because only a new run can replace it.
+// usageLimit. Usage only goes up within a window, so an old report still counts:
+// it's compared with what the window allows now, which grows as its reset gets
+// closer. A report that can't be read doesn't block, because only a new run can
+// replace it.
 func (s *Server) checkUsage(ctx context.Context, agent fleet.Agent) error {
 	limit := agent.UsageLimit
 	if limit == nil {
@@ -589,10 +590,11 @@ func (s *Server) checkUsage(ctx context.Context, agent fleet.Agent) error {
 		clog.FromContext(ctx).Warn("ignoring usage report", "plan", limit.Plan, "err", err)
 		return nil
 	}
+	now := time.Now()
 	for _, w := range windows {
-		if w.UsedPercent >= float64(limit.MaxPercent) {
-			return fmt.Errorf("%w: %s plan has used %.0f%% of its %s limit, maxPercent is %d, resets at %s",
-				ErrUsageLimitReached, limit.Plan, w.UsedPercent, w.Name, limit.MaxPercent, w.ResetsAt.Format(time.RFC3339))
+		if allowed := w.Allowed(limit.MaxPercent, now); w.UsedPercent >= allowed {
+			return fmt.Errorf("%w: %s plan has used %.0f%% of its %s limit, %.0f%% allowed until it resets at %s (maxPercent %d)",
+				ErrUsageLimitReached, limit.Plan, w.UsedPercent, w.Name, allowed, w.ResetsAt.Format(time.RFC3339), limit.MaxPercent)
 		}
 	}
 	return nil

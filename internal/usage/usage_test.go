@@ -112,3 +112,30 @@ func TestArgs(t *testing.T) {
 		t.Errorf("report = %s, want %s", got, want)
 	}
 }
+
+func TestWindowAllowed(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	window := func(left time.Duration) Window {
+		return Window{Name: "5-hour", Length: 5 * time.Hour, ResetsAt: now.Add(left)}
+	}
+
+	for _, tc := range []struct {
+		name       string
+		left       time.Duration
+		maxPercent int
+		want       float64
+	}{
+		{name: "right after the reset", left: 5 * time.Hour, maxPercent: 60, want: 60},
+		{name: "halfway", left: 150 * time.Minute, maxPercent: 60, want: 80},
+		{name: "near the reset, capped", left: 3 * time.Minute, maxPercent: 60, want: 95},
+		{name: "reset already passed", left: -time.Minute, maxPercent: 60, want: 95},
+		{name: "reset further than the window", left: 6 * time.Hour, maxPercent: 60, want: 60},
+		{name: "maxPercent above the ceiling", left: time.Minute, maxPercent: 98, want: 98},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := window(tc.left).Allowed(tc.maxPercent, now); got != tc.want {
+				t.Errorf("Allowed() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
