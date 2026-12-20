@@ -23,8 +23,13 @@ type Question struct {
 	// stopped before it saved the comment's ID.
 	Nonce string `json:"nonce"`
 	// Text is the sanitized question, kept until it's posted.
-	Text      string    `json:"text,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	Text string `json:"text,omitempty"`
+	// Options are the sanitized options, if the question has any. They're
+	// kept once it's posted, to read "/answer N" as option N.
+	Options []string `json:"options,omitempty"`
+	// Recommendation is the number of the recommended option, from 1.
+	Recommendation int       `json:"recommendation,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
 	// FailedPosts counts the attempts to post the question that failed.
 	FailedPosts int `json:"failedPosts,omitempty"`
 

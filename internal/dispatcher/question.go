@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -74,6 +73,8 @@ type questionRun struct {
 	mu      sync.Mutex
 	handled bool
 	last    string
+	// badJSON is set once an invalid question.json was logged.
+	badJSON bool
 }
 
 // openQuestions creates p's question folder, or returns nil when p can't ask
@@ -122,9 +123,10 @@ func questionsOffReason(s *Server, agent fleet.Agent) string {
 	}
 }
 
-// watch reads the question file every interval until stop is closed. A
-// question is posted while the run is going once it reads the same twice in a
-// row, so a file that's still being written isn't posted.
+// watch reads the question files every interval until stop is closed. A
+// question.md is posted while the run is going once it reads the same twice in
+// a row, so a file that's still being written isn't posted. A valid
+// question.json is posted at once: it can't be valid JSON half-written.
 func (q *questionRun) watch(ctx context.Context, interval time.Duration, stop <-chan struct{}) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -149,23 +151,31 @@ func (q *questionRun) check(ctx context.Context, final bool) {
 	if q.handled {
 		return
 	}
-	text, err := question.ReadFile(q.dir)
-	if err != nil {
-		log.Warn("ignoring question", "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
-		q.handled = true
-		return
+	d, err := question.ReadJSON(q.dir)
+	if err != nil && !q.badJSON {
+		log.Warn("ignoring "+question.JSONFileName, "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
+		q.badJSON = true
 	}
-	if text == "" {
-		return
-	}
-	if !final && text != q.last {
-		q.last = text
-		return
+	if d == nil {
+		text, err := question.ReadFile(q.dir)
+		if err != nil {
+			log.Warn("ignoring question", "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
+			q.handled = true
+			return
+		}
+		if text == "" {
+			return
+		}
+		if !final && text != q.last {
+			q.last = text
+			return
+		}
+		d = &question.Draft{Question: text}
 	}
 	q.handled = true
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), questionTimeout)
 	defer cancel()
-	if err := q.s.ask(ctx, q.agentName, q.agent, q.repo, q.issue, text, q.guestToken); err != nil {
+	if err := q.s.ask(ctx, q.agentName, q.agent, q.repo, q.issue, *d, q.guestToken); err != nil {
 		log.Warn("question not posted", "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
 	}
 }
@@ -180,25 +190,27 @@ func (q *questionRun) close(ctx context.Context) {
 
 // ask saves the question on repo's issue and posts it. The issue is the one
 // the run was started for: nothing the agent writes chooses it.
-func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw, guestToken string) error {
-	if guestToken != "" && strings.Contains(raw, guestToken) {
+func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw question.Draft, guestToken string) error {
+	if guestToken != "" && raw.Contains(guestToken) {
 		return errors.New("the question contains the run's GitHub token")
 	}
-	text := question.Sanitize(raw)
-	if text == "" {
-		return errors.New("the question is empty")
+	d, err := raw.Sanitize()
+	if err != nil {
+		return err
 	}
 	nonce, err := question.NewNonce()
 	if err != nil {
 		return err
 	}
 	q := question.Question{
-		Agent:     agentName,
-		Repo:      repo,
-		Issue:     issue,
-		Nonce:     nonce,
-		Text:      text,
-		CreatedAt: time.Now().UTC(),
+		Agent:          agentName,
+		Repo:           repo,
+		Issue:          issue,
+		Nonce:          nonce,
+		Text:           d.Question,
+		Options:        d.Options,
+		Recommendation: d.Recommendation,
+		CreatedAt:      time.Now().UTC(),
 	}
 	added, err := s.Questions.Add(q)
 	if err != nil {
@@ -249,7 +261,7 @@ func (s *Server) tryPost(ctx context.Context, agent fleet.Agent, q *question.Que
 		}
 	}
 	if c == nil {
-		created, err := api.CreateComment(ctx, tok, q.Repo, q.Issue, question.CommentBody(q.Agent, q.Nonce, q.Text))
+		created, err := api.CreateComment(ctx, tok, q.Repo, q.Issue, question.CommentBody(*q))
 		if err != nil {
 			return err
 		}
@@ -328,7 +340,7 @@ func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent flee
 			// The comment as it reads now, in case someone edited it.
 			Question:    question.TextOf(q.Agent, q.Nonce, asked.Body),
 			QuestionURL: q.CommentURL,
-			Answer:      answer,
+			Answer:      question.Chosen(answer, q.Options),
 			AnswerURL:   c.HTMLURL,
 			Author:      c.Author,
 		})

@@ -57,33 +57,43 @@ var ErrTooLarge = fmt.Errorf("question is larger than %d bytes", MaxSize)
 // ReadFile returns the question in dir, or "" when there's none. It refuses a
 // symlink or anything else that isn't a regular file, and a file over MaxSize.
 func ReadFile(dir string) (string, error) {
-	path := filepath.Join(dir, FileName)
+	raw, err := readUntrusted(filepath.Join(dir, FileName))
+	if raw == nil || err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+// readUntrusted returns the content of the file an agent wrote at path, or
+// nil when there's none. It refuses a symlink or anything else that isn't a
+// regular file, a file over MaxSize and one that isn't UTF-8.
+func readUntrusted(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s is not a regular file", path)
+		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, MaxSize+1))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(raw) > MaxSize {
-		return "", ErrTooLarge
+		return nil, ErrTooLarge
 	}
 	if !utf8.Valid(raw) {
-		return "", errors.New("question is not valid UTF-8")
+		return nil, errors.New("question is not valid UTF-8")
 	}
-	return strings.TrimSpace(string(raw)), nil
+	return raw, nil
 }
 
 var (
@@ -139,9 +149,31 @@ func header(agent string) string {
 		"The agent won't work on this issue until then.", agent)
 }
 
-// CommentBody returns the comment that asks text, a sanitized question.
-func CommentBody(agent, nonce, text string) string {
-	return header(agent) + "\n\n" + text + "\n\n" + marker(nonce) + "\n"
+// questionLabel starts the question in a comment that lists options.
+const questionLabel = "**Question:** "
+
+// answerHint ends the options in a comment that lists them.
+const answerHint = "Reply with `/answer <number>` and any extra notes."
+
+// CommentBody returns the comment that asks q, a sanitized question that
+// isn't posted yet. It numbers q's options, if it has any, and marks the
+// recommended one.
+func CommentBody(q Question) string {
+	text := q.Text
+	if len(q.Options) > 0 {
+		var b strings.Builder
+		b.WriteString(questionLabel + q.Text + "\n\n")
+		for i, o := range q.Options {
+			fmt.Fprintf(&b, "%d. %s", i+1, o)
+			if i+1 == q.Recommendation {
+				b.WriteString(" (recommended)")
+			}
+			b.WriteString("\n")
+		}
+		b.WriteString("\n" + answerHint)
+		text = b.String()
+	}
+	return header(q.Agent) + "\n\n" + text + "\n\n" + marker(q.Nonce) + "\n"
 }
 
 // HasMarker reports whether body is the comment that asked the question
@@ -157,5 +189,7 @@ func TextOf(agent, nonce, body string) string {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	body = strings.ReplaceAll(body, marker(nonce), "")
 	body = strings.TrimPrefix(strings.TrimSpace(body), header(agent))
+	body = strings.TrimSuffix(strings.TrimSpace(body), answerHint)
+	body = strings.TrimPrefix(strings.TrimSpace(body), questionLabel)
 	return Sanitize(body)
 }

@@ -82,11 +82,50 @@ Each run on an issue has a question folder, mounted at `/run/hl-agents/question`
 - the file is a symlink, or anything else that isn't a regular file
 - it's larger than 8 KiB, or isn't UTF-8 text
 - it's empty
-- it contains the run's GitHub token
+- it contains the run's GitHub token, in any field of a `question.json`
 
-**Mentions and HTML comments are neutralized.** `hl-agentd` adds a zero-width space after each `@`, so the question can't notify anyone, and escapes each `<!--`, so it can't hide text. Control characters are removed.
+**Mentions and HTML comments are neutralized**, in every field of a `question.json` too. `hl-agentd` adds a zero-width space after each `@`, so the question can't notify anyone, and escapes each `<!--`, so it can't hide text. Control characters are removed.
 
 **The comment says which agent asks.** It explains how to answer, and ends with a hidden line that `hl-agentd` uses to recognize it.
+
+### Ask with numbered options
+
+An agent can write its question as JSON to `/run/hl-agents/question/question.json` instead, with the question, its options and the number of the option it recommends. The instructions `hl-agentd` adds to the system prompt only describe `question.md` for now.
+
+```json
+{
+  "question": "How should the config be shared with the guest?",
+  "options": [
+    "Mount the config folder read-only",
+    "Bake it into the images",
+    "Fetch it at startup"
+  ],
+  "recommendation": 2
+}
+```
+
+`hl-agentd` posts it with the options numbered and the recommended one marked:
+
+```markdown
+**Question:** How should the config be shared with the guest?
+
+1. Mount the config folder read-only
+2. Bake it into the images (recommended)
+3. Fetch it at startup
+
+Reply with `/answer <number>` and any extra notes.
+```
+
+**`question.json` is read before `question.md`.** If both are there, `question.json` is posted. It's posted on the first read that finds it valid, so write it to another file first and then rename it.
+
+**`hl-agentd` ignores an invalid `question.json`.** It reads `question.md` instead, as if there were no `question.json`. A `question.json` is invalid if:
+
+- it fails the checks above for `question.md`
+- it isn't a single JSON object with only `question`, `options` and `recommendation`
+- its question is empty
+- it has fewer than 2 or more than 5 options
+- an option is empty, longer than 300 bytes or has more than one line
+- `recommendation` isn't the number of one of the options, counted from 1
 
 ## Answer
 
@@ -95,6 +134,16 @@ Reply on the issue with a comment that starts with `/answer`, followed by your a
 ```text
 /answer Option 1. Keep the old flag as an alias.
 ```
+
+**Answer a question with options by its number.** `hl-agentd` records `/answer 2 keep it small` as the second option's text, followed by the rest of the answer:
+
+```markdown
+> Option 2: Bake it into the images
+>
+> keep it small
+```
+
+The number must come first, alone: `/answer 2.` or `/answer option 2` is recorded as you wrote it. So is a number that isn't one of the options, or any other answer.
 
 **Only some people can answer.** `hl-agentd` only accepts an answer from the repository's owner, a member of its organization or a collaborator. GitHub calls these author associations `OWNER`, `MEMBER` and `COLLABORATOR`. It ignores other comments, so anyone else can discuss the question freely.
 
@@ -120,7 +169,7 @@ At the next sweep, `hl-agentd`:
 
 **An issue has one open question at most.** If a run asks while the issue already has one, the new question is ignored.
 
-**Restarting `hl-agentd` keeps the question.** Open questions are saved in `state/questions/questions.json`, with the comment's ID. `hl-agentd` recognizes the comment by that ID, because the bot account it posts with can be shared by other agents.
+**Restarting `hl-agentd` keeps the question.** Open questions are saved in `state/questions/questions.json`, with the comment's ID and the question's options. `hl-agentd` recognizes the comment by that ID, because the bot account it posts with can be shared by other agents.
 
 **A post that fails is retried.** If GitHub doesn't accept the comment, the next sweep tries again, and the issue stays paused meanwhile. Before it does, it looks for the comment on the issue, so a post that succeeded despite the error isn't made twice. After 3 failures, the question is dropped and the issue is worked on again.
 
