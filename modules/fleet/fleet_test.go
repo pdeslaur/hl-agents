@@ -19,6 +19,7 @@ func TestRender(t *testing.T) {
 		Network:    "hl-agents",
 		ProxyPort:  3128,
 		ProxyImage: "ghcr.io/pdeslaur/hl-agents/proxy:latest",
+		Tailscale:  true,
 		Rex: bundle.Artifact{
 			URL:     "https://example.com/rex.tar.gz",
 			SHA256:  strings.Repeat("a", 64),
@@ -95,6 +96,10 @@ func TestRender(t *testing.T) {
 			foundNet = true
 			if !strings.Contains(file.Parts[0].Text, "Internal=true") {
 				t.Errorf("expected Internal=true in hl-agents.network: %s", file.Parts[0].Text)
+			}
+		case "/var/lib/hl-agents/.config/systemd/user/rex-server.service":
+			if !strings.Contains(file.Parts[0].Text, "--tailscale --tailscale-hostname mini01-agents") {
+				t.Errorf("expected tailscale flags in rex-server.service: %s", file.Parts[0].Text)
 			}
 		case "/var/lib/hl-agents/.config/containers/systemd/hl-agents-proxy.container":
 			foundProxy = true

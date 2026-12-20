@@ -4,7 +4,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart={{.RexPath}} server run
+ExecStart={{.RexPath}} server run{{if .Tailscale}} --tailscale --tailscale-hostname {{.TailscaleHostname}}{{end}}
 Restart=on-failure
 RestartSec=3s
 

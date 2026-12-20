@@ -34,6 +34,9 @@ import "github.com/pdeslaur/hl/schema"
 	network:    *"hl-agents" | string
 	proxyPort:  *3128 | (int & >=1024 & <=65535)
 	proxyImage: schema.#Image | *"ghcr.io/pdeslaur/hl-agents/proxy:latest"
+	tailscale:  *true | bool
+	// Tailnet device name when tailscale is enabled. Defaults to "<host>-agents".
+	tailscaleHostname?: string
 
 	// Rex release binary installed to /usr/local/bin/rex.
 	rex: schema.#Artifact | *{
