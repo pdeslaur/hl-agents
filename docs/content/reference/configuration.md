@@ -106,6 +106,8 @@ An agent and the limits on its runs. Only `image` is always required.
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
 | `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. It [doesn't stop the microVM]({{< relref "/guides/schedules-and-quotas#time-limit" >}}). |
 | `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}) found by `trigger`. Newer than v0.2.0. |
+| `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. Newer than v0.2.0. |
 | `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
@@ -119,6 +121,15 @@ An agent and the limits on its runs. Only `image` is always required.
 **`prompt` is added to the end of `command`, as one argument.** Runs that you start with `hl-agentctl run` don't use it. See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the fields it can use. In v0.2.0, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
 
 **You can also deploy an agent on its own.** [`agent.#Agent`](https://github.com/pdeslaur/hl-agents/blob/main/modules/agent/agent.cue) takes the same fields, and you apply it with `hl agent apply`. This is newer than v0.2.0.
+
+## `#UsageLimit`
+
+How much of a model subscription can be used before the agent stops starting runs. [Usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) explains how it's measured.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `plan` | `"claude"` | *required* | The subscription the agent runs on |
+| `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used |
 
 ## `#OAuthMount`
 

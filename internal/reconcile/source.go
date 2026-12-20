@@ -18,6 +18,9 @@ import (
 // TokenFunc mints a short-lived auth token scoped to repo when configured.
 type TokenFunc func(ctx context.Context, repo string) (string, error)
 
+// SkipFunc reports whether to pass over a work item, by its repo and label.
+type SkipFunc func(repo, label string) bool
+
 // WorkItem is one unit of actionable work discovered by a trigger Source.
 type WorkItem struct {
 	Repo   string
@@ -28,9 +31,10 @@ type WorkItem struct {
 }
 
 // Source polls an external system for the next actionable WorkItem.
+// Items that skip reports are passed over.
 // It returns (nil, nil) when no actionable work is pending.
 type Source interface {
-	Next(ctx context.Context, repos []string, tokenFor TokenFunc) (*WorkItem, error)
+	Next(ctx context.Context, repos []string, tokenFor TokenFunc, skip SkipFunc) (*WorkItem, error)
 }
 
 // PromptData holds the template variables exposed to an agent's CUE-defined

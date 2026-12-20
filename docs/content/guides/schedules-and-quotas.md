@@ -23,6 +23,8 @@ agents: "deps": {
 |---|---|---|
 | `schedule` | None | The time between runs |
 | `dailyCap` | `10` | The most runs the agent can start per UTC day |
+| `dailyAttempts` | `2` | The most runs per UTC day on one issue found by `trigger` |
+| `usageLimit` | None | How much of your model subscription can be used before the agent stops starting runs |
 | `ttl` | `"30m"` | How long `hl-agentd` waits for a run |
 
 `schedule` and `ttl` are Go durations, such as `"90m"` or `"1h30m"`. There's no unit for days, and no cron syntax.
@@ -45,6 +47,7 @@ A scheduled run doesn't start when:
 
 - **The agent is already running.** Runs that you start by hand count too.
 - **The agent reached its `dailyCap`.**
+- **The agent's plan is over its `usageLimit`.**
 - **Its `trigger` found no work.**
 
 `hl-agentd` logs the reason and tries again at the next interval.
@@ -65,7 +68,36 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl agents
 
 **A run that fails still counts.** The count goes up before `hl-agentd` mints a token and clones the repository, so it isn't given back if one of those fails. A run that's refused, for example for a repository the agent may not use, doesn't count. Neither does a sweep that finds no work.
 
-**The cap counts runs, not cost.** It doesn't limit the time, tokens or money a run uses. It also doesn't limit how many runs you start at once by hand.
+**The cap counts runs, not cost.** It doesn't limit the time, tokens or money a run uses. To limit what agents take from a subscription, set a [usage limit](#usage-limit). It also doesn't limit how many runs you start at once by hand.
+
+## Attempts on one issue
+
+**An agent works on the same issue at most twice a day.** When a run ends without a pull request, the issue still matches the `trigger`. After `dailyAttempts` runs on it, `hl-agentd` passes it over until midnight UTC and picks the next one. Runs that fail count too.
+
+## Usage limit
+
+A usage limit keeps part of a model subscription for you. This agent stops starting runs once 60% of any of your Claude plan's limits is used, by agents or by you:
+
+```cue
+agents: "deps": {
+	image:      "ghcr.io/example/agent-claude:latest"
+	command:    ["claude"]
+	repos:      ["example/app"]
+	usageLimit: {plan: "claude", maxPercent: 60}
+}
+```
+
+`"claude"` is the only plan. It covers the 5-hour and 7-day limits of a Claude subscription. Agents with the same plan share its usage, and each can have its own `maxPercent`.
+
+**The agent must run Claude Code in interactive mode.** `hl-agentd` adds a `--settings` argument at the end of the command, which makes Claude Code's status line save the plan's usage. The status line doesn't run with `-p`.
+
+**Once over the limit, runs wait for the reset.** `hl-agentd` logs which limit was reached and when it resets. Runs that you start by hand with `hl-agentctl` are refused too.
+
+**Usage is only as recent as the last run.** `hl-agentd` doesn't see what you use between runs. The next run can then start over the limit, and it updates the usage. Without a report, runs aren't limited.
+
+**A run that has started isn't stopped.** It can go over `maxPercent`, so leave some margin.
+
+**It isn't a security boundary.** The usage comes from the microVM, so an agent can report a wrong one. `dailyCap` still applies.
 
 ## Time limit
 

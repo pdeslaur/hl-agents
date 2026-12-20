@@ -49,7 +49,7 @@ func TestGitHubPollerNextIssue(t *testing.T) {
 		},
 	}
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok")
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
@@ -94,7 +94,7 @@ func TestGitHubPollerNoActionableIssues(t *testing.T) {
 		},
 	}
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "")
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "", nil)
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
@@ -112,7 +112,7 @@ func TestGitHubPollerAPIError(t *testing.T) {
 			}),
 		},
 	}
-	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "")
+	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "", nil)
 	if err == nil || !strings.Contains(err.Error(), "rate limit exceeded") {
 		t.Fatalf("expected API error, got %v", err)
 	}
@@ -156,7 +156,7 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 		{"number": 3, "title": "Excluded even with needs-triage", "user": {"login": "stranger"}, "labels": [{"name": "needs-triage"}, {"name": "needs-human"}]},
 		{"number": 4, "title": "From octo-sts", "user": {"login": "octo-sts[bot]"}, "labels": []}
 	]`)
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", filter, "ghs_tok")
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", filter, "ghs_tok", nil)
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
@@ -169,7 +169,7 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 		{"number": 5, "title": "Stranger unlabeled", "user": {"login": "stranger"}, "labels": []},
 		{"number": 6, "title": "Stranger vetted", "user": {"login": "stranger"}, "labels": [{"name": "Needs-Triage"}]}
 	]`)
-	iss, err = p2.NextIssue(context.Background(), "pdeslaur/hl-agents", filter, "ghs_tok")
+	iss, err = p2.NextIssue(context.Background(), "pdeslaur/hl-agents", filter, "ghs_tok", nil)
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
