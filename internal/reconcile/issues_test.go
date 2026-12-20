@@ -178,6 +178,53 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 	}
 }
 
+func TestGitHubPollerSkipsBlockedAndParentIssues(t *testing.T) {
+	mkPoller := func(issuesJSON string) *GitHubPoller {
+		return &GitHubPoller{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/repos/pdeslaur/hl-agents/issues":
+						return jsonResp(http.StatusOK, issuesJSON), nil
+					case "/repos/pdeslaur/hl-agents/pulls":
+						return jsonResp(http.StatusOK, `[]`), nil
+					default:
+						return jsonResp(http.StatusNotFound, ``), nil
+					}
+				}),
+			},
+		}
+	}
+
+	// Skips parent with open sub-issues and issue with open blockers;
+	// picks issue whose historical blockers are all closed.
+	p := mkPoller(`[
+		{"number": 20, "title": "Parent with open sub-issues", "sub_issues_summary": {"total": 3, "completed": 1}},
+		{"number": 21, "title": "Blocked by open issue", "issue_dependencies_summary": {"blocked_by": 1, "total_blocked_by": 2}},
+		{"number": 22, "title": "Previously blocked, now clear", "issue_dependencies_summary": {"blocked_by": 0, "total_blocked_by": 2}}
+	]`)
+	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	if err != nil {
+		t.Fatalf("NextIssue() error = %v", err)
+	}
+	if iss == nil || iss.Number != 22 {
+		t.Fatalf("NextIssue() = %+v, want #22", iss)
+	}
+
+	// Picks parent once all sub-issues are completed.
+	p2 := mkPoller(`[
+		{"number": 23, "title": "Parent with all sub-issues done", "sub_issues_summary": {"total": 2, "completed": 2}}
+	]`)
+	iss, err = p2.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	if err != nil {
+		t.Fatalf("NextIssue() error = %v", err)
+	}
+	if iss == nil || iss.Number != 23 {
+		t.Fatalf("NextIssue() = %+v, want #23", iss)
+	}
+}
+
 func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
 	src := &GitHubIssuesSource{
 		Filter: IssueFilter{Label: "agent"},
