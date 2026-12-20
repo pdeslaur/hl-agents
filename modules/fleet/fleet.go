@@ -120,13 +120,14 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 
 	binDir := path.Join(f.Home, "bin")
 	cfgDir := path.Join(f.Home, "config")
+	agentsCfgDir := path.Join(cfgDir, "agents")
 	stateDir := path.Join(f.Home, "state")
 	workDir := path.Join(f.Home, "worktrees")
 	unitDir := path.Join(f.Home, ".config", "systemd", "user")
 	quadletDir := path.Join(f.Home, ".config", "containers", "systemd")
 
 	b.Dir(bundle.Dir{Path: f.Home, Owner: owner, Mode: 0o700})
-	for _, dir := range []string{binDir, cfgDir, stateDir, workDir} {
+	for _, dir := range []string{binDir, cfgDir, agentsCfgDir, stateDir, workDir} {
 		b.Dir(bundle.Dir{Path: dir, Owner: owner, Mode: 0o750})
 	}
 	for _, dir := range []string{

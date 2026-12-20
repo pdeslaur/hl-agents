@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/chainguard-dev/clog v1.8.1
-	github.com/pdeslaur/hl v0.3.0
+	github.com/pdeslaur/hl v0.4.1-0.20261220030300-c1623f6dec06
 	github.com/sethvargo/go-envconfig v1.4.3
 	github.com/spiffe/go-spiffe/v2 v2.10.0
 )

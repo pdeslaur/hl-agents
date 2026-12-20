@@ -14,6 +14,7 @@ Environment=API_SOCK={{.SockPath}}
 Environment=SPIFFE_ENDPOINT_SOCKET=unix:///run/spire/agent/public/api.sock
 {{- end}}
 ExecStart={{.AgentdPath}}
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3s
 
