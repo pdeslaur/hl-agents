@@ -173,6 +173,13 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		Labels []struct {
 			Name string `json:"name"`
 		} `json:"labels"`
+		SubIssuesSummary struct {
+			Total     int `json:"total"`
+			Completed int `json:"completed"`
+		} `json:"sub_issues_summary"`
+		IssueDependenciesSummary struct {
+			BlockedBy int `json:"blocked_by"`
+		} `json:"issue_dependencies_summary"`
 	}
 	if err := p.getJSON(ctx, u, token, &raw); err != nil {
 		return nil, fmt.Errorf("list issues %s: %w", repo, err)
@@ -190,6 +197,12 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 	out := make([]Issue, 0, len(raw))
 	for _, item := range raw {
 		if len(item.PullRequest) > 0 && string(item.PullRequest) != "null" {
+			continue
+		}
+		if item.SubIssuesSummary.Total > item.SubIssuesSummary.Completed {
+			continue
+		}
+		if item.IssueDependenciesSummary.BlockedBy > 0 {
 			continue
 		}
 		labels := make([]string, 0, len(item.Labels))
