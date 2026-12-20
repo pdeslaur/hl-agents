@@ -8,7 +8,10 @@ import (
 	"testing"
 )
 
-func TestManagerPrepareAndCleanup(t *testing.T) {
+// newTestManager returns a Manager whose remote is a local bare repository
+// with one commit adding README.md.
+func newTestManager(t *testing.T) *Manager {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -46,14 +49,21 @@ func TestManagerPrepareAndCleanup(t *testing.T) {
 	runGit(seed, "commit", "-m", "init")
 	runGit(seed, "push", "origin", "HEAD")
 
-	mgr := &Manager{
+	return &Manager{
 		Root:    filepath.Join(tmp, "worktrees"),
 		BaseURL: "file://" + remoteRoot,
 	}
+}
 
-	wtPath, cleanup, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "run-1", "")
+func TestManagerPrepareAndCleanup(t *testing.T) {
+	mgr := newTestManager(t)
+
+	wtPath, cleanup, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "claude", "run-1", "")
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
+	}
+	if want := filepath.Join(mgr.Root, "claude", "run-1"); wtPath != want {
+		t.Fatalf("worktree path = %s, want %s", wtPath, want)
 	}
 	data, err := os.ReadFile(filepath.Join(wtPath, "README.md"))
 	if err != nil || string(data) != "hello\n" {
@@ -69,5 +79,93 @@ func TestManagerPrepareAndCleanup(t *testing.T) {
 	}
 	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
 		t.Fatalf("expected worktree %s to be removed, stat err = %v", wtPath, err)
+	}
+}
+
+func TestManagerPrepareSameLabelDifferentAgents(t *testing.T) {
+	mgr := newTestManager(t)
+	ctx := context.Background()
+
+	triage, cleanupTriage, err := mgr.Prepare(ctx, "pdeslaur/demo", "issue-triage", "issue-53", "")
+	if err != nil {
+		t.Fatalf("Prepare issue-triage: %v", err)
+	}
+	defer cleanupTriage()
+	polish, cleanupPolish, err := mgr.Prepare(ctx, "pdeslaur/demo", "issue-polish", "issue-53", "")
+	if err != nil {
+		t.Fatalf("Prepare issue-polish: %v", err)
+	}
+	defer cleanupPolish()
+
+	if triage == polish {
+		t.Fatalf("both agents got worktree %s", triage)
+	}
+}
+
+func TestManagerPrepareRemovesLeftover(t *testing.T) {
+	mgr := newTestManager(t)
+
+	// A worktree left by a run that never cleaned up, such as one
+	// interrupted by a restart.
+	leftover := filepath.Join(mgr.Root, "claude", "run-1")
+	if err := os.MkdirAll(leftover, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leftover, "stale.txt"), []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	wtPath, cleanup, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "claude", "run-1", "")
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	defer cleanup()
+	if _, err := os.Stat(filepath.Join(wtPath, "stale.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected leftover file to be removed, stat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(wtPath, "README.md")); err != nil {
+		t.Fatalf("expected fresh clone: %v", err)
+	}
+}
+
+func TestManagerPrepareInUse(t *testing.T) {
+	mgr := newTestManager(t)
+	ctx := context.Background()
+
+	wtPath, cleanup, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", "")
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if _, _, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", ""); err == nil {
+		t.Fatal("second Prepare on a worktree in use succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(wtPath, "README.md")); err != nil {
+		t.Fatalf("worktree in use was disturbed: %v", err)
+	}
+
+	if err := cleanup(); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	_, cleanup, err = mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", "")
+	if err != nil {
+		t.Fatalf("Prepare after cleanup: %v", err)
+	}
+	defer cleanup()
+}
+
+func TestManagerPrepareRejectsInvalidNames(t *testing.T) {
+	mgr := &Manager{Root: t.TempDir()}
+	for _, tc := range []struct{ agent, label string }{
+		{"", "run-1"},
+		{"_repos", "run-1"},
+		{"..", "run-1"},
+		{"a/b", "run-1"},
+		{"claude", ""},
+		{"claude", ".."},
+		{"claude", "a b"},
+	} {
+		if _, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", tc.agent, tc.label, ""); err == nil {
+			t.Errorf("Prepare(agent %q, label %q) succeeded, want error", tc.agent, tc.label)
+		}
 	}
 }
