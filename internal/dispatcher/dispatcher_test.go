@@ -242,7 +242,7 @@ func TestReconcileIssues(t *testing.T) {
 					DailyCap:    6,
 					STSIdentity: "hl-agents",
 					IssueLabel:  "agent",
-					Prompt:      "Keep PRs small.",
+					Prompt:      "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}.",
 				},
 			},
 		},

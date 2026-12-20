@@ -212,3 +212,23 @@ func TestRenderSPIFFE(t *testing.T) {
 		t.Fatal("hl-agentd.service not rendered")
 	}
 }
+
+func TestRenderRejectsInvalidPromptTemplate(t *testing.T) {
+	var bnd bundle.Bundle
+	b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+	f := &Fleet{
+		User: "agents",
+		UID:  3000,
+		Home: "/var/lib/hl-agents",
+		Agents: map[string]Agent{
+			"broken": {
+				Image:  "ghcr.io/pdeslaur/agent-claude:latest",
+				Prompt: "Hello {{.Issue.Title",
+			},
+		},
+	}
+	err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+	if err == nil || !strings.Contains(err.Error(), "invalid prompt template") {
+		t.Fatalf("expected invalid prompt template error, got %v", err)
+	}
+}

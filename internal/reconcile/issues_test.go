@@ -60,11 +60,20 @@ func TestGitHubPollerNextIssue(t *testing.T) {
 		t.Fatalf("NextIssue() = %+v, want #12", iss)
 	}
 
-	prompt := BuildPrompt("pdeslaur/hl-agents", *iss, "Keep it simple.")
-	for _, want := range []string{"#12", "Actionable issue", "fix the thing", "agent/issue-12", "Closes #12", "Keep it simple."} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("prompt missing %q:\n%s", want, prompt)
-		}
+	tmpl := "Work on #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}}: {{.Issue.Body}}"
+	prompt, err := RenderPrompt(tmpl, PromptData{
+		Agent:  "issue-worker",
+		Repo:   "pdeslaur/hl-agents",
+		Label:  RunLabel(iss.Number),
+		Branch: BranchName(iss.Number),
+		Issue:  iss,
+	})
+	if err != nil {
+		t.Fatalf("RenderPrompt() error = %v", err)
+	}
+	want := "Work on #12 (Actionable issue) in pdeslaur/hl-agents on agent/issue-12: fix the thing"
+	if prompt != want {
+		t.Errorf("prompt = %q, want %q", prompt, want)
 	}
 }
 

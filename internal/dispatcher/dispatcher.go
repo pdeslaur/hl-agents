@@ -263,7 +263,31 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	}
 
 	if agent.IssueLabel == "" {
-		return dispatch(DispatchRequest{Agent: agentName, Async: async})
+		req := DispatchRequest{Agent: agentName, Async: async}
+		if agent.Prompt != "" {
+			label := fmt.Sprintf("%s-%d", agentName, time.Now().Unix())
+			var repo string
+			if len(agent.Repos) == 1 {
+				repo = agent.Repos[0]
+			}
+			rendered, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
+				Agent:  agentName,
+				Repo:   repo,
+				Label:  label,
+				Branch: "agent/" + label,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
+			}
+			req.Repo = repo
+			req.Label = label
+			req.Command = append(slices.Clone(agent.Command), "-p", rendered)
+		}
+		return dispatch(req)
+	}
+
+	if agent.Prompt == "" {
+		return nil, fmt.Errorf("agent %q sets issueLabel %q but has no prompt template", agentName, agent.IssueLabel)
 	}
 
 	log := clog.FromContext(ctx)
@@ -290,12 +314,22 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		if iss == nil {
 			continue
 		}
-		prompt := reconcile.BuildPrompt(repo, *iss, agent.Prompt)
+		label := reconcile.RunLabel(iss.Number)
+		prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
+			Agent:  agentName,
+			Repo:   repo,
+			Label:  label,
+			Branch: reconcile.BranchName(iss.Number),
+			Issue:  iss,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
+		}
 		cmd := append(slices.Clone(agent.Command), "-p", prompt)
 		return dispatch(DispatchRequest{
 			Agent:   agentName,
 			Repo:    repo,
-			Label:   reconcile.RunLabel(iss.Number),
+			Label:   label,
 			Command: cmd,
 			Async:   async,
 		})

@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"text/template"
 
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
@@ -84,6 +85,13 @@ type Config struct {
 func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	if h.Platform.Init != bundle.Systemd {
 		return fmt.Errorf("agents.fleet requires systemd, host %s uses %s", h.Name, h.Platform.Init)
+	}
+	for name, a := range f.Agents {
+		if a.Prompt != "" {
+			if _, err := template.New("prompt").Parse(a.Prompt); err != nil {
+				return fmt.Errorf("agent %q invalid prompt template: %w", name, err)
+			}
+		}
 	}
 
 	b.Package("podman")

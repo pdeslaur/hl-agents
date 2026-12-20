@@ -4,6 +4,7 @@
 package reconcile
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"text/template"
 	"time"
 )
 
@@ -165,26 +167,25 @@ func (p *GitHubPoller) apiURL() string {
 	return base
 }
 
-// BuildPrompt renders the task prompt passed to the agent CLI for an issue.
-func BuildPrompt(repo string, issue Issue, extra string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "You are working on GitHub issue #%d in %s.\n", issue.Number, repo)
-	if issue.HTMLURL != "" {
-		fmt.Fprintf(&b, "URL: %s\n", issue.HTMLURL)
+// PromptData holds the template variables exposed to an agent's CUE-defined
+// prompt template.
+type PromptData struct {
+	Agent  string
+	Repo   string
+	Label  string
+	Branch string
+	Issue  *Issue
+}
+
+// RenderPrompt evaluates an agent's Go text/template prompt with data.
+func RenderPrompt(tmplStr string, data PromptData) (string, error) {
+	t, err := template.New("prompt").Option("missingkey=error").Parse(tmplStr)
+	if err != nil {
+		return "", fmt.Errorf("parse prompt template: %w", err)
 	}
-	fmt.Fprintf(&b, "Title: %s\n\n", issue.Title)
-	if strings.TrimSpace(issue.Body) != "" {
-		fmt.Fprintf(&b, "Description:\n%s\n\n", strings.TrimSpace(issue.Body))
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		return "", fmt.Errorf("execute prompt template: %w", err)
 	}
-	fmt.Fprintf(&b, "Instructions:\n")
-	fmt.Fprintf(&b, "1. You are already checked out on branch %s in /work.\n", BranchName(issue.Number))
-	fmt.Fprintf(&b, "2. Implement the requested change cleanly, matching the repository's existing style.\n")
-	fmt.Fprintf(&b, "3. Run the repository's tests and checks (e.g. go vet, go test) and verify they pass.\n")
-	fmt.Fprintf(&b, "4. Commit your changes with a clear conventional commit message (feat:/fix:/chore:).\n")
-	fmt.Fprintf(&b, "5. Push branch %s to origin and open a pull request with `gh pr create` referencing `Closes #%d`.\n", BranchName(issue.Number), issue.Number)
-	fmt.Fprintf(&b, "6. If the issue is unclear or cannot be safely completed, exit without pushing.\n")
-	if strings.TrimSpace(extra) != "" {
-		fmt.Fprintf(&b, "\nAdditional instructions:\n%s\n", strings.TrimSpace(extra))
-	}
-	return b.String()
+	return strings.TrimSpace(buf.String()), nil
 }
