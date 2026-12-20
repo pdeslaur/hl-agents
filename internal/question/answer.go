@@ -2,6 +2,7 @@ package question
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,6 +30,31 @@ func ParseAnswer(body string) (string, bool) {
 	}
 	answer := strings.TrimSpace(rest)
 	return answer, answer != ""
+}
+
+// Chosen returns the answer to record for answer, a reply to a question
+// with options. An answer that starts with the number of one of the options,
+// such as "2 keep it small", becomes "Option 2: <its text>", followed by the
+// rest of the answer in a paragraph of its own. Any other answer is returned
+// as it is.
+func Chosen(answer string, options []string) string {
+	num, rest := answer, ""
+	if i := strings.IndexAny(answer, " \t\r\n"); i >= 0 {
+		num, rest = answer[:i], strings.TrimSpace(answer[i:])
+	}
+	if strings.Trim(num, "0123456789") != "" {
+		// Such as "+2" or "2.", which strconv.Atoi would take or refuse.
+		return answer
+	}
+	n, err := strconv.Atoi(num)
+	if err != nil || n < 1 || n > len(options) {
+		return answer
+	}
+	chosen := fmt.Sprintf("Option %d: %s", n, options[n-1])
+	if rest != "" {
+		chosen += "\n\n" + rest
+	}
+	return chosen
 }
 
 // FindAnswer returns the first comment that answers the question asked in

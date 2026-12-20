@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -101,13 +102,13 @@ func TestSanitize(t *testing.T) {
 func TestCommentForgedMarker(t *testing.T) {
 	// A question can't carry the marker of another question.
 	forged := Sanitize(marker("abc"))
-	if HasMarker(CommentBody("worker", "real", forged), "abc") {
+	if HasMarker(CommentBody(Question{Agent: "worker", Nonce: "real", Text: forged}), "abc") {
 		t.Fatal("a sanitized question kept a forged marker")
 	}
 }
 
 func TestTextOf(t *testing.T) {
-	body := CommentBody("worker", "n1", "Which flag, --foo or --bar?")
+	body := CommentBody(Question{Agent: "worker", Nonce: "n1", Text: "Which flag, --foo or --bar?"})
 	if got := TextOf("worker", "n1", body); got != "Which flag, --foo or --bar?" {
 		t.Errorf("TextOf() = %q", got)
 	}
@@ -117,6 +118,138 @@ func TestTextOf(t *testing.T) {
 	}
 	if got := TextOf("worker", "n1", "rewritten by @someone\r\n"); got != "rewritten by @\u200bsomeone" {
 		t.Errorf("TextOf(rewritten) = %q", got)
+	}
+}
+
+func TestCommentBodyOptions(t *testing.T) {
+	q := Question{
+		Agent:          "worker",
+		Nonce:          "n1",
+		Text:           "How should the config be shared with the guest?",
+		Options:        []string{"Mount the config folder read-only", "Bake it into the images", "Fetch it at startup"},
+		Recommendation: 2,
+	}
+	want := header("worker") + "\n\n" + `**Question:** How should the config be shared with the guest?
+
+1. Mount the config folder read-only
+2. Bake it into the images (recommended)
+3. Fetch it at startup
+
+Reply with ` + "`/answer <number>`" + ` and any extra notes.
+
+` + marker("n1") + "\n"
+	body := CommentBody(q)
+	if body != want {
+		t.Fatalf("CommentBody() =\n%s\nwant\n%s", body, want)
+	}
+	if got, want := TextOf("worker", "n1", body), "How should the config be shared with the guest?\n\n"+
+		"1. Mount the config folder read-only\n2. Bake it into the images (recommended)\n3. Fetch it at startup"; got != want {
+		t.Errorf("TextOf() = %q, want %q", got, want)
+	}
+}
+
+func TestReadJSON(t *testing.T) {
+	write := func(t *testing.T, content string) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, JSONFileName), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	t.Run("no question", func(t *testing.T) {
+		got, err := ReadJSON(t.TempDir())
+		if err != nil || got != nil {
+			t.Fatalf("ReadJSON() = %+v, %v", got, err)
+		}
+	})
+	t.Run("valid", func(t *testing.T) {
+		got, err := ReadJSON(write(t, `{"question": " Which flag? ", "options": [" --foo", "--bar "], "recommendation": 2}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := Draft{Question: "Which flag?", Options: []string{"--foo", "--bar"}, Recommendation: 2}
+		if got.Question != want.Question || !slices.Equal(got.Options, want.Options) || got.Recommendation != want.Recommendation {
+			t.Fatalf("ReadJSON() = %+v, want %+v", got, want)
+		}
+	})
+	for name, content := range map[string]string{
+		"malformed":               `{"question": "Which flag?", "options": ["a", "b"`,
+		"empty file":              ``,
+		"not an object":           `["a", "b"]`,
+		"unknown field":           `{"question": "Q?", "options": ["a", "b"], "recommendation": 1, "issue": 7}`,
+		"trailing data":           `{"question": "Q?", "options": ["a", "b"], "recommendation": 1} {}`,
+		"empty question":          `{"question": " ", "options": ["a", "b"], "recommendation": 1}`,
+		"one option":              `{"question": "Q?", "options": ["a"], "recommendation": 1}`,
+		"too many options":        `{"question": "Q?", "options": ["a", "b", "c", "d", "e", "f"], "recommendation": 1}`,
+		"empty option":            `{"question": "Q?", "options": ["a", " "], "recommendation": 1}`,
+		"multi-line option":       `{"question": "Q?", "options": ["a", "b\nc"], "recommendation": 1}`,
+		"long option":             `{"question": "Q?", "options": ["a", "` + strings.Repeat("b", MaxOptionSize+1) + `"], "recommendation": 1}`,
+		"no recommendation":       `{"question": "Q?", "options": ["a", "b"]}`,
+		"recommendation too high": `{"question": "Q?", "options": ["a", "b"], "recommendation": 3}`,
+		"option not a string":     `{"question": "Q?", "options": ["a", 2], "recommendation": 1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := ReadJSON(write(t, content)); err == nil {
+				t.Fatalf("ReadJSON() = %+v, want an error", got)
+			}
+		})
+	}
+	t.Run("symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		secret := filepath.Join(t.TempDir(), "secret.json")
+		if err := os.WriteFile(secret, []byte(`{"question": "Q?", "options": ["a", "b"], "recommendation": 1}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(secret, filepath.Join(dir, JSONFileName)); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadJSON(dir); err == nil {
+			t.Fatalf("ReadJSON() followed a symlink: %+v", got)
+		}
+	})
+	t.Run("too large", func(t *testing.T) {
+		dir := write(t, `{"question": "`+strings.Repeat("a", MaxSize)+`", "options": ["a", "b"], "recommendation": 1}`)
+		if _, err := ReadJSON(dir); !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("ReadJSON() err = %v, want ErrTooLarge", err)
+		}
+	})
+}
+
+func TestDraftSanitize(t *testing.T) {
+	got, err := Draft{Question: "cc @admin", Options: []string{"ask @octocat", "<!-- hide -->"}, Recommendation: 1}.Sanitize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Question != "cc @\u200badmin" || got.Options[0] != "ask @\u200boctocat" || got.Options[1] != "&lt;!-- hide -->" || got.Recommendation != 1 {
+		t.Fatalf("Sanitize() = %+v", got)
+	}
+	if _, err := (Draft{Question: "Q?", Options: []string{"a", "\x00"}}).Sanitize(); err == nil {
+		t.Fatal("Sanitize() kept an option left empty")
+	}
+	if !(Draft{Question: "Q?", Options: []string{"a", "use tok-x"}}).Contains("tok-x") {
+		t.Fatal("Contains() missed an option")
+	}
+}
+
+func TestChosen(t *testing.T) {
+	options := []string{"Mount the config folder read-only", "Bake it into the images", "Fetch it at startup"}
+	for answer, want := range map[string]string{
+		"2":                     "Option 2: Bake it into the images",
+		"2 keep it small":       "Option 2: Bake it into the images\n\nkeep it small",
+		"3\n\nWith a retry.":    "Option 3: Fetch it at startup\n\nWith a retry.",
+		"4 out of range":        "4 out of range",
+		"0":                     "0",
+		"+2":                    "+2",
+		"2. keep it small":      "2. keep it small",
+		"Option 1, but smaller": "Option 1, but smaller",
+	} {
+		if got := Chosen(answer, options); got != want {
+			t.Errorf("Chosen(%q) = %q, want %q", answer, got, want)
+		}
+	}
+	if got := Chosen("2 notes", nil); got != "2 notes" {
+		t.Errorf("Chosen() without options = %q", got)
 	}
 }
 

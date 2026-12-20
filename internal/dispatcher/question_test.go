@@ -625,3 +625,154 @@ func TestQuestionsOff(t *testing.T) {
 		}
 	})
 }
+
+// writeJSON returns a write func for askRunner that writes content to the
+// run's question.json, and md, if set, to its question.md.
+func writeJSON(content, md string) func(dir string) error {
+	return func(dir string) error {
+		if md != "" {
+			if err := os.WriteFile(filepath.Join(dir, question.FileName), []byte(md), 0o644); err != nil {
+				return err
+			}
+		}
+		return os.WriteFile(filepath.Join(dir, question.JSONFileName), []byte(content), 0o644)
+	}
+}
+
+const optionsJSON = `{
+	"question": "How should the config be shared with @admin's guest?",
+	"options": ["Mount the config folder read-only", "Bake it into the images", "Fetch it at startup"],
+	"recommendation": 2
+}`
+
+func TestQuestionWithOptions(t *testing.T) {
+	stateDir := t.TempDir()
+	gh := newFakeIssues()
+	// question.json is read before question.md.
+	r := &askRunner{write: writeJSON(optionsJSON, "Ignored?")}
+	srv := newQuestionServer(t, stateDir, questionAgent(), gh, r)
+	reconcileOnce(t, srv)
+
+	posts, _ := gh.snapshot()
+	if len(posts) != 1 {
+		t.Fatalf("posts = %q, want one", posts)
+	}
+	for _, want := range []string{
+		"**Question:** How should the config be shared with @\u200badmin's guest?\n\n",
+		"1. Mount the config folder read-only\n2. Bake it into the images (recommended)\n3. Fetch it at startup\n\n",
+		"Reply with `/answer <number>` and any extra notes.",
+	} {
+		if !strings.Contains(posts[0], want) {
+			t.Errorf("comment doesn't have %q:\n%s", want, posts[0])
+		}
+	}
+	if strings.Contains(posts[0], "Ignored?") {
+		t.Errorf("question.md posted too:\n%s", posts[0])
+	}
+
+	// The options outlive a restart, to read the answer by number.
+	r.write = nil
+	srv = newQuestionServer(t, stateDir, questionAgent(), gh, r)
+	gh.comment("octocat", "OWNER", "/answer 2 keep it small")
+	if rec := reconcileOnce(t, srv); rec == nil {
+		t.Fatal("the answer started no run")
+	}
+	_, body := gh.snapshot()
+	if !strings.Contains(body, "> Option 2: Bake it into the images\n>\n> keep it small\n") {
+		t.Errorf("decision not recorded as the option:\n%s", body)
+	}
+}
+
+func TestQuestionWithOptionsAnsweredFreely(t *testing.T) {
+	for answer, want := range map[string]string{
+		"/answer 4":                  "> 4\n",
+		"/answer None, ask me later": "> None, ask me later\n",
+		"/answer 1":                  "> Option 1: Mount the config folder read-only\n",
+	} {
+		t.Run(answer, func(t *testing.T) {
+			gh := newFakeIssues()
+			r := &askRunner{write: writeJSON(optionsJSON, "")}
+			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+			reconcileOnce(t, srv)
+			r.write = nil
+			gh.comment("octocat", "OWNER", answer)
+			reconcileOnce(t, srv)
+			if _, body := gh.snapshot(); !strings.Contains(body, want) {
+				t.Errorf("issue body doesn't have %q:\n%s", want, body)
+			}
+		})
+	}
+}
+
+func TestQuestionWithOptionsPostedAtOnce(t *testing.T) {
+	// A question.json is posted on its first read while the run is going,
+	// and a question.md on its second.
+	for name, write := range map[string]struct {
+		write func(dir string) error
+		reads int
+	}{
+		"question.json": {writeJSON(optionsJSON, ""), 1},
+		"question.md": {func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, question.FileName), []byte("Which flag?"), 0o644)
+		}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gh := newFakeIssues()
+			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, &askRunner{})
+			q := &questionRun{s: srv, agentName: "worker", agent: questionAgent(), repo: qRepo, issue: qIssue, dir: t.TempDir()}
+			if err := write.write(q.dir); err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i <= write.reads; i++ {
+				if posts, _ := gh.snapshot(); len(posts) != 0 {
+					t.Fatalf("posted after %d reads, want %d", i-1, write.reads)
+				}
+				q.check(context.Background(), false)
+			}
+			if posts, _ := gh.snapshot(); len(posts) != 1 {
+				t.Fatalf("posts after %d reads = %d, want 1", write.reads, len(posts))
+			}
+		})
+	}
+}
+
+func TestQuestionWithOptionsRefused(t *testing.T) {
+	for name, write := range map[string]func(dir string) error{
+		"malformed":                writeJSON(`{"question": "Q?", "options": ["a",`, ""),
+		"too many options":         writeJSON(`{"question": "Q?", "options": ["a", "b", "c", "d", "e", "f"], "recommendation": 1}`, ""),
+		"bad recommendation":       writeJSON(`{"question": "Q?", "options": ["a", "b"], "recommendation": 3}`, ""),
+		"guest token in an option": writeJSON(`{"question": "Q?", "options": ["a", "use tok-runner"], "recommendation": 1}`, ""),
+		"option left empty":        writeJSON(`{"question": "Q?", "options": ["a", "\u0000"], "recommendation": 1}`, ""),
+		"symlink": func(dir string) error {
+			secret := filepath.Join(dir, "..", "secret.json")
+			if err := os.WriteFile(secret, []byte(optionsJSON), 0o600); err != nil {
+				return err
+			}
+			return os.Symlink(secret, filepath.Join(dir, question.JSONFileName))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gh := newFakeIssues()
+			r := &askRunner{write: write}
+			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+			reconcileOnce(t, srv)
+			if posts, _ := gh.snapshot(); len(posts) != 0 {
+				t.Fatalf("posted %q", posts)
+			}
+			if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
+				t.Fatal("question saved")
+			}
+		})
+	}
+
+	t.Run("question.md still read", func(t *testing.T) {
+		gh := newFakeIssues()
+		r := &askRunner{write: writeJSON(`not json`, "Which flag?")}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		reconcileOnce(t, srv)
+		posts, _ := gh.snapshot()
+		if len(posts) != 1 || !strings.Contains(posts[0], "Which flag?") || strings.Contains(posts[0], "/answer <number>") {
+			t.Fatalf("posts = %q, want the question.md", posts)
+		}
+	})
+}
