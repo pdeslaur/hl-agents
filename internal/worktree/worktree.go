@@ -48,12 +48,22 @@ func (m *Manager) Prepare(ctx context.Context, repo, label string) (string, func
 
 	wtPath := filepath.Join(m.Root, label)
 	branch := "agent/" + label
-	if err := m.git(ctx, mirrorDir, "worktree", "add", "-B", branch, wtPath, "HEAD"); err != nil {
-		return "", nil, fmt.Errorf("add worktree %s: %w", wtPath, err)
+	// Clone locally into a self-contained .git directory so the guest microVM
+	// does not depend on host-side worktree pointer paths outside /work.
+	if err := m.git(ctx, "", "clone", "--no-hardlinks", mirrorDir, wtPath); err != nil {
+		return "", nil, fmt.Errorf("clone worktree %s: %w", wtPath, err)
+	}
+	if err := m.git(ctx, wtPath, "remote", "set-url", "origin", m.repoURL(repo)); err != nil {
+		_ = os.RemoveAll(wtPath)
+		return "", nil, fmt.Errorf("set origin url %s: %w", wtPath, err)
+	}
+	if err := m.git(ctx, wtPath, "checkout", "-B", branch); err != nil {
+		_ = os.RemoveAll(wtPath)
+		return "", nil, fmt.Errorf("checkout branch %s: %w", branch, err)
 	}
 
 	cleanup := func() error {
-		return m.git(context.Background(), mirrorDir, "worktree", "remove", "--force", wtPath)
+		return os.RemoveAll(wtPath)
 	}
 	return wtPath, cleanup, nil
 }
