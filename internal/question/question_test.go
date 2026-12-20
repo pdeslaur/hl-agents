@@ -317,7 +317,4 @@ func TestInstructions(t *testing.T) {
 	if MaxSize != 8<<10 {
 		t.Error("Instructions give the wrong size limit")
 	}
-	if args := Args(); len(args) != 2 || args[0] != "--append-system-prompt" || args[1] != Instructions {
-		t.Errorf("Args() = %q", args)
-	}
 }

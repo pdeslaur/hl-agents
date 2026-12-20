@@ -68,7 +68,8 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | Field | Type | Description |
 |---|---|---|
 | `image`, `command`, `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's settings |
-| `dailyAttempts`, `usageLimit`, `oauth`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
+| `cli` | string | The agent's `cli`. Newer than v0.2.0. |
+| `model`, `dailyAttempts`, `usageLimit`, `oauth`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `usedToday` | int | The runs started this UTC day |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
 
@@ -122,6 +123,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `exitCode` | int | The exit code. It's `0` while the run is going. |
 | `error` | string | Why `hl-agentd` couldn't complete the run. Left out otherwise, even if the agent itself exits with an error. |
 | `startedAt` | string, a UTC time | When `hl-agentd` accepted the run |
+| `model` | string | The agent's `model` when the run started. Left out if it had none. Newer than v0.2.0. |
 | `finishedAt` | string, a UTC time | When the run ended. Left out while it's going. |
 | `transcriptDir` | string | The host folder that keeps the run's [transcripts]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
 | `containerName` | string | The name of the run's container, which its [terminal logs]({{< relref "/guides/transcripts#find-a-runs-terminal-logs" >}}) are tagged with in the journal. Newer than v0.2.0. |

@@ -299,3 +299,31 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderChecksCLI(t *testing.T) {
+	for name, tc := range map[string]struct {
+		agent Agent
+		want  string
+	}{
+		"no model":           {Agent{Command: []string{"claude", "--model", "opus"}}, ""},
+		"model":              {Agent{Model: "opus", Command: []string{"claude"}}, ""},
+		"claude cli":         {Agent{CLI: "claude", Model: "claude-opus-5-5"}, ""},
+		"model and --model":  {Agent{Model: "opus", Command: []string{"claude", "--model", "sonnet"}}, "must not choose one with --model"},
+		"model and --model=": {Agent{Model: "opus", Command: []string{"claude", "--model=sonnet"}}, "must not choose one with --model"},
+		"unknown cli":        {Agent{CLI: "agy", Model: "gemini"}, `unknown cli "agy"`},
+		"unknown cli alone":  {Agent{CLI: "agy"}, `unknown cli "agy"`},
+		"flag as model":      {Agent{Model: "--dangerously-skip-permissions"}, "must not start with -"},
+		"other usage plan":   {Agent{UsageLimit: &UsageLimit{Plan: "gemini", MaxPercent: 50}}, `can't report usage for plan "gemini"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.agent.Image = "ghcr.io/pdeslaur/agent-claude:latest"
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

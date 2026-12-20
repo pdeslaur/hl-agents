@@ -18,9 +18,6 @@ import (
 	"time"
 )
 
-// DefaultGuestPath is where Claude Code writes its transcripts in the guest.
-const DefaultGuestPath = "/root/.claude/projects"
-
 // DefaultRetention is how long a run's transcripts are kept by default.
 const DefaultRetention = 90 * 24 * time.Hour
 

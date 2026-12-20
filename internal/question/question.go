@@ -37,7 +37,7 @@ const GuestFile = GuestDir + "/" + FileName
 const EnvVar = "HL_AGENTS_QUESTION_FILE"
 
 // Instructions tell the agent how to ask a question. hl-agentd adds them to
-// Claude Code's system prompt, so prompts don't have to explain it.
+// the agent's system prompt, so prompts don't have to explain it.
 const Instructions = `You are working on a GitHub issue, and you can ask its maintainers one question about it.
 
 Ask only when you can't go on without a decision that's theirs to make, such as a choice between designs or a scope you'd otherwise guess at. Don't ask about something you can find out from the code, the issue or the tools you have.
@@ -47,12 +47,6 @@ To ask, write the question in Markdown to the file named by the ` + EnvVar + ` e
 hl-agents posts the question as a comment on the issue, where anyone who can read the issue can see it. Never include secrets, tokens, credentials, private data or long logs. Mentions don't notify anyone.
 
 When a maintainer answers, a fresh run starts on the issue, and the answer is in the issue's description under "## Decisions". Follow the decisions recorded there.`
-
-// Args returns the arguments that add Instructions to Claude Code's system
-// prompt.
-func Args() []string {
-	return []string{"--append-system-prompt", Instructions}
-}
 
 // MaxSize is the largest question file that's posted, in bytes.
 const MaxSize = 8 << 10

@@ -38,7 +38,8 @@ import "github.com/pdeslaur/hl/schema"
 // each window's reset gets closer, up to 95%.
 #UsageLimit: {
 	// Subscription the agent runs on. Agents with the same plan share its usage.
-	// "claude" needs a command that starts Claude Code in interactive mode.
+	// The agent's cli must be able to report it: "claude" needs cli "claude"
+	// and a command that starts Claude Code in interactive mode.
 	plan:       "claude"
 	maxPercent: int & >=1 & <=100
 }
@@ -46,6 +47,15 @@ import "github.com/pdeslaur/hl/schema"
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
 	image: schema.#Image
+	// Program the image runs. It sets how hl-agentd passes the prompt, model,
+	// usage report and question instructions, and where transcripts go by
+	// default. Claude Code is the only one for now.
+	cli: *"claude" | "claude"
+	// Optional model for every run. For Claude Code, an alias such as "opus"
+	// follows the latest model of its family, while a full name stays fixed.
+	// When omitted, the CLI's default applies. command must not also choose
+	// one.
+	model?: string & != "" & !~"^-"
 	command: [...string] | *[]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 	ttl:      *"30m" | string
@@ -55,9 +65,10 @@ import "github.com/pdeslaur/hl/schema"
 	usageLimit?:   #UsageLimit
 	keepOpen: *true | bool
 	oauth?:   #OAuthMount
-	// Where the agent writes its session transcripts in the guest. hl-agentd
+	// Where the agent writes its session transcripts in the guest, by default
+	// where cli does (/root/.claude/projects for Claude Code). hl-agentd
 	// mounts a new host folder there for each run and keeps it after the run.
-	transcriptPath: *"/root/.claude/projects" | (string & =~"^/[^:,]*$")
+	transcriptPath?: string & =~"^/[^:,]*$"
 	// Optional octo-sts trust policy identity (in <owner>/.github) used by
 	// hl-agentd to mint per-run GitHub tokens via the host SPIRE agent.
 	stsIdentity?: string

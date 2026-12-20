@@ -36,7 +36,7 @@ func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner
 	}
 	guestPath := p.agent.TranscriptPath
 	if guestPath == "" {
-		guestPath = transcript.DefaultGuestPath
+		guestPath = p.cli.TranscriptPath()
 	}
 	done = func() {
 		defer release()

@@ -17,6 +17,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -36,6 +37,8 @@ type DispatchRequest struct {
 	Command []string `json:"command,omitempty"`
 	Async   bool     `json:"async,omitempty"`
 
+	// prompt goes after the command, for runs that have one.
+	prompt string
 	// attemptKey counts the run against its work item's dailyAttempts.
 	attemptKey string
 	// issue is the issue the run was started for, the only one it can ask a
@@ -55,6 +58,10 @@ type RunRecord struct {
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	// Model is the agent's model when the run started, empty when it had
+	// none.
+	Model string `json:"model,omitempty"`
 
 	// TranscriptDir is the host folder holding the run's session transcripts.
 	TranscriptDir string `json:"transcriptDir,omitempty"`
@@ -379,7 +386,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 			}
 			req.Repo = repo
 			req.Label = label
-			req.Command = append(slices.Clone(agent.Command), rendered)
+			req.prompt = rendered
 		}
 		return dispatch(req)
 	}
@@ -449,11 +456,11 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
 	}
 	return dispatch(DispatchRequest{
-		Agent:   agentName,
-		Repo:    item.Repo,
-		Label:   item.Label,
-		Command: append(slices.Clone(agent.Command), prompt),
-		Async:   async,
+		Agent:  agentName,
+		Repo:   item.Repo,
+		Label:  item.Label,
+		Async:  async,
+		prompt: prompt,
 
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 		issue:      issueNumber(item),
@@ -486,10 +493,15 @@ var (
 )
 
 type preparedRun struct {
-	agent   fleet.Agent
-	repo    string
-	label   string
+	agent fleet.Agent
+	repo  string
+	label string
+	cli   harness.CLI
+	// opts are what the agent's settings ask of its CLI.
+	opts    harness.Options
 	command []string
+	// prompt goes after command, empty for runs without one.
+	prompt  string
 	workDir string
 	ttl     time.Duration
 	issue   int
@@ -511,6 +523,18 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	if repo != "" && !slices.Contains(agent.Repos, repo) {
 		return nil, fmt.Errorf("%w: repo %q not allowed for agent %q", errInvalidRequest, repo, req.Agent)
+	}
+
+	cmd := agent.Command
+	if len(req.Command) > 0 {
+		cmd = req.Command
+	}
+	cli, opts, err := agent.Harness()
+	if err == nil {
+		err = cli.Check(cmd, opts)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
 
 	if err := s.checkUsage(ctx, agent); err != nil {
@@ -540,10 +564,6 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	if label == "" {
 		label = fmt.Sprintf("%s-%d", req.Agent, time.Now().Unix())
 	}
-	cmd := agent.Command
-	if len(req.Command) > 0 {
-		cmd = req.Command
-	}
 
 	rec := &RunRecord{
 		Label:     label,
@@ -551,6 +571,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		Repo:      repo,
 		Status:    "running",
 		StartedAt: time.Now().UTC(),
+		Model:     agent.Model,
 	}
 	var tr *transcript.Run
 	if s.Config.StateDir != "" {
@@ -565,7 +586,10 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		agent:   agent,
 		repo:    repo,
 		label:   label,
+		cli:     cli,
+		opts:    opts,
 		command: cmd,
+		prompt:  req.prompt,
 		workDir: req.WorkDir,
 		ttl:     ttl,
 		issue:   req.issue,
@@ -716,20 +740,16 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}
 	}
 
-	command := p.command
+	opts := p.opts
+	// Questions are only on for a run that works on an issue.
+	opts.Instructions = ""
 	var usageDir string
 	if limit := p.agent.UsageLimit; limit != nil {
-		args, err := usage.Args(limit.Plan)
-		if err != nil {
-			s.finish(p.record, "failed", 1, err)
-			return
-		}
 		usageDir = usage.Dir(s.Config.StateDir, limit.Plan)
 		if err := os.MkdirAll(usageDir, 0o750); err != nil {
 			s.finish(p.record, "failed", 1, err)
 			return
 		}
-		command = append(slices.Clone(command), args...)
 	}
 
 	proxyURL := s.ProxyURL
@@ -746,7 +766,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	if q := s.openQuestions(ctx, p, ghToken); q != nil {
 		defer q.close(ctx)
 		questionDir = q.dir
-		command = append(slices.Clone(command), question.Args()...)
+		opts.Instructions = question.Instructions
 		interval := s.questionPoll
 		if interval <= 0 {
 			interval = defaultQuestionPoll
@@ -762,6 +782,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			<-watched
 			q.check(ctx, true)
 		}
+	}
+
+	command, err := p.cli.Command(p.command, p.prompt, opts)
+	if err != nil {
+		stopWatch()
+		s.finish(p.record, "failed", 1, err)
+		return
 	}
 
 	res, err := s.Runner.Run(ctx, runner.RunRequest{

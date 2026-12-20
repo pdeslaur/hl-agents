@@ -50,14 +50,16 @@ hl-agentctl agents
 ```
 
 ```text
-AGENT   QUOTA  RUNNING  SCHEDULE  REPOS
-claude  2/10   false    -         example/app
-issues  5/10   true     15m       example/app,example/api
+AGENT   CLI     MODEL   QUOTA  RUNNING  SCHEDULE  REPOS
+claude  claude  -       2/10   false    -         example/app
+issues  claude  sonnet  5/10   true     15m       example/app,example/api
 ```
 
 | Column | Value |
 |---|---|
 | `AGENT` | The agent's name |
+| `CLI` | The agent's `cli`. Newer than v0.2.0. |
+| `MODEL` | The agent's `model`, or `-` when the CLI uses its default. Newer than v0.2.0. |
 | `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
 | `SCHEDULE` | The agent's `schedule`, or `-` |
@@ -72,15 +74,16 @@ hl-agentctl runs
 ```
 
 ```text
-LABEL      AGENT   REPO         STATUS     EXIT  SESSION                                       ERROR
-issue-16   issues  example/app  running    0
-fix-login  claude  example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
+LABEL      AGENT   MODEL   REPO         STATUS     EXIT  SESSION                                       ERROR
+issue-16   issues  sonnet  example/app  running    0
+fix-login  claude  -       example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
 ```
 
 | Column | Value |
 |---|---|
 | `LABEL` | The name of the run and its Rex session |
 | `AGENT` | The agent's name |
+| `MODEL` | The agent's `model` when the run started, or `-` when it had none. Newer than v0.2.0. |
 | `REPO` | The repository, or `-` |
 | `STATUS` | `running`, `succeeded` or `failed` |
 | `EXIT` | The exit code. It's `0` while the run is going. |
@@ -106,7 +109,7 @@ hl-agentctl run claude -repo example/app -label fix-login -async
 | `-repo owner/name` | The agent's repository if it has exactly one, or none | The repository to clone. It must be in the agent's `repos`. |
 | `-label name` | `<agent>-<Unix timestamp>` | The name of the run, its Rex session and its branch, `agent/<label>` |
 | `-async` | `false` | Print the record and return once the run is accepted |
-| `-- command...` | The agent's `command` | The command to run instead |
+| `-- command...` | The agent's `command` | The command to run instead. The agent's `model` still applies, so if it has one, the command can't have `--model`. |
 
 **Put the options after the agent's name, and the command last.**
 
