@@ -59,6 +59,10 @@ func TestManagerPrepareAndCleanup(t *testing.T) {
 	if err != nil || string(data) != "hello\n" {
 		t.Fatalf("worktree README.md = %q, err = %v", data, err)
 	}
+	fi, err := os.Stat(filepath.Join(wtPath, ".git"))
+	if err != nil || !fi.IsDir() {
+		t.Fatalf("expected self-contained .git directory, stat=%v err=%v", fi, err)
+	}
 
 	if err := cleanup(); err != nil {
 		t.Fatalf("cleanup: %v", err)

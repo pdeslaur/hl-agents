@@ -117,7 +117,7 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest) []string {
 	if req.KeepOpen {
 		args = append(args, "--keep-open")
 	}
-	args = append(args, "--", r.podmanBin(), "run", "--rm", "-it", "--runtime", r.krunBin())
+	args = append(args, "--", r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin())
 
 	if req.Network != "" {
 		args = append(args, "--network", req.Network)
@@ -125,8 +125,11 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest) []string {
 	if req.ProxyURL != "" {
 		args = append(args,
 			"-e", "HTTP_PROXY="+req.ProxyURL,
+			"-e", "http_proxy="+req.ProxyURL,
 			"-e", "HTTPS_PROXY="+req.ProxyURL,
+			"-e", "https_proxy="+req.ProxyURL,
 			"-e", "NO_PROXY=localhost,127.0.0.1",
+			"-e", "no_proxy=localhost,127.0.0.1",
 		)
 	}
 	if req.WorkDir != "" {

@@ -48,9 +48,13 @@ func TestRexKrunRunner(t *testing.T) {
 	for _, want := range []string{
 		"--shell=none",
 		"--keep-open",
+		"--pull=newer",
 		"/usr/bin/krun",
 		"hl-agents",
 		"HTTP_PROXY=http://hl-agentd-proxy:3128",
+		"http_proxy=http://hl-agentd-proxy:3128",
+		"HTTPS_PROXY=http://hl-agentd-proxy:3128",
+		"https_proxy=http://hl-agentd-proxy:3128",
 		"/var/lib/hl-agents/oauth/claude/.credentials.json:/root/.claude/.credentials.json:ro,Z",
 		"/var/lib/hl-agents/worktrees/run-1:/work:Z",
 		"ghcr.io/pdeslaur/agent-claude:latest",
