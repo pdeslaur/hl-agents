@@ -17,7 +17,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
+	"github.com/pdeslaur/hl-agents/internal/harness"
 )
 
 func main() {
@@ -100,7 +100,7 @@ func cmdAgents(c *http.Client) error {
 		a := agents[name]
 		cli := a.CLI
 		if cli == "" {
-			cli = fleet.CLIClaude
+			cli = harness.Claude
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%v\t%s\t%s\n", name, cli, orDash(a.Model), a.UsedToday, a.DailyCap, a.Running, orDash(a.Schedule), strings.Join(a.Repos, ","))
 	}

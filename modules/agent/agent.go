@@ -50,7 +50,7 @@ func (a *Agent) Render(h modules.Host, b *modules.Builder) error {
 	if err := a.CheckQuestionIdentity(); err != nil {
 		return fmt.Errorf("agent %q: %w", a.Name, err)
 	}
-	if err := a.CheckModel(); err != nil {
+	if err := a.CheckCLI(); err != nil {
 		return fmt.Errorf("agent %q: %w", a.Name, err)
 	}
 

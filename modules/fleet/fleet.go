@@ -15,6 +15,8 @@ import (
 	"text/template"
 
 	"github.com/pdeslaur/hl"
+	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
 )
@@ -62,7 +64,7 @@ type UsageLimit struct {
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
 	Image string `json:"image"`
-	// CLI is the program the image runs, CLIClaude when it's empty.
+	// CLI is the program the image runs, harness.Claude when it's empty.
 	CLI string `json:"cli,omitempty"`
 	// Model is the model every run uses, the CLI's default when it's empty.
 	Model         string      `json:"model,omitempty"`
@@ -83,8 +85,36 @@ type Agent struct {
 	Trigger          *Trigger `json:"trigger,omitempty"`
 	Prompt           string   `json:"prompt,omitempty"`
 
-	// TranscriptPath is where the agent writes its transcripts in the guest.
+	// TranscriptPath is where the agent writes its transcripts in the guest,
+	// its CLI's default when it's empty.
 	TranscriptPath string `json:"transcriptPath,omitempty"`
+}
+
+// Harness returns a's CLI and the options its settings ask of every run.
+// Questions are asked for when a has a questionIdentity, though a run only
+// gets them when it works on an issue.
+func (a Agent) Harness() (harness.CLI, harness.Options, error) {
+	cli, err := harness.Lookup(a.CLI)
+	if err != nil {
+		return nil, harness.Options{}, err
+	}
+	o := harness.Options{Model: a.Model}
+	if a.UsageLimit != nil {
+		o.UsagePlan = a.UsageLimit.Plan
+	}
+	if a.QuestionIdentity != "" {
+		o.Instructions = question.Instructions
+	}
+	return cli, o, nil
+}
+
+// CheckCLI rejects settings that a's CLI can't honor with its command.
+func (a Agent) CheckCLI() error {
+	cli, o, err := a.Harness()
+	if err != nil {
+		return err
+	}
+	return cli.Check(a.Command, o)
 }
 
 // CheckQuestionIdentity rejects a questionIdentity that the microVM would get
@@ -153,7 +183,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		if err := a.CheckQuestionIdentity(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
-		if err := a.CheckModel(); err != nil {
+		if err := a.CheckCLI(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 	}

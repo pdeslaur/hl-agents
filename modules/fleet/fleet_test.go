@@ -300,7 +300,7 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 	}
 }
 
-func TestRenderChecksModel(t *testing.T) {
+func TestRenderChecksCLI(t *testing.T) {
 	for name, tc := range map[string]struct {
 		agent Agent
 		want  string
@@ -313,6 +313,7 @@ func TestRenderChecksModel(t *testing.T) {
 		"unknown cli":        {Agent{CLI: "agy", Model: "gemini"}, `unknown cli "agy"`},
 		"unknown cli alone":  {Agent{CLI: "agy"}, `unknown cli "agy"`},
 		"flag as model":      {Agent{Model: "--dangerously-skip-permissions"}, "must not start with -"},
+		"other usage plan":   {Agent{UsageLimit: &UsageLimit{Plan: "gemini", MaxPercent: 50}}, `can't report usage for plan "gemini"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.agent.Image = "ghcr.io/pdeslaur/agent-claude:latest"

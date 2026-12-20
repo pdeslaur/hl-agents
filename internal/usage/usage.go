@@ -28,9 +28,10 @@ const (
 	maxWindow = 8 * 24 * time.Hour
 )
 
-// statusLineCommand saves the status line's input. The input has no
-// rate_limits before a session's first response, so it's skipped until then.
-const statusLineCommand = `i=$(cat); case "$i" in *'"rate_limits"'*) ` +
+// StatusLineCommand is a Claude Code status line that saves its input as the
+// plan's report. The input has no rate_limits before a session's first
+// response, so it's skipped until then.
+const StatusLineCommand = `i=$(cat); case "$i" in *'"rate_limits"'*) ` +
 	`t=` + GuestDir + `/.$$; printf %s "$i" > "$t" && mv "$t" ` + GuestDir + `/` + reportFile + `;; esac`
 
 // ceilingPercent is the most of a window that agents may use, however close
@@ -59,20 +60,6 @@ func (w Window) Allowed(maxPercent int, now time.Time) float64 {
 // Dir returns the host directory holding plan's latest report.
 func Dir(stateDir, plan string) string {
 	return filepath.Join(stateDir, "usage", plan)
-}
-
-// Args returns the arguments that make plan's CLI report its usage to GuestDir.
-func Args(plan string) ([]string, error) {
-	if plan != PlanClaude {
-		return nil, fmt.Errorf("unknown usage plan %q", plan)
-	}
-	settings, err := json.Marshal(map[string]any{
-		"statusLine": map[string]string{"type": "command", "command": statusLineCommand},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return []string{"--settings", string(settings)}, nil
 }
 
 // Read returns the windows in dir's latest report that haven't reset since.

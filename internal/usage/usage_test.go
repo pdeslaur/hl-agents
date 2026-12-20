@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -73,29 +72,11 @@ func TestReadRefusesSymlink(t *testing.T) {
 	}
 }
 
-func TestArgs(t *testing.T) {
-	if _, err := Args("other"); err == nil {
-		t.Error("Args() accepted an unknown plan")
-	}
-
-	args, err := Args(PlanClaude)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(args) != 2 || args[0] != "--settings" {
-		t.Fatalf("Args() = %v", args)
-	}
-	var settings struct {
-		StatusLine struct{ Command string }
-	}
-	if err := json.Unmarshal([]byte(args[1]), &settings); err != nil {
-		t.Fatal(err)
-	}
-
+func TestStatusLineCommand(t *testing.T) {
 	dir := t.TempDir()
 	run := func(input string) {
 		t.Helper()
-		cmd := exec.Command("sh", "-c", strings.ReplaceAll(settings.StatusLine.Command, GuestDir, dir))
+		cmd := exec.Command("sh", "-c", strings.ReplaceAll(StatusLineCommand, GuestDir, dir))
 		cmd.Stdin = strings.NewReader(input)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("status line command: %v: %s", err, out)

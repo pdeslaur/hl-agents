@@ -60,7 +60,7 @@ modules: "fleet": fleet.#Fleet & {
 
 ## Other agent images
 
-By default, `hl-agentd` mounts the folder at `/root/.claude/projects`, where Claude Code writes its transcripts. If your agent writes them somewhere else, set `transcriptPath`:
+By default, `hl-agentd` mounts the folder where the agent's `cli` writes its transcripts: `/root/.claude/projects` for Claude Code. If your agent writes them somewhere else, set `transcriptPath`:
 
 ```cue
 agents: "other": {

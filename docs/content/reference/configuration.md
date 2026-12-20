@@ -103,7 +103,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
-| `cli` | `"claude"` | `"claude"` | The program that the image runs, which tells `hl-agentd` how to pass it options. Claude Code is the only one for now. Newer than v0.2.0. |
+| `cli` | `"claude"` | `"claude"` | The program that the image runs. It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. Claude Code is the only one for now. Newer than v0.2.0. |
 | `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. Newer than v0.2.0. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
@@ -113,9 +113,9 @@ An agent and the limits on its runs. Only `image` is always required.
 | `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. Newer than v0.2.0. |
 | `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
-| `transcriptPath` | string, an absolute path with no `:` or `,` | `"/root/.claude/projects"` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
+| `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
-| `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/guides/questions" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger and a `command` that starts Claude Code, because `hl-agentd` adds `--append-system-prompt` to it. Newer than v0.2.0. |
+| `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/guides/questions" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. `hl-agentd` adds the instructions for asking to the agent's system prompt, with `--append-system-prompt` for Claude Code. Newer than v0.2.0. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
@@ -127,7 +127,7 @@ An agent and the limits on its runs. Only `image` is always required.
 
 ### Models
 
-`hl-agentd` passes `model` to the agent's CLI as `--model <model>`, after the prompt. It applies to every run, scheduled or started with `hl-agentctl run`, even one with its own command.
+`hl-agentd` passes `model` to the agent's CLI, after the prompt: `--model <model>` for Claude Code. It applies to every run, scheduled or started with `hl-agentctl run`, even one with its own command.
 
 ```cue
 agents: "issue-triage": model: "sonnet"
@@ -146,7 +146,7 @@ How much of a model subscription can be used before the agent stops starting run
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `plan` | `"claude"` | *required* | The subscription the agent runs on |
+| `plan` | `"claude"` | *required* | The subscription the agent runs on. The agent's `cli` must be able to report its usage: `"claude"` needs `cli: "claude"`. |
 | `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
 
 ## `#OAuthMount`

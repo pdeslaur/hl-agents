@@ -74,7 +74,7 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 			t.Errorf("run %d transcriptDir = %q, want under %s", i, rec.TranscriptDir, agentDir)
 		}
 		req := fr.reqs[i]
-		want := runner.TranscriptMount{HostDir: rec.TranscriptDir, GuestPath: transcript.DefaultGuestPath}
+		want := runner.TranscriptMount{HostDir: rec.TranscriptDir, GuestPath: "/root/.claude/projects"}
 		if req.Transcripts == nil || *req.Transcripts != want {
 			t.Errorf("run %d transcripts = %+v, want %+v", i, req.Transcripts, want)
 		}
