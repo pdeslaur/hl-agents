@@ -40,6 +40,13 @@ cascade:
 
 params:
   description: Run AI coding agents in ephemeral KVM microVMs, on hardware you own.
+  navbar:
+    displayTitle: true
+    displayLogo: true
+    logo:
+      path: icon.svg
+      width: 24
+      height: 24
   editURL:
     enable: true
     base: https://github.com/pdeslaur/hl-agents/edit/main/docs/content

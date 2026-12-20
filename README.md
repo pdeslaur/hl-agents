@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/static/icon.png" width="128" height="128" alt="hl-agents icon">
+</p>
+
 <h1 align="center">hl-agents</h1>
 
 <p align="center">
