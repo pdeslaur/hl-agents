@@ -8,6 +8,12 @@ import "github.com/pdeslaur/hl/schema"
 	guestPath: string & =~"^/"
 }
 
+// #GitHubIssuesRule matches an issue when all of its set fields match.
+#GitHubIssuesRule: {
+	label?: string & != ""
+	authors?: [...(string & != "")]
+}
+
 // #GitHubIssuesTrigger polls open GitHub issues across the agent's repos,
 // skipping issues that already have an open PR on branch agent/issue-<number>.
 #GitHubIssuesTrigger: {
@@ -17,10 +23,9 @@ import "github.com/pdeslaur/hl/schema"
 	excludeLabels?: [...(string & != "")]
 	// Optional GitHub username allowlist enforced host-side before booting a microVM.
 	authors?: [...(string & != "")]
-	// Optional label applied host-side (without booting a microVM) to open
-	// issues whose author is not in authors. Requires issues: write on the
-	// agent's token; include this label in excludeLabels to avoid re-labeling.
-	untrustedAuthorLabel?: string & != ""
+	// Optional OR of match rules: an issue is eligible if it matches at least
+	// one rule (in addition to passing top-level label, authors, and excludeLabels).
+	any?: [...#GitHubIssuesRule]
 }
 
 // #Trigger selects the work source driving an agent's reconciler loop.

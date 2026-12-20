@@ -63,12 +63,19 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 		return nil, errors.New("trigger is nil")
 	}
 	if t.GitHubIssues != nil {
+		anyRules := make([]IssueRule, 0, len(t.GitHubIssues.Any))
+		for _, r := range t.GitHubIssues.Any {
+			anyRules = append(anyRules, IssueRule{
+				Label:   r.Label,
+				Authors: r.Authors,
+			})
+		}
 		return &GitHubIssuesSource{
 			Filter: IssueFilter{
-				Label:                t.GitHubIssues.Label,
-				ExcludeLabels:        t.GitHubIssues.ExcludeLabels,
-				Authors:              t.GitHubIssues.Authors,
-				UntrustedAuthorLabel: t.GitHubIssues.UntrustedAuthorLabel,
+				Label:         t.GitHubIssues.Label,
+				ExcludeLabels: t.GitHubIssues.ExcludeLabels,
+				Authors:       t.GitHubIssues.Authors,
+				Any:           anyRules,
 			},
 			Poller: &GitHubPoller{HTTPClient: client},
 		}, nil

@@ -34,12 +34,18 @@ type OAuthMount struct {
 	GuestPath string `json:"guestPath"`
 }
 
+// GitHubIssuesRule mirrors #GitHubIssuesRule in fleet.cue.
+type GitHubIssuesRule struct {
+	Label   string   `json:"label,omitempty"`
+	Authors []string `json:"authors,omitempty"`
+}
+
 // GitHubIssuesTrigger mirrors #GitHubIssuesTrigger in fleet.cue.
 type GitHubIssuesTrigger struct {
-	Label                string   `json:"label,omitempty"`
-	ExcludeLabels        []string `json:"excludeLabels,omitempty"`
-	Authors              []string `json:"authors,omitempty"`
-	UntrustedAuthorLabel string   `json:"untrustedAuthorLabel,omitempty"`
+	Label         string             `json:"label,omitempty"`
+	ExcludeLabels []string           `json:"excludeLabels,omitempty"`
+	Authors       []string           `json:"authors,omitempty"`
+	Any           []GitHubIssuesRule `json:"any,omitempty"`
 }
 
 // Trigger mirrors #Trigger in fleet.cue.
