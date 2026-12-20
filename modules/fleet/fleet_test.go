@@ -1,10 +1,14 @@
 package fleet
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
 )
@@ -120,5 +124,52 @@ func TestRenderRejectsNonSystemd(t *testing.T) {
 	err := f.Render(modules.Host{Name: "kvm01", Platform: bundle.Platform{Init: bundle.InitD}}, b)
 	if err == nil {
 		t.Fatal("expected error for non-systemd host")
+	}
+}
+
+func TestRenderEmbeddedBins(t *testing.T) {
+	gzipBytes := func(s string) []byte {
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		_, _ = gw.Write([]byte(s))
+		_ = gw.Close()
+		return buf.Bytes()
+	}
+
+	hl.RegisterAgentBins(fstest.MapFS{
+		"bin/hl-agentd-linux-amd64.gz":   {Data: gzipBytes("agentd-bin")},
+		"bin/hl-agentctl-linux-amd64.gz": {Data: gzipBytes("agentctl-bin")},
+	})
+
+	var bnd bundle.Bundle
+	b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+	f := &Fleet{
+		User:       "agents",
+		UID:        3000,
+		Home:       "/var/lib/hl-agents",
+		Network:    "hl-agents",
+		ProxyPort:  3128,
+		ProxyImage: "ghcr.io/pdeslaur/hl-agents/proxy:latest",
+		Rex:        bundle.Artifact{URL: "https://example.com/rex.tar.gz", SHA256: strings.Repeat("a", 64), Extract: "rex"},
+	}
+	host := modules.Host{
+		Name:     "mini01",
+		Platform: bundle.Platform{Arch: "amd64", Init: bundle.Systemd},
+	}
+	if err := f.Render(host, b); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+
+	var gotAgentd, gotCtl string
+	for _, file := range bnd.Files {
+		switch file.Path {
+		case "/var/lib/hl-agents/bin/hl-agentd":
+			gotAgentd = string(file.Parts[0].Data)
+		case "/var/lib/hl-agents/bin/hl-agentctl":
+			gotCtl = string(file.Parts[0].Data)
+		}
+	}
+	if gotAgentd != "agentd-bin" || gotCtl != "agentctl-bin" {
+		t.Fatalf("embedded bins = (%q, %q), want (agentd-bin, agentctl-bin)", gotAgentd, gotCtl)
 	}
 }
