@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="hl-agents icon">
+  <title>hl-agents icon</title>
+  <defs>
+    <linearGradient id="top" x1="120" y1="45" x2="392" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="left" x1="80" y1="120" x2="300" y2="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="right" x1="256" y1="120" x2="450" y2="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#3730A3"/>
+    </linearGradient>
+    <linearGradient id="spark-tl" x1="160" y1="110" x2="290" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="spark-tr" x1="240" y1="110" x2="360" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E879F9"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+    <linearGradient id="spark-bl" x1="160" y1="210" x2="290" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C084FC"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="spark-br" x1="240" y1="210" x2="360" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <polygon points="256.00,49.39 463.17,169.00 441.33,181.61 256.00,74.61 70.67,181.61 48.83,169.00" fill="url(#top)"/>
+  <polygon points="45.03,175.58 66.87,188.19 66.87,213.42 45.03,200.81" fill="url(#left)"/>
+  <polygon points="74.47,188.19 252.20,85.58 252.20,110.81 74.47,213.42" fill="url(#left)"/>
+  <polygon points="259.80,85.58 437.53,188.19 437.53,213.42 259.80,110.81" fill="url(#right)"/>
+  <polygon points="445.13,188.19 466.97,175.58 466.97,200.81 445.13,213.42" fill="url(#right)"/>
+  <polygon points="252.60,220.60 184.86,220.60 230.59,198.52 252.60,149.79" fill="url(#spark-tl)"/>
+  <polygon points="259.40,220.60 259.40,149.79 281.41,198.52 327.14,220.60" fill="url(#spark-tr)"/>
+  <polygon points="252.60,227.40 252.60,298.21 230.59,249.48 184.86,227.40" fill="url(#spark-bl)"/>
+  <polygon points="259.40,227.40 327.14,227.40 281.41,249.48 259.40,298.21" fill="url(#spark-br)"/>
+  <polygon points="169.33,291.39 237.94,331.00 169.33,370.61 100.72,331.00" fill="url(#top)"/>
+  <polygon points="96.92,337.58 165.53,377.19 165.53,456.42 96.92,416.81" fill="url(#left)"/>
+  <polygon points="173.13,377.19 241.74,337.58 241.74,416.81 173.13,456.42" fill="url(#right)"/>
+  <polygon points="342.67,291.39 411.28,331.00 342.67,370.61 274.06,331.00" fill="url(#top)"/>
+  <polygon points="270.26,337.58 338.87,377.19 338.87,456.42 270.26,416.81" fill="url(#left)"/>
+  <polygon points="346.47,377.19 415.08,337.58 415.08,416.81 346.47,456.42" fill="url(#right)"/>
+</svg>
