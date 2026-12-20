@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,6 +36,10 @@ type IssueFilter struct {
 	// Authors, when non-empty, restricts selection to issues authored by one
 	// of these GitHub logins (case-insensitive).
 	Authors []string
+	// UntrustedAuthorLabel, when non-empty alongside Authors, is applied
+	// host-side to open, non-excluded issues authored by users outside Authors
+	// without booting a microVM.
+	UntrustedAuthorLabel string
 }
 
 // GitHubIssuesSource implements Source by polling open GitHub issues matching
@@ -166,23 +171,35 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		authors[strings.ToLower(a)] = true
 	}
 
+	log := clog.FromContext(ctx)
 	out := make([]Issue, 0, len(raw))
 	for _, item := range raw {
 		if len(item.PullRequest) > 0 && string(item.PullRequest) != "null" {
 			continue
 		}
-		if len(authors) > 0 && !authors[strings.ToLower(item.User.Login)] {
-			continue
-		}
 		labels := make([]string, 0, len(item.Labels))
 		excluded := false
+		hasUntrustedLabel := false
 		for _, l := range item.Labels {
 			labels = append(labels, l.Name)
 			if exclude[strings.ToLower(l.Name)] {
 				excluded = true
 			}
+			if filter.UntrustedAuthorLabel != "" && strings.EqualFold(l.Name, filter.UntrustedAuthorLabel) {
+				hasUntrustedLabel = true
+			}
 		}
 		if excluded {
+			continue
+		}
+		if len(authors) > 0 && !authors[strings.ToLower(item.User.Login)] {
+			if filter.UntrustedAuthorLabel != "" && !hasUntrustedLabel {
+				if err := p.addLabel(ctx, repo, item.Number, filter.UntrustedAuthorLabel, token); err != nil {
+					log.Warn("githubIssues trigger: failed to label untrusted-author issue", "repo", repo, "issue", item.Number, "author", item.User.Login, "err", err)
+				} else {
+					log.Info("githubIssues trigger: labeled untrusted-author issue", "repo", repo, "issue", item.Number, "author", item.User.Login, "label", filter.UntrustedAuthorLabel)
+				}
+			}
 			continue
 		}
 		out = append(out, Issue{
@@ -195,6 +212,42 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		})
 	}
 	return out, nil
+}
+
+func (p *GitHubPoller) addLabel(ctx context.Context, repo string, number int, label, token string) error {
+	u := fmt.Sprintf("%s/repos/%s/issues/%d/labels", p.apiURL(), repo, number)
+	payload, err := json.Marshal(struct {
+		Labels []string `json:"labels"`
+	}{Labels: []string{label}})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "hl-agents")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	client := p.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return fmt.Errorf("github api %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	return nil
 }
 
 func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token string) (map[string]bool, error) {

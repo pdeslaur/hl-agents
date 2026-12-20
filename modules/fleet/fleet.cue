@@ -17,6 +17,10 @@ import "github.com/pdeslaur/hl/schema"
 	excludeLabels?: [...(string & != "")]
 	// Optional GitHub username allowlist enforced host-side before booting a microVM.
 	authors?: [...(string & != "")]
+	// Optional label applied host-side (without booting a microVM) to open
+	// issues whose author is not in authors. Requires issues: write on the
+	// agent's token; include this label in excludeLabels to avoid re-labeling.
+	untrustedAuthorLabel?: string & != ""
 }
 
 // #Trigger selects the work source driving an agent's reconciler loop.

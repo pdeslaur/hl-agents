@@ -65,9 +65,10 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 	if t.GitHubIssues != nil {
 		return &GitHubIssuesSource{
 			Filter: IssueFilter{
-				Label:         t.GitHubIssues.Label,
-				ExcludeLabels: t.GitHubIssues.ExcludeLabels,
-				Authors:       t.GitHubIssues.Authors,
+				Label:                t.GitHubIssues.Label,
+				ExcludeLabels:        t.GitHubIssues.ExcludeLabels,
+				Authors:              t.GitHubIssues.Authors,
+				UntrustedAuthorLabel: t.GitHubIssues.UntrustedAuthorLabel,
 			},
 			Poller: &GitHubPoller{HTTPClient: client},
 		}, nil

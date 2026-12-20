@@ -36,9 +36,10 @@ type OAuthMount struct {
 
 // GitHubIssuesTrigger mirrors #GitHubIssuesTrigger in fleet.cue.
 type GitHubIssuesTrigger struct {
-	Label         string   `json:"label,omitempty"`
-	ExcludeLabels []string `json:"excludeLabels,omitempty"`
-	Authors       []string `json:"authors,omitempty"`
+	Label                string   `json:"label,omitempty"`
+	ExcludeLabels        []string `json:"excludeLabels,omitempty"`
+	Authors              []string `json:"authors,omitempty"`
+	UntrustedAuthorLabel string   `json:"untrustedAuthorLabel,omitempty"`
 }
 
 // Trigger mirrors #Trigger in fleet.cue.

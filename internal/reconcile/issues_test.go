@@ -119,24 +119,30 @@ func TestGitHubPollerAPIError(t *testing.T) {
 }
 
 func TestGitHubPollerExcludeLabelsAndAuthors(t *testing.T) {
+	var labeled []string
 	p := &GitHubPoller{
 		APIURL: "https://api.github.example",
 		HTTPClient: &http.Client{
 			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/repos/pdeslaur/hl-agents/issues":
+				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/issues":
 					if r.URL.Query().Has("labels") {
 						t.Errorf("unexpected labels query param: %q", r.URL.Query().Get("labels"))
 					}
 					return jsonResp(http.StatusOK, `[
 						{"number": 1, "title": "Stranger issue", "user": {"login": "stranger"}, "labels": []},
 						{"number": 2, "title": "Already labeled", "user": {"login": "pdeslaur"}, "labels": [{"name": "Agent"}]},
-						{"number": 3, "title": "Needs human", "user": {"login": "pdeslaur"}, "labels": [{"name": "needs-human"}]},
+						{"number": 3, "title": "Needs human", "user": {"login": "stranger"}, "labels": [{"name": "needs-triage"}]},
 						{"number": 4, "title": "Ready for triage", "user": {"login": "PDeslaur"}, "labels": [{"name": "bug"}]}
 					]`), nil
-				case "/repos/pdeslaur/hl-agents/pulls":
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/pdeslaur/hl-agents/issues/1/labels":
+					body, _ := io.ReadAll(r.Body)
+					labeled = append(labeled, strings.TrimSpace(string(body)))
+					return jsonResp(http.StatusOK, `[{"name": "needs-triage"}]`), nil
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/pulls":
 					return jsonResp(http.StatusOK, `[]`), nil
 				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 					return jsonResp(http.StatusNotFound, ``), nil
 				}
 			}),
@@ -144,13 +150,17 @@ func TestGitHubPollerExcludeLabelsAndAuthors(t *testing.T) {
 	}
 
 	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{
-		ExcludeLabels: []string{"agent", "needs-human"},
-		Authors:       []string{"pdeslaur"},
-	}, "")
+		ExcludeLabels:        []string{"agent", "needs-triage"},
+		Authors:              []string{"pdeslaur"},
+		UntrustedAuthorLabel: "needs-triage",
+	}, "ghs_tok")
 	if err != nil {
 		t.Fatalf("NextIssue() error = %v", err)
 	}
 	if iss == nil || iss.Number != 4 || iss.Author != "PDeslaur" {
 		t.Fatalf("NextIssue() = %+v, want #4 by PDeslaur", iss)
+	}
+	if len(labeled) != 1 || labeled[0] != `{"labels":["needs-triage"]}` {
+		t.Errorf("labeled = %v, want [{\"labels\":[\"needs-triage\"]}]", labeled)
 	}
 }
