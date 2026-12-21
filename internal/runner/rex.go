@@ -61,6 +61,8 @@ type RunRequest struct {
 	Transcripts *TranscriptMount
 	// Skills mounts each skill's folder read-only.
 	Skills []SkillMount
+	// Files mounts each host file read-only at its guest path.
+	Files []FileMount
 	// ContainerName names the container, so its logs can be found after it's
 	// removed. Podman picks a random name when it's empty.
 	ContainerName string
@@ -77,6 +79,12 @@ type TranscriptMount struct {
 // SkillMount mounts the host folder of one skill read-only at GuestPath.
 type SkillMount struct {
 	HostDir   string
+	GuestPath string
+}
+
+// FileMount mounts a host file read-only at GuestPath.
+type FileMount struct {
+	HostPath  string
 	GuestPath string
 }
 
@@ -187,6 +195,14 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		}
 		if err := checkMountPath(s.GuestPath); err != nil {
 			return RunResult{}, notStarted(fmt.Errorf("skill guest path: %w", err))
+		}
+	}
+	for _, f := range req.Files {
+		if err := checkMountPath(f.HostPath); err != nil {
+			return RunResult{}, notStarted(fmt.Errorf("file host path: %w", err))
+		}
+		if err := checkMountPath(f.GuestPath); err != nil {
+			return RunResult{}, notStarted(fmt.Errorf("file guest path: %w", err))
 		}
 	}
 
@@ -379,6 +395,10 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	for _, s := range req.Skills {
 		// Read-only, so the agent can't change its own skills.
 		args = append(args, "-v", s.HostDir+":"+s.GuestPath+":ro,Z")
+	}
+	for _, f := range req.Files {
+		// Read-only, private to this container.
+		args = append(args, "-v", f.HostPath+":"+f.GuestPath+":ro,Z")
 	}
 	if envFile != "" {
 		args = append(args, "--env-file", envFile)

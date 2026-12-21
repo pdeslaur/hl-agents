@@ -864,6 +864,20 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		return
 	}
 
+	guestFiles, err := s.openGuestFiles(p, opts)
+	if err != nil {
+		stopWatch()
+		s.setupFailed(ctx, p, 1, fmt.Errorf("write guest files: %w", err))
+		return
+	}
+	if guestFiles != nil {
+		defer func() {
+			if err := os.RemoveAll(guestFiles.dir); err != nil {
+				log.Warn("remove guest files folder failed", "label", p.label, "err", err)
+			}
+		}()
+	}
+
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
 		Label:    p.label,
 		Image:    p.agent.Image,
@@ -885,6 +899,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 		Transcripts:   transcripts,
 		Skills:        skills.mounts(),
+		Files:         guestFiles.fileMounts(),
 		ContainerName: p.record.ContainerName,
 	})
 	stopWatch()
