@@ -81,10 +81,40 @@ func TestRexKrunRunner(t *testing.T) {
 		}
 	}
 
+	if slices.Contains(newCall, "--entrypoint") {
+		t.Errorf("rex new args unexpectedly set --entrypoint: %v", newCall)
+	}
+
 	waitCall := calls[1]
 	wantWait := []string{"/usr/local/bin/rex", "wait", "--json", "--for", "15m0s", "block:xyz"}
 	if !slices.Equal(waitCall, wantWait) {
 		t.Errorf("wait call = %v, want %v", waitCall, wantWait)
+	}
+}
+
+func TestRexKrunRunnerClearEntrypoint(t *testing.T) {
+	var newCall []string
+	r := &RexKrunRunner{
+		Exec: func(_ context.Context, name string, args ...string) ([]byte, int, error) {
+			if newCall == nil {
+				newCall = append([]string{name}, args...)
+				return []byte(`{"session_id":"s","initial_windows":[{"window_id":"w","block_ids":["b"]}]}`), 0, nil
+			}
+			return nil, 0, nil
+		},
+	}
+	if _, err := r.Run(context.Background(), RunRequest{
+		Label:           "usage-check",
+		Image:           "ghcr.io/example/agent-agy:latest",
+		ClearEntrypoint: true,
+		Command:         []string{"sh", "-c", "agy usage --json"},
+	}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	i := slices.Index(newCall, "--entrypoint")
+	imgIdx := slices.Index(newCall, "ghcr.io/example/agent-agy:latest")
+	if i < 0 || i+1 >= len(newCall) || newCall[i+1] != "" || i > imgIdx {
+		t.Errorf("rex new args missing --entrypoint \"\" before image: %v", newCall)
 	}
 }
 

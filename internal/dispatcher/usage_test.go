@@ -178,8 +178,8 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		check.ProxyURL != "http://gemini:x@hl-agents-proxy:3128" || check.Network != "hl-agents" {
 		t.Errorf("check request = %+v", check)
 	}
-	if check.WorkDir != "" || len(check.ExtraEnv) != 0 || check.TTL <= 0 || check.KeepOpen || !strings.Contains(strings.Join(check.Command, " "), "usage --json") {
-		t.Errorf("check request = %+v, want only agy usage --json", check)
+	if check.WorkDir != "" || len(check.ExtraEnv) != 0 || check.TTL <= 0 || check.KeepOpen || !check.ClearEntrypoint || !strings.Contains(strings.Join(check.Command, " "), "usage --json") {
+		t.Errorf("check request = %+v, want only agy usage --json with ClearEntrypoint", check)
 	}
 	if !strings.HasPrefix(check.UsageDir, filepath.Join(stateDir, "usage", "google")+"/") {
 		t.Errorf("check usage folder = %q", check.UsageDir)
@@ -230,5 +230,28 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	}
 	if len(runs) != 5 {
 		t.Errorf("runs = %d, want 5", len(runs))
+	}
+
+	// An image with an agy entrypoint whose command only passes flags (["-p"])
+	// still runs agy, not "-p", inside the usage check shell.
+	srv.Config.Agents["gemini-entrypoint"] = fleet.Agent{
+		Image:      "ghcr.io/example/agent-agy:latest",
+		CLI:        "agy",
+		Model:      "gemini-3-pro",
+		Command:    []string{"-p"},
+		Prompt:     "Fix it",
+		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+	}
+	report, code = googleReport(0.8), 0
+	if err := dispatch("gemini-entrypoint"); err != nil {
+		t.Fatalf("Dispatch() with flag-only command: %v", err)
+	}
+	epCheck := checks[len(checks)-1]
+	if !epCheck.ClearEntrypoint {
+		t.Errorf("flag-only check ClearEntrypoint = false, want true")
+	}
+	if got := epCheck.Command[len(epCheck.Command)-1]; got != "agy" {
+		t.Errorf("flag-only check program = %q, want %q (cmd: %v)", got, "agy", epCheck.Command)
 	}
 }

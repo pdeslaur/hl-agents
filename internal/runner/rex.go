@@ -28,9 +28,12 @@ type OAuthMount struct {
 
 // RunRequest describes one ephemeral microVM execution.
 type RunRequest struct {
-	Label    string
-	Image    string
-	Command  []string
+	Label           string
+	Image           string
+	// ClearEntrypoint clears the image's entrypoint (--entrypoint "") so
+	// Command runs as the executable instead of arguments to the entrypoint.
+	ClearEntrypoint bool
+	Command         []string
 	WorkDir  string
 	Network  string
 	ProxyURL string
@@ -379,6 +382,9 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	}
 	if envFile != "" {
 		args = append(args, "--env-file", envFile)
+	}
+	if req.ClearEntrypoint {
+		args = append(args, "--entrypoint", "")
 	}
 
 	args = append(args, req.Image)
