@@ -906,11 +906,11 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	if !strings.Contains(seenMCP, `"hl-agents"`) || !strings.Contains(seenMCP, question.ToolBinary) {
 		t.Errorf("mounted mcp_config.json = %q", seenMCP)
 	}
-	if len(req.Command) != 7 || req.Command[0] != "agy" || req.Command[1] != "-p" ||
+	if len(req.Command) != 6 || req.Command[0] != "agy" || req.Command[1] != "-p" ||
 		!strings.HasPrefix(req.Command[2], "Work on #42.") ||
 		!strings.HasSuffix(req.Command[2], "\n\n"+question.Instructions) ||
-		req.Command[3] != "--mode" || req.Command[4] != "auto" ||
-		req.Command[5] != "--settings" || !strings.Contains(req.Command[6], "mcp(hl-agents/ask_question)") {
+		req.Command[3] != "--dangerously-skip-permissions" ||
+		req.Command[4] != "--settings" || !strings.Contains(req.Command[5], "mcp(hl-agents/ask_question)") {
 		t.Errorf("command = %q", req.Command)
 	}
 	posts, _ := gh.snapshot()
