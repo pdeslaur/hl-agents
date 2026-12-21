@@ -43,8 +43,8 @@ import "github.com/pdeslaur/hl/schema"
 }
 
 // #GitHubPRsTrigger polls open pull requests across the agent's repos and
-// starts a run only when a non-fork PR has failed CI checks or a merge
-// conflict.
+// starts a run only when a non-fork PR has failed CI checks, merge conflicts,
+// or unresolved review threads from trusted reviewers.
 #GitHubPRsTrigger: {
 	// Optional prefix matched against the PR head branch name (e.g. "agent/").
 	branchPrefix?: string & != ""
@@ -62,6 +62,11 @@ import "github.com/pdeslaur/hl/schema"
 	includeCI: *true | bool
 	// Report merge conflicts as findings.
 	includeConflicts: *true | bool
+	// Report unresolved review threads from trusted reviewers as findings.
+	includeReviews: *true | bool
+	// Optional GitHub username allowlist for trusted reviewers (case-insensitive).
+	// When unset, repo owners, members, and collaborators are trusted.
+	reviewers?: [...(string & != "")]
 }
 
 // #Trigger selects the work source driving an agent's reconciler loop.

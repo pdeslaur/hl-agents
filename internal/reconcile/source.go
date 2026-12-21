@@ -132,6 +132,8 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 				MaxCommits:       maxCommits,
 				IncludeCI:        boolDefault(t.GitHubPRs.IncludeCI, true),
 				IncludeConflicts: boolDefault(t.GitHubPRs.IncludeConflicts, true),
+				IncludeReviews:   boolDefault(t.GitHubPRs.IncludeReviews, true),
+				Reviewers:        t.GitHubPRs.Reviewers,
 			},
 			Poller: &GitHubPoller{HTTPClient: client},
 		}, nil
