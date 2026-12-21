@@ -196,11 +196,11 @@ Where `hl-agentd` looks for work before it starts a run. Set one of `githubIssue
 |---|---|---|---|
 | `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | None | Which GitHub issues to work on |
 | `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Which repository directory paths to walk in rotation. Newer than v0.3.0. |
-| `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Which open pull requests to watch for CI failures, merge conflicts, or unresolved review threads. Newer than v0.5.0. |
+| `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Which open pull requests to watch for CI failures, merge conflicts, unresolved review threads, or conversation comments. Newer than v0.5.0. |
 
 ## `#GitHubPRsTrigger`
 
-Which open pull requests in the agent's `repos` to watch for failed CI checks, merge conflicts, or unresolved review threads from trusted reviewers. [Fixing Open Pull Requests]({{< relref "/guides/github-prs" >}}) explains how `hl-agentd` filters PRs and checks CI, mergeability, and review threads on the host. Newer than v0.5.0.
+Which open pull requests in the agent's `repos` to watch for failed CI checks, merge conflicts, unresolved review threads, or conversation comments from trusted reviewers. [Fixing Open Pull Requests]({{< relref "/guides/github-prs" >}}) explains how `hl-agentd` filters PRs and checks CI, mergeability, review threads, and comments on the host. Newer than v0.5.0.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -213,6 +213,7 @@ Which open pull requests in the agent's `repos` to watch for failed CI checks, m
 | `includeCI` | bool | `true` | Report failed CI check runs (`failure`, `timed_out`, `cancelled`, `action_required`) as findings |
 | `includeConflicts` | bool | `true` | Report merge conflicts as findings |
 | `includeReviews` | bool | `true` | Report unresolved review threads whose last reply is from a trusted reviewer as findings |
+| `includeComments` | bool | `false` | Report PR conversation comments from trusted reviewers posted after the last push as findings (comments that `@mention` someone are ignored) |
 | `reviewers` | list of strings, not empty | None | Optional GitHub username allowlist for trusted reviewers (case-insensitive). When unset, repository owners, members, and collaborators are trusted. |
 
 **Fork PRs are always skipped.** `hl-agentd` checks that `head.repo` matches the repository before booting a microVM, because the microVM holds push credentials for the repository.

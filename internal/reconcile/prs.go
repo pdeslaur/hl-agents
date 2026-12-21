@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -22,6 +23,7 @@ const (
 	PRFindingCIFailure     = "ci_failure"
 	PRFindingMergeConflict = "merge_conflict"
 	PRFindingReviewThread  = "review_thread"
+	PRFindingComment       = "comment"
 )
 
 // Bounds on untrusted CI check text before it reaches an agent prompt.
@@ -47,8 +49,8 @@ type PullRequest struct {
 }
 
 // PRFinding describes one actionable problem on an open pull request.
-// Untrusted CI check and review thread text in Name, Summary, and Output is
-// bounded in length and wrapped in <untrusted-content>...</untrusted-content>.
+// Untrusted CI check, review thread, and comment text in Name, Summary, and
+// Output is bounded in length and wrapped in <untrusted-content>...</untrusted-content>.
 type PRFinding struct {
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
@@ -87,6 +89,9 @@ type PRFilter struct {
 	// IncludeReviews reports unresolved review threads from trusted reviewers
 	// as findings.
 	IncludeReviews bool
+	// IncludeComments reports trusted PR conversation comments posted after
+	// the last push as findings.
+	IncludeComments bool
 	// Reviewers, when non-empty, restricts trusted reviewers to these GitHub
 	// logins (case-insensitive). When empty, OWNER, MEMBER, and COLLABORATOR
 	// associations are trusted.
@@ -272,7 +277,7 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 			continue
 		}
 
-		nonMergeCommits, err := p.countNonMergeCommits(ctx, repo, item.Number, token)
+		nonMergeCommits, lastCommit, err := p.inspectPRCommits(ctx, repo, item.Number, token)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -322,6 +327,14 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 				return nil, nil, err
 			}
 			findings = append(findings, reviewFindings...)
+		}
+
+		if filter.IncludeComments && len(findings) < MaxPRFindings {
+			commentFindings, err := p.recentPRComments(ctx, repo, item.Number, lastCommit, filter.Reviewers, MaxPRFindings-len(findings), token)
+			if err != nil {
+				return nil, nil, err
+			}
+			findings = append(findings, commentFindings...)
 		}
 
 		if len(findings) == 0 {
@@ -383,15 +396,20 @@ func (p *GitHubPoller) getPR(ctx context.Context, repo string, number int, token
 	return &detail, nil
 }
 
-func (p *GitHubPoller) countNonMergeCommits(ctx context.Context, repo string, number int, token string) (int, error) {
+func (p *GitHubPoller) inspectPRCommits(ctx context.Context, repo string, number int, token string) (int, time.Time, error) {
 	u := fmt.Sprintf("%s/repos/%s/pulls/%d/commits?per_page=100", p.apiURL(), repo, number)
 	var commits []struct {
+		Commit struct {
+			Committer struct {
+				Date string `json:"date"`
+			} `json:"committer"`
+		} `json:"commit"`
 		Parents []struct {
 			SHA string `json:"sha"`
 		} `json:"parents"`
 	}
 	if err := p.getJSON(ctx, u, token, &commits); err != nil {
-		return 0, fmt.Errorf("list PR commits %s#%d: %w", repo, number, err)
+		return 0, time.Time{}, fmt.Errorf("list PR commits %s#%d: %w", repo, number, err)
 	}
 	count := 0
 	for _, c := range commits {
@@ -399,7 +417,15 @@ func (p *GitHubPoller) countNonMergeCommits(ctx context.Context, repo string, nu
 			count++
 		}
 	}
-	return count, nil
+	var lastCommit time.Time
+	if len(commits) > 0 {
+		if raw := strings.TrimSpace(commits[len(commits)-1].Commit.Committer.Date); raw != "" {
+			if t, err := time.Parse(time.RFC3339, raw); err == nil {
+				lastCommit = t
+			}
+		}
+	}
+	return count, lastCommit, nil
 }
 
 func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token string) ([]PRFinding, bool, error) {
@@ -610,6 +636,87 @@ func isTrustedReviewer(author *reviewAuthor, association string, reviewers map[s
 	default:
 		return false
 	}
+}
+
+type issueComment struct {
+	User *struct {
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"user"`
+	AuthorAssociation string `json:"author_association"`
+	CreatedAt         string `json:"created_at"`
+	Body              string `json:"body"`
+	HTMLURL           string `json:"html_url"`
+}
+
+// prMentionRe matches an @mention of a GitHub user or team while avoiding
+// emails or package versions like foo@example.com or pkg@v1.
+var prMentionRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])@[A-Za-z0-9]`)
+
+func hasMention(body string) bool {
+	return prMentionRe.MatchString(body)
+}
+
+func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number int, since time.Time, reviewers []string, limit int, token string) ([]PRFinding, error) {
+	if limit <= 0 || since.IsZero() {
+		return nil, nil
+	}
+	u := fmt.Sprintf("%s/repos/%s/issues/%d/comments?%s", p.apiURL(), repo, number, url.Values{
+		"since":    {since.UTC().Format(time.RFC3339)},
+		"per_page": {"100"},
+	}.Encode())
+
+	var comments []issueComment
+	if err := p.getJSON(ctx, u, token, &comments); err != nil {
+		return nil, fmt.Errorf("list PR comments %s#%d: %w", repo, number, err)
+	}
+
+	reviewerSet := make(map[string]bool, len(reviewers))
+	for _, r := range reviewers {
+		reviewerSet[strings.ToLower(r)] = true
+	}
+
+	var findings []PRFinding
+	for _, c := range comments {
+		if len(findings) >= limit {
+			break
+		}
+		createdAt, err := time.Parse(time.RFC3339, strings.TrimSpace(c.CreatedAt))
+		if err != nil || !createdAt.After(since) {
+			continue
+		}
+		var author *reviewAuthor
+		if c.User != nil {
+			author = &reviewAuthor{
+				TypeName: c.User.Type,
+				Login:    c.User.Login,
+			}
+		}
+		if !isTrustedReviewer(author, c.AuthorAssociation, reviewerSet) {
+			continue
+		}
+		if hasMention(c.Body) {
+			continue
+		}
+		body := question.Sanitize(c.Body)
+		if body == "" {
+			continue
+		}
+		text := author.Login + ": " + body
+		summary := wrapUntrusted(text, MaxCheckSummaryBytes)
+		var output string
+		if len(text) > MaxCheckSummaryBytes {
+			output = wrapUntrusted(text, MaxCheckOutputBytes)
+		}
+		findings = append(findings, PRFinding{
+			Kind:       PRFindingComment,
+			Name:       wrapUntrusted(author.Login, MaxCheckNameBytes),
+			Summary:    summary,
+			Output:     output,
+			DetailsURL: sanitizeCheckURL(c.HTMLURL),
+		})
+	}
+	return findings, nil
 }
 
 func formatReviewComment(c reviewComment) string {

@@ -64,6 +64,8 @@ import "github.com/pdeslaur/hl/schema"
 	includeConflicts: *true | bool
 	// Report unresolved review threads from trusted reviewers as findings.
 	includeReviews: *true | bool
+	// Report trusted PR conversation comments posted after the last push as findings.
+	includeComments: *false | bool
 	// Optional GitHub username allowlist for trusted reviewers (case-insensitive).
 	// When unset, repo owners, members, and collaborators are trusted.
 	reviewers?: [...(string & != "")]

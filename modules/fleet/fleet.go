@@ -68,6 +68,7 @@ type GitHubPRsTrigger struct {
 	IncludeCI        *bool    `json:"includeCI,omitempty"`
 	IncludeConflicts *bool    `json:"includeConflicts,omitempty"`
 	IncludeReviews   *bool    `json:"includeReviews,omitempty"`
+	IncludeComments  *bool    `json:"includeComments,omitempty"`
 	Reviewers        []string `json:"reviewers,omitempty"`
 }
 
