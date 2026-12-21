@@ -324,11 +324,12 @@ func TestAgyCommand(t *testing.T) {
 		o       Options
 		want    []string
 	}{
-		"no model":  {base, Options{}, []string{"agy", "-p", "Fix #7", "--mode", "auto"}},
-		"model":     {base, Options{Model: "gemini-3-pro"}, []string{"agy", "-p", "Fix #7", "--mode", "auto", "--model", "gemini-3-pro"}},
-		"finishing": {base, Options{FinishFile: "/run/hl-agents/finish/finished"}, []string{"agy", "-p", "Fix #7", "--mode", "auto"}},
+		"no model":  {base, Options{}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions"}},
+		"model":     {base, Options{Model: "gemini-3-pro"}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions", "--model", "gemini-3-pro"}},
+		"finishing": {base, Options{FinishFile: "/run/hl-agents/finish/finished"}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions"}},
 		"own mode":  {[]string{"agy", "--mode", "plan", "-p"}, Options{}, []string{"agy", "--mode", "plan", "-p", "Fix #7"}},
 		"own mode=": {[]string{"agy", "--mode=plan", "-p"}, Options{}, []string{"agy", "--mode=plan", "-p", "Fix #7"}},
+		"own skip":  {[]string{"agy", "--dangerously-skip-permissions", "-p"}, Options{}, []string{"agy", "--dangerously-skip-permissions", "-p", "Fix #7"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := cli.Command(tc.command, "Fix #7", tc.o)
