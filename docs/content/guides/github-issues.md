@@ -67,7 +67,7 @@ agents: "issues": {
 
 **The sign-in token comes from the host.** Copy `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` from a machine where you signed in to `agy`. `agy` also needs an empty `antigravity-oauth-token-unified-session` file next to it, which the image provides.
 
-**`agy` agents can't do everything Claude Code agents can.** `hl check` fails if an `agy` agent has a `questionIdentity`. Its [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) must use plan `"google"`.
+**`agy` agents support [`questionIdentity`]({{< relref "/guides/questions" >}}) and Google usage limits.** With `questionIdentity`, `hl-agentd` mounts the MCP config at `/root/.gemini/config/mcp_config.json`, allows `ask_question` via `--settings`, and appends the question instructions to the prompt. An `agy` agent's [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) must use plan `"google"`.
 
 > [!NOTE]
 > This page describes the `main` branch. In v0.2.0, the latest release, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.

@@ -284,6 +284,8 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 		"same as stsIdentity": {Agent{STSIdentity: "agents", QuestionIdentity: "agents", Trigger: trigger}, "must differ from stsIdentity"},
 		"without a trigger":   {Agent{STSIdentity: "agents", QuestionIdentity: "questions"}, "needs a githubIssues trigger"},
 		"valid":               {Agent{STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
+		"agy valid":           {Agent{CLI: "agy", Command: []string{"agy", "-p"}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
+		"agy with --settings": {Agent{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, "must not pass --settings"},
 		"off":                 {Agent{STSIdentity: "agents"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

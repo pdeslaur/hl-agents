@@ -298,6 +298,26 @@ func TestAgyCommand(t *testing.T) {
 	if files, err := cli.GuestFiles(Options{}); err != nil || len(files) != 0 {
 		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
+	files, err := cli.GuestFiles(Options{Questions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawMCP, ok := files["/root/.gemini/config/mcp_config.json"]
+	if len(files) != 1 || !ok {
+		t.Fatalf("GuestFiles(Questions) keys = %v", files)
+	}
+	var mcpConfig struct {
+		MCPServers map[string]struct {
+			Command string
+			Args    []string
+		}
+	}
+	if err := json.Unmarshal(rawMCP, &mcpConfig); err != nil {
+		t.Fatal(err)
+	}
+	if s := mcpConfig.MCPServers["hl-agents"]; len(mcpConfig.MCPServers) != 1 || s.Command != "/run/hl-agents/bin/hl-agentd" || !slices.Equal(s.Args, []string{"mcp"}) {
+		t.Errorf("mcp config = %+v", mcpConfig)
+	}
 	base := []string{"agy", "-p"}
 	for name, tc := range map[string]struct {
 		command []string
@@ -317,11 +337,32 @@ func TestAgyCommand(t *testing.T) {
 			}
 		})
 	}
+	// Questions: instructions appended to prompt, tool allowed via --settings.
+	got, err := cli.Command(base, "Fix #7", Options{Model: "gemini-3-pro", Questions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPrefix := []string{"agy", "-p", "Fix #7\n\n" + question.Instructions, "--mode", "auto", "--model", "gemini-3-pro", "--settings"}
+	if len(got) != len(wantPrefix)+1 || !slices.Equal(got[:len(wantPrefix)], wantPrefix) {
+		t.Fatalf("Command(Questions) = %q", got)
+	}
+	var settings struct {
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(got[len(wantPrefix)]), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(settings.Permissions.Allow, []string{"mcp(hl-agents/ask_question)"}) {
+		t.Errorf("settings = %+v", settings)
+	}
 	if !slices.Equal(base, []string{"agy", "-p"}) {
 		t.Errorf("Command() changed its input to %q", base)
 	}
 	if _, err := cli.Command(base, "", Options{}); err == nil || !strings.Contains(err.Error(), "needs a prompt") {
 		t.Errorf("Command() without a prompt = %v", err)
+	}
+	if _, err := cli.Command(base, "", Options{Questions: true}); err == nil || !strings.Contains(err.Error(), "needs a prompt") {
+		t.Errorf("Command(Questions) without a prompt = %v", err)
 	}
 }
 
@@ -332,17 +373,20 @@ func TestAgyCheck(t *testing.T) {
 		o       Options
 		want    string
 	}{
-		"nothing":            {[]string{"agy", "-p"}, Options{}, ""},
-		"model":              {[]string{"agy", "-p"}, Options{Model: "gemini-3-pro"}, ""},
-		"finishing":          {[]string{"agy", "-p"}, Options{FinishFile: "/run/hl-agents/finish/finished"}, ""},
-		"no command":         {nil, Options{}, "ends with -p"},
-		"no -p":              {[]string{"agy"}, Options{}, "ends with -p"},
-		"-p not last":        {[]string{"agy", "-p", "--mode", "auto"}, Options{}, "ends with -p"},
-		"model and --model":  {[]string{"agy", "--model", "x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
-		"model and --model=": {[]string{"agy", "--model=x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
-		"flag as model":      {[]string{"agy", "-p"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},
-		"usage plan":         {[]string{"agy", "-p"}, Options{UsagePlan: usage.PlanClaude}, `can't report usage for plan "claude"`},
-		"questions":          {[]string{"agy", "-p"}, Options{Questions: true}, "can't ask questions"},
+		"nothing":                   {[]string{"agy", "-p"}, Options{}, ""},
+		"model":                     {[]string{"agy", "-p"}, Options{Model: "gemini-3-pro"}, ""},
+		"finishing":                 {[]string{"agy", "-p"}, Options{FinishFile: "/run/hl-agents/finish/finished"}, ""},
+		"no command":                {nil, Options{}, "ends with -p"},
+		"no -p":                     {[]string{"agy"}, Options{}, "ends with -p"},
+		"-p not last":               {[]string{"agy", "-p", "--mode", "auto"}, Options{}, "ends with -p"},
+		"model and --model":         {[]string{"agy", "--model", "x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
+		"model and --model=":        {[]string{"agy", "--model=x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
+		"flag as model":             {[]string{"agy", "-p"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},
+		"usage plan":                {[]string{"agy", "-p"}, Options{UsagePlan: usage.PlanClaude}, `can't report usage for plan "claude"`},
+		"questions":                 {[]string{"agy", "-p"}, Options{Questions: true}, ""},
+		"--settings, no questions":  {[]string{"agy", "--settings", "{}", "-p"}, Options{}, ""},
+		"questions and --settings":  {[]string{"agy", "--settings", "{}", "-p"}, Options{Questions: true}, "must not pass --settings"},
+		"questions and --settings=": {[]string{"agy", "--settings={}", "-p"}, Options{Questions: true}, "must not pass --settings"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := cli.Check(tc.command, tc.o)
