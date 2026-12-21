@@ -32,6 +32,9 @@ func TestClaudeCommand(t *testing.T) {
 	if got := cli.SkillsPath(); got != "/root/.claude/skills" {
 		t.Errorf("SkillsPath() = %q", got)
 	}
+	if files, err := cli.GuestFiles(Options{Questions: true}); err != nil || len(files) != 0 {
+		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
+	}
 
 	// Nothing asked: the command and prompt, as they are.
 	base := []string{"claude", "-p"}
@@ -291,6 +294,9 @@ func TestAgyCommand(t *testing.T) {
 	}
 	if got := cli.SkillsPath(); got != "/root/.gemini/antigravity-cli/skills" {
 		t.Errorf("SkillsPath() = %q", got)
+	}
+	if files, err := cli.GuestFiles(Options{}); err != nil || len(files) != 0 {
+		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
 	base := []string{"agy", "-p"}
 	for name, tc := range map[string]struct {

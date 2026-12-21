@@ -44,6 +44,9 @@ type CLI interface {
 	// skills, one folder per skill holding its SKILL.md. It's empty when the
 	// CLI can't be given skills.
 	SkillsPath() string
+	// GuestFiles returns read-only files the CLI needs in the guest for a run
+	// with options o, keyed by their absolute guest path.
+	GuestFiles(o Options) (map[string][]byte, error)
 }
 
 // Lookup returns the CLI named name, Claude Code when it's empty.

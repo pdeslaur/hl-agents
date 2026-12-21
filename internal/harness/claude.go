@@ -19,6 +19,8 @@ func (claudeCode) TranscriptPath() string { return "/root/.claude/projects" }
 
 func (claudeCode) SkillsPath() string { return "/root/.claude/skills" }
 
+func (claudeCode) GuestFiles(Options) (map[string][]byte, error) { return nil, nil }
+
 func (claudeCode) Check(command []string, o Options) error {
 	if o.Model != "" {
 		if strings.HasPrefix(o.Model, "-") {

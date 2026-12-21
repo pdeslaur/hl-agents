@@ -22,6 +22,8 @@ func (agy) TranscriptPath() string { return "/root/.gemini/antigravity-cli/brain
 // SkillsPath is the folder of skills only the CLI reads, ahead of any other.
 func (agy) SkillsPath() string { return "/root/.gemini/antigravity-cli/skills" }
 
+func (agy) GuestFiles(Options) (map[string][]byte, error) { return nil, nil }
+
 // Check rejects what agy can't do: report usage or ask questions. hl-agentd
 // checks the Google plan's usage itself, so that needs no report. FinishFile
 // is accepted and needs nothing: with -p, agy exits once it's done, which

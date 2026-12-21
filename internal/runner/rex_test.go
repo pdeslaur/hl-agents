@@ -508,3 +508,48 @@ func TestRexKrunRunnerRejectsBadSkillPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestRexKrunRunnerFiles(t *testing.T) {
+	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{
+		Label: "x",
+		Image: "img",
+		Files: []FileMount{
+			{HostPath: "/var/lib/hl-agents/state/files/x-1/0", GuestPath: "/root/.gemini/antigravity-cli/mcp_config.json"},
+			{HostPath: "/var/lib/hl-agents/state/files/x-1/1", GuestPath: "/etc/agent/extra.json"},
+		},
+	}, "")
+	img := slices.Index(args, "img")
+	for _, want := range []string{
+		"/var/lib/hl-agents/state/files/x-1/0:/root/.gemini/antigravity-cli/mcp_config.json:ro,Z",
+		"/var/lib/hl-agents/state/files/x-1/1:/etc/agent/extra.json:ro,Z",
+	} {
+		if j := slices.Index(args, want); j < 1 || args[j-1] != "-v" || j > img {
+			t.Errorf("missing read-only file mount %q before the image: %v", want, args)
+		}
+	}
+
+	for _, a := range (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "") {
+		if strings.Contains(a, "files") {
+			t.Errorf("unexpected file mount without files: %q", a)
+		}
+	}
+}
+
+func TestRexKrunRunnerRejectsBadFilePaths(t *testing.T) {
+	for _, m := range []FileMount{
+		{HostPath: "relative", GuestPath: "/root/.config/a.json"},
+		{HostPath: "/state/files/0", GuestPath: "relative/a.json"},
+		{HostPath: "/state/files/0", GuestPath: "/root/.config/../a.json"},
+		{HostPath: "/state/files/0", GuestPath: "/"},
+		{HostPath: "/state/files/0:1", GuestPath: "/root/.config/a.json"},
+		{HostPath: "/state/files/0", GuestPath: "/root/.config/a,rw"},
+	} {
+		_, err := (&RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
+			t.Fatal("rex called with a bad file mount")
+			return nil, 0, nil
+		}}).Run(context.Background(), RunRequest{Label: "x", Image: "img", Files: []FileMount{m}})
+		if !errors.Is(err, ErrNotStarted) {
+			t.Errorf("Run(%+v) = %v, want ErrNotStarted", m, err)
+		}
+	}
+}
