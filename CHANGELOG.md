@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.4.0](https://github.com/pdeslaur/hl-agents/compare/v0.3.0...v0.4.0) (2026-12-21)
+
+
+### Features
+
+* **dispatcher:** close an agent's session when it finishes ([#61](https://github.com/pdeslaur/hl-agents/issues/61)) ([29140c1](https://github.com/pdeslaur/hl-agents/commit/29140c112b01615947dbff0db070989463206e69))
+* **dispatcher:** end the session once the agent asks its question ([#70](https://github.com/pdeslaur/hl-agents/issues/70)) ([3c701ba](https://github.com/pdeslaur/hl-agents/commit/3c701baef7cfb2427ef8f63f35ad404a16ab6224))
+* **dispatcher:** let agents use more of a usage window as it nears its reset ([#54](https://github.com/pdeslaur/hl-agents/issues/54)) ([9835288](https://github.com/pdeslaur/hl-agents/commit/9835288f35dba496f0bb991653c95590063d4367))
+* **dispatcher:** serve an ask_question MCP tool inside the guest ([#69](https://github.com/pdeslaur/hl-agents/issues/69)) ([b1322ca](https://github.com/pdeslaur/hl-agents/commit/b1322ca8d1186c86e1b6bfdb62cab238947ab921))
+* **dispatcher:** stop agy agents at the Google plan's usage limit ([#76](https://github.com/pdeslaur/hl-agents/issues/76)) ([db37115](https://github.com/pdeslaur/hl-agents/commit/db37115263bfbb6945996494fcae3a8f13c0ec1b))
+* **fleet:** choose the model for each agent ([#57](https://github.com/pdeslaur/hl-agents/issues/57)) ([1fb2517](https://github.com/pdeslaur/hl-agents/commit/1fb2517dbc59888797c0faa1fe9154c038531f04))
+* **fleet:** give agents skills from the config ([#64](https://github.com/pdeslaur/hl-agents/issues/64)) ([7d2ba03](https://github.com/pdeslaur/hl-agents/commit/7d2ba0385888764f517e99a4ff4be5b7e2cdc157)), closes [#47](https://github.com/pdeslaur/hl-agents/issues/47)
+* **harness:** run agents with agy ([#74](https://github.com/pdeslaur/hl-agents/issues/74)) ([da88ceb](https://github.com/pdeslaur/hl-agents/commit/da88cebec8f8fa52d3f01e279e8165967ad25325))
+* **question:** post questions with numbered options and map /answer N to an option ([#68](https://github.com/pdeslaur/hl-agents/issues/68)) ([8ce723d](https://github.com/pdeslaur/hl-agents/commit/8ce723d64f5b2eaf22ff0d354be9269a3f73d9a7))
+* **reconcile:** add includeBlocked option to githubIssues trigger ([#62](https://github.com/pdeslaur/hl-agents/issues/62)) ([de3abd9](https://github.com/pdeslaur/hl-agents/commit/de3abd98809227ce96e7370424ccfd62aafe9431))
+* **reconcile:** skip issues with open blockers or sub-issues ([#56](https://github.com/pdeslaur/hl-agents/issues/56)) ([3468477](https://github.com/pdeslaur/hl-agents/commit/3468477e8539555f154f1711cb19cfddae22b2a0))
+* **usage:** parse the Google plan's agy usage report ([#75](https://github.com/pdeslaur/hl-agents/issues/75)) ([8f7b725](https://github.com/pdeslaur/hl-agents/commit/8f7b725c77148d8d9ecdb822b35dec8d25b74813))
+
+
+### Bug Fixes
+
+* **dispatcher:** don't count a run as an attempt if the agent never started ([#63](https://github.com/pdeslaur/hl-agents/issues/63)) ([36ae323](https://github.com/pdeslaur/hl-agents/commit/36ae323397904c317fd6e1e29e418c4d2aa456c5)), closes [#43](https://github.com/pdeslaur/hl-agents/issues/43)
+* **reconcile:** don't re-dispatch an issue whose agent PR already merged ([#67](https://github.com/pdeslaur/hl-agents/issues/67)) ([96349be](https://github.com/pdeslaur/hl-agents/commit/96349be33f4e64dea3a05bffc976a10760484afc)), closes [#51](https://github.com/pdeslaur/hl-agents/issues/51)
+* **runner:** don't let attached clients keep finished sessions open ([#66](https://github.com/pdeslaur/hl-agents/issues/66)) ([ba56ee2](https://github.com/pdeslaur/hl-agents/commit/ba56ee293d13881fb96dd986cb0279545ee36055))
+* **worktree:** give each agent its own worktree and replace leftovers ([#65](https://github.com/pdeslaur/hl-agents/issues/65)) ([295816b](https://github.com/pdeslaur/hl-agents/commit/295816b53c4eb87e1bb9940560c789074ef1da40))
+
 ## [0.3.0](https://github.com/pdeslaur/hl-agents/compare/v0.2.0...v0.3.0) (2026-12-20)
 
 
