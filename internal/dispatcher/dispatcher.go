@@ -49,6 +49,10 @@ type DispatchRequest struct {
 	// pathWork is the path and tree SHA from a githubPaths trigger, recorded
 	// once the run succeeds.
 	pathWork *reconcile.PathWork
+	// branch is the existing remote branch to check out when checkoutExisting
+	// is set.
+	branch           string
+	checkoutExisting bool
 }
 
 // RunRecord tracks the lifecycle and outcome of a dispatched microVM run.
@@ -515,6 +519,9 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		Async:  async,
 		prompt: prompt,
 
+		branch:           item.Branch,
+		checkoutExisting: item.CheckoutExisting,
+
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 		issue:      issueNumber(item),
 		pathWork:   pathWork,
@@ -560,9 +567,11 @@ type preparedRun struct {
 	ttl     time.Duration
 	// closeAfter is how long the run stays finished before its session is
 	// closed, zero when closing is off.
-	closeAfter time.Duration
-	issue    int
-	pathWork *reconcile.PathWork
+	closeAfter       time.Duration
+	issue            int
+	pathWork         *reconcile.PathWork
+	branch           string
+	checkoutExisting bool
 	// attemptKey counted the run on attemptDay, empty when it counts no
 	// attempt.
 	attemptKey string
@@ -655,17 +664,19 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	s.recordStart(rec)
 
 	return &preparedRun{
-		agent:   agent,
-		repo:    repo,
-		label:   label,
-		cli:     cli,
-		opts:    opts,
-		command: cmd,
-		prompt:  req.prompt,
-		workDir: req.WorkDir,
-		ttl:      ttl,
-		issue:    req.issue,
-		pathWork: req.pathWork,
+		agent:            agent,
+		repo:             repo,
+		label:            label,
+		cli:              cli,
+		opts:             opts,
+		command:          cmd,
+		prompt:           req.prompt,
+		workDir:          req.WorkDir,
+		ttl:              ttl,
+		issue:            req.issue,
+		pathWork:         req.pathWork,
+		branch:           req.branch,
+		checkoutExisting: req.checkoutExisting,
 
 		attemptKey: req.attemptKey,
 		attemptDay: attemptDay,
@@ -800,7 +811,11 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	if workDir == "" {
 		if p.repo != "" && s.Worktrees != nil {
 			var err error
-			workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.record.Agent, p.label, ghToken)
+			if p.checkoutExisting {
+				workDir, cleanup, err = s.Worktrees.PrepareBranch(ctx, p.repo, p.record.Agent, p.label, p.branch, ghToken)
+			} else {
+				workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.record.Agent, p.label, ghToken)
+			}
 			if err != nil {
 				s.setupFailed(ctx, p, 1, err)
 				return

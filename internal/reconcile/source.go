@@ -26,8 +26,11 @@ type WorkItem struct {
 	Repo   string
 	Label  string
 	Branch string
-	Issue  *Issue
-	Data   any
+	// CheckoutExisting checks out Branch from origin instead of cutting a
+	// fresh agent/<label> branch from the default branch.
+	CheckoutExisting bool
+	Issue            *Issue
+	Data             any
 }
 
 // Source polls an external system for the next actionable WorkItem.
