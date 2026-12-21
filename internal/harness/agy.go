@@ -57,10 +57,12 @@ func (a agy) Command(command []string, prompt string, o Options) ([]string, erro
 		return nil, errors.New(`cli "agy" needs a prompt`)
 	}
 	out := append(slices.Clone(command), prompt)
-	// auto edits files and runs commands without asking, which an
-	// unattended run needs. The command can choose another mode.
-	if !hasFlag(command, "--mode") {
-		out = append(out, "--mode", "auto")
+	// --dangerously-skip-permissions runs without asking, which an
+	// unattended run needs; the microVM is the isolation boundary. The
+	// command can choose a mode instead, and --dangerously-skip-permissions
+	// would override --mode, so only add it when neither is set.
+	if !hasFlag(command, "--mode") && !hasFlag(command, "--dangerously-skip-permissions") {
+		out = append(out, "--dangerously-skip-permissions")
 	}
 	if o.Model != "" {
 		out = append(out, "--model", o.Model)
