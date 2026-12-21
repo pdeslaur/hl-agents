@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
@@ -52,6 +53,12 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 	if o.FinishFile != "" {
 		settings["hooks"] = finishHooks(o.FinishFile)
 	}
+	if o.Questions {
+		// Allowed here rather than with --allowedTools, which takes every
+		// argument after it, so the tool works without
+		// --dangerously-skip-permissions.
+		settings["permissions"] = map[string][]string{"allow": {questionTool}}
+	}
 	if len(settings) > 0 {
 		raw, err := json.Marshal(settings)
 		if err != nil {
@@ -59,11 +66,25 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 		}
 		out = append(out, "--settings", string(raw))
 	}
-	if o.Instructions != "" {
-		out = append(out, "--append-system-prompt", o.Instructions)
+	if o.Questions {
+		raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
+			question.ServerName: map[string]any{
+				"command": question.ToolBinary,
+				"args":    []string{question.ToolCommand},
+			},
+		}})
+		if err != nil {
+			return nil, err
+		}
+		// --mcp-config takes every argument after it, so its value goes in
+		// the same argument.
+		out = append(out, "--mcp-config="+string(raw), "--append-system-prompt", question.Instructions)
 	}
 	return out, nil
 }
+
+// questionTool is the name Claude Code gives the question tool.
+const questionTool = "mcp__" + question.ServerName + "__" + question.ToolName
 
 // finishHooks report that Claude Code is finished at file. Stop runs when it
 // ends its turn: it creates file only when no background task, such as a test

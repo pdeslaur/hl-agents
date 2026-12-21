@@ -49,29 +49,40 @@ func ReadJSON(dir string) (*Draft, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse %s: data after the object", JSONFileName)
 	}
+	if err := d.Check(); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// Check trims d's question and options, and rejects d unless it has a
+// question, MinOptions to MaxOptions options of one line each, and the number
+// of one of them as its recommendation. The host and the ask_question tool
+// check with the same rules.
+func (d *Draft) Check() error {
 	d.Question = strings.TrimSpace(d.Question)
 	if d.Question == "" {
-		return nil, errors.New("the question is empty")
+		return errors.New("the question is empty")
 	}
 	if n := len(d.Options); n < MinOptions || n > MaxOptions {
-		return nil, fmt.Errorf("the question has %d options, want %d to %d", n, MinOptions, MaxOptions)
+		return fmt.Errorf("the question has %d options, want %d to %d", n, MinOptions, MaxOptions)
 	}
 	for i, o := range d.Options {
 		o = strings.TrimSpace(o)
 		switch {
 		case o == "":
-			return nil, fmt.Errorf("option %d is empty", i+1)
+			return fmt.Errorf("option %d is empty", i+1)
 		case len(o) > MaxOptionSize:
-			return nil, fmt.Errorf("option %d is longer than %d bytes", i+1, MaxOptionSize)
+			return fmt.Errorf("option %d is longer than %d bytes", i+1, MaxOptionSize)
 		case strings.ContainsAny(o, "\r\n"):
-			return nil, fmt.Errorf("option %d has more than one line", i+1)
+			return fmt.Errorf("option %d has more than one line", i+1)
 		}
 		d.Options[i] = o
 	}
 	if d.Recommendation < 1 || d.Recommendation > len(d.Options) {
-		return nil, fmt.Errorf("the recommendation is %d, want an option number from 1 to %d", d.Recommendation, len(d.Options))
+		return fmt.Errorf("the recommendation is %d, want an option number from 1 to %d", d.Recommendation, len(d.Options))
 	}
-	return &d, nil
+	return nil
 }
 
 // Contains reports whether s appears in any of d's fields.

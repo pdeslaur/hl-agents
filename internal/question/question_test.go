@@ -442,12 +442,15 @@ func (m muxTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestInstructions(t *testing.T) {
-	for _, want := range []string{EnvVar, GuestFile, "8 KiB", "## Decisions"} {
+	for _, want := range []string{ToolName, "## Decisions", "secrets"} {
 		if !strings.Contains(Instructions, want) {
 			t.Errorf("Instructions don't mention %q", want)
 		}
 	}
-	if MaxSize != 8<<10 {
-		t.Error("Instructions give the wrong size limit")
+	// The mechanics are in the tool's description, not the system prompt.
+	for _, unwanted := range []string{EnvVar, GuestFile, "rename"} {
+		if strings.Contains(Instructions, unwanted) {
+			t.Errorf("Instructions mention %q", unwanted)
+		}
 	}
 }

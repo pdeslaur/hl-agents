@@ -107,6 +107,10 @@ type Server struct {
 	// Questions keeps the questions agents asked on their issues. Agents can
 	// only ask with it and a questionIdentity.
 	Questions *question.Store
+	// ToolBinary is hl-agentd's own binary on the host, a static Linux one.
+	// It's mounted read-only in the guest of a run with questions, to serve
+	// the question tool there. Questions are off without it.
+	ToolBinary string
 	// IssueAPI posts questions and reads answers. It defaults to GitHub.
 	IssueAPI question.API
 	// questionPoll is how often a run's question file is read while it's
@@ -796,7 +800,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	opts := p.opts
 	// Questions are only on for a run that works on an issue.
-	opts.Instructions = ""
+	opts.Questions = false
 	var usageDir string
 	if limit := p.agent.UsageLimit; limit != nil {
 		usageDir = usage.Dir(s.Config.StateDir, limit.Plan)
@@ -815,12 +819,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		proxyURL = fmt.Sprintf("http://%s:x@%s:%d", p.record.Agent, host, s.Config.ProxyPort)
 	}
 
-	var questionDir string
+	var questionDir, toolBinary string
 	stopWatch := func() {}
 	if q := s.openQuestions(ctx, p, ghToken); q != nil {
 		defer q.close(ctx)
 		questionDir = q.dir
-		opts.Instructions = question.Instructions
+		toolBinary = s.ToolBinary
+		opts.Questions = true
 		interval := s.questionPoll
 		if interval <= 0 {
 			interval = defaultQuestionPoll
@@ -882,6 +887,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		ExtraEnv: extraEnv,
 
 		QuestionDir: questionDir,
+		ToolBinary:  toolBinary,
 		FinishDir:   finishDir,
 		CloseAfter:  p.closeAfter,
 

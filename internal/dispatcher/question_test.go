@@ -271,6 +271,7 @@ func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *fak
 		Quotas:       qs,
 		GitHubAuth:   identMinter{},
 		Questions:    store,
+		ToolBinary:   "/opt/hl-agents/bin/hl-agentd",
 		IssueAPI:     gh,
 		questionPoll: time.Hour,
 		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
@@ -320,9 +321,14 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if req.QuestionDir == "" {
 		t.Fatal("no question folder mounted")
 	}
-	// The agent learns how to ask from its system prompt, not its prompt.
-	if n := len(req.Command); n < 2 || req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != question.Instructions {
-		t.Errorf("command doesn't add the question instructions: %q", req.Command)
+	// The agent asks with the tool hl-agentd's binary serves in the guest,
+	// and learns when to ask from its system prompt, not its prompt.
+	if req.ToolBinary != "/opt/hl-agents/bin/hl-agentd" {
+		t.Errorf("tool binary = %q", req.ToolBinary)
+	}
+	if n := len(req.Command); n < 3 || !strings.HasPrefix(req.Command[n-3], "--mcp-config=") ||
+		req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != question.Instructions {
+		t.Errorf("command doesn't add the question tool: %q", req.Command)
 	}
 	if !strings.HasPrefix(req.Command[0], "Work on #42.") {
 		t.Errorf("prompt isn't first: %q", req.Command)
@@ -596,16 +602,23 @@ func TestQuestionsOff(t *testing.T) {
 	for name, edit := range map[string]func(*fleet.Agent){
 		"no questionIdentity":        func(a *fleet.Agent) { a.QuestionIdentity = "" },
 		"same identity as the run's": func(a *fleet.Agent) { a.QuestionIdentity = a.STSIdentity },
+		"no tool binary":             nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			agent := questionAgent()
-			edit(&agent)
+			if edit != nil {
+				edit(&agent)
+			}
 			gh := newFakeIssues()
 			r := &askRunner{ask: "Which flag?"}
 			srv := newQuestionServer(t, t.TempDir(), agent, gh, r)
+			if edit == nil {
+				srv.ToolBinary = ""
+			}
 			reconcileOnce(t, srv)
-			if runs := r.runs(); len(runs) != 1 || runs[0].QuestionDir != "" || slices.Contains(runs[0].Command, "--append-system-prompt") {
-				t.Fatalf("runs = %+v, want one without a question folder or instructions", runs)
+			if runs := r.runs(); len(runs) != 1 || runs[0].QuestionDir != "" || runs[0].ToolBinary != "" ||
+				slices.Contains(runs[0].Command, "--append-system-prompt") || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
+				t.Fatalf("runs = %+v, want one without a question folder, tool or instructions", runs)
 			}
 			if posts, _ := gh.snapshot(); len(posts) != 0 || len(gh.tokens) != 0 {
 				t.Fatalf("GitHub used: posts %q, tokens %v", posts, gh.tokens)
@@ -620,11 +633,13 @@ func TestQuestionsOff(t *testing.T) {
 		if _, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "worker", Label: "issue-42"}); err != nil {
 			t.Fatal(err)
 		}
-		if runs := r.runs(); runs[0].QuestionDir != "" {
-			t.Fatal("a run without an issue got a question folder")
+		if runs := r.runs(); runs[0].QuestionDir != "" || runs[0].ToolBinary != "" || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
+			t.Fatal("a run without an issue got a question folder or tool")
 		}
 	})
 }
+
+func isMCPConfig(arg string) bool { return strings.HasPrefix(arg, "--mcp-config") }
 
 // writeJSON returns a write func for askRunner that writes content to the
 // run's question.json, and md, if set, to its question.md.

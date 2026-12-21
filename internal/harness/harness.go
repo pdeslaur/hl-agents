@@ -17,8 +17,10 @@ type Options struct {
 	// UsagePlan names the subscription whose usage the run reports to
 	// usage.GuestDir, none when it's empty.
 	UsagePlan string
-	// Instructions are added to the agent's system prompt.
-	Instructions string
+	// Questions gives the run the question.ToolName tool, served by
+	// question.ToolBinary in the guest, and adds question.Instructions to its
+	// system prompt.
+	Questions bool
 	// FinishFile is where the CLI reports that it's finished, in the guest:
 	// it creates the file when it has nothing left to do, and removes it when
 	// it starts working again. It reports nothing when it's empty. See

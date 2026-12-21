@@ -36,15 +36,14 @@ const GuestFile = GuestDir + "/" + FileName
 // EnvVar is the variable that tells the agent where to write its question.
 const EnvVar = "HL_AGENTS_QUESTION_FILE"
 
-// Instructions tell the agent how to ask a question. hl-agentd adds them to
-// the agent's system prompt, so prompts don't have to explain it.
-const Instructions = `You are working on a GitHub issue, and you can ask its maintainers one question about it.
+// Instructions tell the agent when to ask a question with the ask_question
+// tool. hl-agentd adds them to the agent's system prompt, so prompts don't
+// have to explain it. The tool's description says how it works.
+const Instructions = `You are working on a GitHub issue, and you can ask its maintainers one question about it with the ` + ToolName + ` tool.
 
-Ask only when you can't go on without a decision that's theirs to make, such as a choice between designs or a scope you'd otherwise guess at. Don't ask about something you can find out from the code, the issue or the tools you have.
+Ask only when you can't go on without a decision that's theirs to make, such as a choice between designs or a scope you'd otherwise guess at. Don't ask about something you can find out from the code, the issue or the tools you have. Ask one question only: say what you found, list the options and give your recommendation. Then stop working on the issue and end the session, without pushing or opening a pull request.
 
-To ask, write the question in Markdown to the file named by the ` + EnvVar + ` environment variable (` + GuestFile + `). Write it to another file in the same folder first, then rename it, so it's never read half-written. Keep it under 8 KiB and ask one question only: say what you found, list the options and give your recommendation. Then stop working on the issue and end the session, without pushing or opening a pull request.
-
-hl-agents posts the question as a comment on the issue, where anyone who can read the issue can see it. Never include secrets, tokens, credentials, private data or long logs. Mentions don't notify anyone.
+The question is posted as a comment on the issue, where anyone who can read the issue can see it. Never include secrets, tokens, credentials, private data or long logs.
 
 When a maintainer answers, a fresh run starts on the issue, and the answer is in the issue's description under "## Decisions". Follow the decisions recorded there.`
 

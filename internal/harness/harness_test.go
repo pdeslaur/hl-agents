@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
@@ -43,27 +44,79 @@ func TestClaudeCommand(t *testing.T) {
 		t.Errorf("Command() without a prompt = %q, %v", got, err)
 	}
 
-	// Everything asked: options after the prompt, each value one argument.
-	got, err = cli.Command(base, "Fix #7", Options{Model: "opus", UsagePlan: usage.PlanClaude, Instructions: "Ask; don't guess"})
+	// Usage only: the status line in --settings, and no question tool.
+	got, err = cli.Command(base, "Fix #7", Options{Model: "opus", UsagePlan: usage.PlanClaude})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 9 || !slices.Equal(got[:5], []string{"claude", "-p", "Fix #7", "--model", "opus"}) ||
-		got[5] != "--settings" || got[7] != "--append-system-prompt" || got[8] != "Ask; don't guess" {
+	if len(got) != 7 || !slices.Equal(got[:5], []string{"claude", "-p", "Fix #7", "--model", "opus"}) || got[5] != "--settings" {
 		t.Fatalf("Command() = %q", got)
 	}
-	var settings struct {
-		StatusLine struct{ Type, Command string }
+	settings := claudeSettings(t, got[6])
+	if settings.StatusLine.Type != "command" || settings.StatusLine.Command != usage.StatusLineCommand || len(settings.Permissions.Allow) != 0 {
+		t.Errorf("settings = %+v", settings)
 	}
-	if err := json.Unmarshal([]byte(got[6]), &settings); err != nil {
+
+	// Questions only: the tool allowed in --settings, its server in
+	// --mcp-config, both one argument each, then the policy.
+	got, err = cli.Command(base, "Fix #7", Options{Questions: true})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.StatusLine.Type != "command" || settings.StatusLine.Command != usage.StatusLineCommand {
+	if len(got) != 8 || !slices.Equal(got[:4], []string{"claude", "-p", "Fix #7", "--settings"}) ||
+		got[6] != "--append-system-prompt" || got[7] != question.Instructions {
+		t.Fatalf("Command() = %q", got)
+	}
+	settings = claudeSettings(t, got[4])
+	if settings.StatusLine.Command != "" || !slices.Equal(settings.Permissions.Allow, []string{"mcp__hl-agents__ask_question"}) {
+		t.Errorf("settings = %+v", settings)
+	}
+	mcp, ok := strings.CutPrefix(got[5], "--mcp-config=")
+	if !ok {
+		t.Fatalf("no --mcp-config=: %q", got[5])
+	}
+	var config struct {
+		MCPServers map[string]struct {
+			Command string
+			Args    []string
+		}
+	}
+	if err := json.Unmarshal([]byte(mcp), &config); err != nil {
+		t.Fatal(err)
+	}
+	if s := config.MCPServers["hl-agents"]; len(config.MCPServers) != 1 || s.Command != "/run/hl-agents/bin/hl-agentd" || !slices.Equal(s.Args, []string{"mcp"}) {
+		t.Errorf("mcp config = %+v", config)
+	}
+
+	// Both: one --settings that merges them.
+	got, err = cli.Command(base, "Fix #7", Options{UsagePlan: usage.PlanClaude, Questions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 8 || got[3] != "--settings" {
+		t.Fatalf("Command() = %q", got)
+	}
+	settings = claudeSettings(t, got[4])
+	if settings.StatusLine.Command != usage.StatusLineCommand || len(settings.Permissions.Allow) != 1 {
 		t.Errorf("settings = %+v", settings)
 	}
 	if !slices.Equal(base, []string{"claude", "-p"}) {
 		t.Errorf("Command() changed its input to %q", base)
 	}
+}
+
+type claudeSettingsJSON struct {
+	StatusLine  struct{ Type, Command string }
+	Permissions struct{ Allow []string }
+}
+
+func claudeSettings(t *testing.T, raw string) claudeSettingsJSON {
+	t.Helper()
+	var s claudeSettingsJSON
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func TestClaudeCheck(t *testing.T) {
@@ -81,7 +134,7 @@ func TestClaudeCheck(t *testing.T) {
 		"flag as model":      {[]string{"claude"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},
 		"claude plan":        {[]string{"claude"}, Options{UsagePlan: usage.PlanClaude}, ""},
 		"other plan":         {[]string{"claude"}, Options{UsagePlan: "gemini"}, `can't report usage for plan "gemini"`},
-		"instructions":       {[]string{"claude"}, Options{Instructions: "Ask"}, ""},
+		"questions":          {[]string{"claude"}, Options{Questions: true}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := cli.Check(tc.command, tc.o)
