@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/chainguard-dev/clog"
+	"github.com/pdeslaur/hl-agents/internal/question"
 )
 
 // DefaultMaxPRCommits is the default non-merge commit cap for githubPRs.
@@ -20,6 +21,7 @@ const DefaultMaxPRCommits = 5
 const (
 	PRFindingCIFailure     = "ci_failure"
 	PRFindingMergeConflict = "merge_conflict"
+	PRFindingReviewThread  = "review_thread"
 )
 
 // Bounds on untrusted CI check text before it reaches an agent prompt.
@@ -45,8 +47,8 @@ type PullRequest struct {
 }
 
 // PRFinding describes one actionable problem on an open pull request.
-// Untrusted CI check text in Name, Summary, and Output is bounded in length
-// and wrapped in <untrusted-content>...</untrusted-content>.
+// Untrusted CI check and review thread text in Name, Summary, and Output is
+// bounded in length and wrapped in <untrusted-content>...</untrusted-content>.
 type PRFinding struct {
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
@@ -82,6 +84,13 @@ type PRFilter struct {
 	IncludeCI bool
 	// IncludeConflicts reports merge conflicts as findings.
 	IncludeConflicts bool
+	// IncludeReviews reports unresolved review threads from trusted reviewers
+	// as findings.
+	IncludeReviews bool
+	// Reviewers, when non-empty, restricts trusted reviewers to these GitHub
+	// logins (case-insensitive). When empty, OWNER, MEMBER, and COLLABORATOR
+	// associations are trusted.
+	Reviewers []string
 }
 
 // PRRunLabel returns the worktree/session/attempt label for a pull request number.
@@ -91,7 +100,8 @@ func PRRunLabel(number int) string {
 
 // GitHubPRsSource implements Source by polling open pull requests across the
 // agent's configured repositories and returning a WorkItem only when a non-fork
-// PR has failed CI checks or a merge conflict.
+// PR has failed CI checks, merge conflicts, or unresolved review threads from
+// trusted reviewers.
 type GitHubPRsSource struct {
 	Filter PRFilter
 	Poller *GitHubPoller
@@ -182,8 +192,9 @@ type prDetail struct {
 }
 
 // NextPR returns the oldest open non-fork pull request in repo matching filter
-// that has actionable findings (failed CI checks or merge conflicts), whose
-// mergeability is known and whose CI checks are not pending.
+// that has actionable findings (failed CI checks, merge conflicts, or
+// unresolved review threads from trusted reviewers), whose mergeability is
+// known and whose CI checks are not pending.
 // It returns (nil, nil, nil) when no actionable pull request exists.
 func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter, token string, skip SkipFunc) (*PullRequest, []PRFinding, error) {
 	if repo == "" {
@@ -303,6 +314,14 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 				continue
 			}
 			findings = append(findings, ciFindings...)
+		}
+
+		if filter.IncludeReviews && len(findings) < MaxPRFindings {
+			reviewFindings, err := p.unresolvedReviewThreads(ctx, repo, item.Number, filter.Reviewers, MaxPRFindings-len(findings), token)
+			if err != nil {
+				return nil, nil, err
+			}
+			findings = append(findings, reviewFindings...)
 		}
 
 		if len(findings) == 0 {
@@ -449,6 +468,160 @@ func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token str
 		})
 	}
 	return findings, false, nil
+}
+
+const reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 50) {
+        nodes {
+          isResolved
+          path
+          line
+          comments(last: 20) {
+            nodes {
+              author {
+                __typename
+                login
+              }
+              authorAssociation
+              body
+              url
+            }
+          }
+        }
+      }
+    }
+  }
+}`
+
+type reviewAuthor struct {
+	TypeName string `json:"__typename"`
+	Login    string `json:"login"`
+}
+
+type reviewComment struct {
+	Author            *reviewAuthor `json:"author"`
+	AuthorAssociation string        `json:"authorAssociation"`
+	Body              string        `json:"body"`
+	URL               string        `json:"url"`
+}
+
+func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string, number int, reviewers []string, limit int, token string) ([]PRFinding, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || owner == "" || name == "" {
+		return nil, fmt.Errorf("invalid repo %q", repo)
+	}
+
+	var resp struct {
+		Repository *struct {
+			PullRequest *struct {
+				ReviewThreads struct {
+					Nodes []struct {
+						IsResolved bool   `json:"isResolved"`
+						Path       string `json:"path"`
+						Line       *int   `json:"line"`
+						Comments   struct {
+							Nodes []reviewComment `json:"nodes"`
+						} `json:"comments"`
+					} `json:"nodes"`
+				} `json:"reviewThreads"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	err := p.postGraphQL(ctx, token, reviewThreadsQuery, map[string]any{
+		"owner":  owner,
+		"name":   name,
+		"number": number,
+	}, &resp)
+	if err != nil {
+		return nil, fmt.Errorf("list review threads %s#%d: %w", repo, number, err)
+	}
+	if resp.Repository == nil || resp.Repository.PullRequest == nil {
+		return nil, nil
+	}
+
+	reviewerSet := make(map[string]bool, len(reviewers))
+	for _, r := range reviewers {
+		reviewerSet[strings.ToLower(r)] = true
+	}
+
+	var findings []PRFinding
+	for _, th := range resp.Repository.PullRequest.ReviewThreads.Nodes {
+		if len(findings) >= limit {
+			break
+		}
+		if th.IsResolved || len(th.Comments.Nodes) == 0 {
+			continue
+		}
+		last := th.Comments.Nodes[len(th.Comments.Nodes)-1]
+		if !isTrustedReviewer(last.Author, last.AuthorAssociation, reviewerSet) {
+			continue
+		}
+
+		loc := strings.TrimSpace(th.Path)
+		if loc != "" && th.Line != nil && *th.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", loc, *th.Line)
+		}
+		if loc == "" {
+			loc = "review-thread"
+		}
+
+		lastText := formatReviewComment(last)
+		summary := wrapUntrusted(lastText, MaxCheckSummaryBytes)
+		var output string
+		if len(th.Comments.Nodes) > 1 || len(lastText) > MaxCheckSummaryBytes {
+			parts := make([]string, 0, len(th.Comments.Nodes))
+			for _, c := range th.Comments.Nodes {
+				if s := formatReviewComment(c); s != "" {
+					parts = append(parts, s)
+				}
+			}
+			output = wrapUntrusted(strings.Join(parts, "\n\n"), MaxCheckOutputBytes)
+		}
+
+		findings = append(findings, PRFinding{
+			Kind:       PRFindingReviewThread,
+			Name:       wrapUntrusted(loc, MaxCheckNameBytes),
+			Summary:    summary,
+			Output:     output,
+			DetailsURL: sanitizeCheckURL(last.URL),
+		})
+	}
+	return findings, nil
+}
+
+func isTrustedReviewer(author *reviewAuthor, association string, reviewers map[string]bool) bool {
+	if author == nil || author.Login == "" {
+		return false
+	}
+	if strings.EqualFold(author.TypeName, "Bot") {
+		return false
+	}
+	if len(reviewers) > 0 {
+		return reviewers[strings.ToLower(author.Login)]
+	}
+	switch strings.ToUpper(association) {
+	case "OWNER", "MEMBER", "COLLABORATOR":
+		return true
+	default:
+		return false
+	}
+}
+
+func formatReviewComment(c reviewComment) string {
+	author := "unknown"
+	if c.Author != nil && c.Author.Login != "" {
+		author = c.Author.Login
+	}
+	body := question.Sanitize(c.Body)
+	if body == "" {
+		return author + ":"
+	}
+	return author + ": " + body
 }
 
 var untrustedTagRe = regexp.MustCompile(`(?i)<(/?)untrusted-content>`)

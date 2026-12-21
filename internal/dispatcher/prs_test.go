@@ -54,6 +54,8 @@ func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
 					"conclusion": "` + ciConclusion + `",
 					"output": {"title": "Test failed", "summary": "boom"}
 				}]}`)
+			case "/graphql":
+				_, _ = rec.WriteString(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
 			default:
 				http.NotFound(rec, r)
 			}

@@ -67,6 +67,8 @@ type GitHubPRsTrigger struct {
 	MaxCommits       int      `json:"maxCommits,omitempty"`
 	IncludeCI        *bool    `json:"includeCI,omitempty"`
 	IncludeConflicts *bool    `json:"includeConflicts,omitempty"`
+	IncludeReviews   *bool    `json:"includeReviews,omitempty"`
+	Reviewers        []string `json:"reviewers,omitempty"`
 }
 
 // Trigger mirrors #Trigger in fleet.cue.

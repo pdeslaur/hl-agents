@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -11,6 +13,7 @@ import (
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
+	"github.com/pdeslaur/hl/modules/moduletest"
 )
 
 func TestRender(t *testing.T) {
@@ -417,5 +420,61 @@ func TestRenderChecksTrigger(t *testing.T) {
 				t.Fatalf("Render() err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestGitHubPRsTriggerCUESchema(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "cue.mod", "pkg", "github.com", "pdeslaur", "hl"), hl.CUE); err != nil {
+		t.Fatalf("copy hl CUE: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cue.mod", "module.cue"), []byte("module: \"example.com/test\"\nlanguage: version: \"v0.17.0\"\n"), 0o644); err != nil {
+		t.Fatalf("write module.cue: %v", err)
+	}
+	src, err := os.ReadFile("fleet.cue")
+	if err != nil {
+		t.Fatalf("read fleet.cue: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fleet.cue"), src, 0o644); err != nil {
+		t.Fatalf("write fleet.cue: %v", err)
+	}
+
+	def := moduletest.Definition(t, dir, "#GitHubPRsTrigger")
+
+	// Defaults: includeReviews is true and reviewers is unset.
+	var defCfg GitHubPRsTrigger
+	if err := def.Decode(&defCfg); err != nil {
+		t.Fatalf("decode defaults: %v", err)
+	}
+	if defCfg.IncludeReviews == nil || !*defCfg.IncludeReviews {
+		t.Fatalf("default IncludeReviews = %v, want true", defCfg.IncludeReviews)
+	}
+	if len(defCfg.Reviewers) != 0 {
+		t.Fatalf("default Reviewers = %v, want empty", defCfg.Reviewers)
+	}
+
+	// Explicit includeReviews: false and reviewers allowlist.
+	v := def.Unify(def.Context().CompileString(`{
+		includeReviews: false
+		reviewers: ["alice", "bob"]
+	}`))
+	if err := v.Validate(); err != nil {
+		t.Fatalf("validate explicit config: %v", err)
+	}
+	var cfg GitHubPRsTrigger
+	if err := v.Decode(&cfg); err != nil {
+		t.Fatalf("decode explicit config: %v", err)
+	}
+	if cfg.IncludeReviews == nil || *cfg.IncludeReviews {
+		t.Fatalf("IncludeReviews = %v, want false", cfg.IncludeReviews)
+	}
+	if len(cfg.Reviewers) != 2 || cfg.Reviewers[0] != "alice" || cfg.Reviewers[1] != "bob" {
+		t.Fatalf("Reviewers = %v, want [alice bob]", cfg.Reviewers)
+	}
+
+	// Empty string in reviewers is rejected by the CUE schema.
+	bad := def.Unify(def.Context().CompileString(`{reviewers: [""]}`))
+	if err := bad.Validate(); err == nil {
+		t.Fatal("expected CUE validation error for empty reviewer login")
 	}
 }
