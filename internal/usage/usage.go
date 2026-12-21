@@ -10,12 +10,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
 
 // PlanClaude is a Claude subscription, reported by Claude Code's status line.
 const PlanClaude = "claude"
+
+// PlanGoogle is a Google AI subscription, reported by agy usage --json.
+const PlanGoogle = "google"
 
 // GuestDir is where a plan's usage directory is mounted in the microVM.
 const GuestDir = "/run/hl-agents/usage"
@@ -100,6 +104,72 @@ func Read(dir string, now time.Time) ([]Window, error) {
 	}
 	add("5-hour", 5*time.Hour, report.RateLimits.FiveHour)
 	add("7-day", 7*24*time.Hour, report.RateLimits.SevenDay)
+	return windows, nil
+}
+
+// ParseGoogle returns the windows in raw, an agy usage --json report, that
+// apply to model and haven't reset at now. Gemini models use the group named
+// for Gemini, and other models the rest. With no model, every group applies,
+// so the fullest one decides. A bucket with no reset time is unused, so it
+// gives no window.
+func ParseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
+	if len(raw) > maxReportSize {
+		return nil, fmt.Errorf("usage report is larger than %d bytes", maxReportSize)
+	}
+	var report struct {
+		Command struct {
+			Data struct {
+				Groups []struct {
+					Name    string `json:"name"`
+					Buckets []struct {
+						Window            string   `json:"window"`
+						RemainingFraction *float64 `json:"remaining_fraction"`
+						ResetTime         string   `json:"reset_time"`
+					} `json:"buckets"`
+				} `json:"groups"`
+			} `json:"data"`
+		} `json:"command"`
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		return nil, fmt.Errorf("parse usage report: %w", err)
+	}
+
+	gemini := strings.HasPrefix(strings.ToLower(model), "gemini")
+	var windows []Window
+	matched := false
+	for _, g := range report.Command.Data.Groups {
+		if model != "" && strings.Contains(strings.ToLower(g.Name), "gemini") != gemini {
+			continue
+		}
+		matched = true
+		for _, b := range g.Buckets {
+			var name string
+			var length time.Duration
+			switch b.Window {
+			case "5h":
+				name, length = "5-hour", 5*time.Hour
+			case "weekly":
+				name, length = "weekly", 7*24*time.Hour
+			default:
+				continue
+			}
+			if b.RemainingFraction == nil || b.ResetTime == "" {
+				continue
+			}
+			resetsAt, err := time.Parse(time.RFC3339, b.ResetTime)
+			if err != nil || !resetsAt.After(now) || resetsAt.After(now.Add(maxWindow)) {
+				continue
+			}
+			used := min(max(100-100**b.RemainingFraction, 0), 100)
+			windows = append(windows, Window{Name: g.Name + " " + name, Length: length, UsedPercent: used, ResetsAt: resetsAt.UTC()})
+		}
+	}
+	if !matched {
+		if model == "" {
+			return nil, errors.New("usage report has no quota groups")
+		}
+		return nil, fmt.Errorf("usage report has no quota group for model %q", model)
+	}
 	return windows, nil
 }
 

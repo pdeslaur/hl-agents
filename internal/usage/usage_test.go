@@ -120,3 +120,52 @@ func TestWindowAllowed(t *testing.T) {
 		})
 	}
 }
+
+func TestParseGoogle(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	report := func(geminiReset, thirdPartyReset string) string {
+		return fmt.Sprintf(`{"command":{"data":{"groups":[
+			{"name":"Gemini Models","buckets":[
+				{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9,"reset_time":%q},
+				{"id":"gemini-5h","window":"5h","remaining_fraction":0.25,"reset_time":%q}]},
+			{"name":"Claude and GPT models","buckets":[
+				{"id":"3p-weekly","window":"weekly","remaining_fraction":0.4,"reset_time":%q},
+				{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`,
+			at(72*time.Hour), geminiReset, thirdPartyReset)
+	}
+	ok := report(at(time.Hour), at(48*time.Hour))
+
+	for _, tc := range []struct {
+		name    string
+		report  string
+		model   string
+		want    []string
+		wantErr bool
+	}{
+		{name: "gemini model", report: ok, model: "gemini-3-pro", want: []string{"Gemini Models weekly=10", "Gemini Models 5-hour=75"}},
+		{name: "other model, missing reset time", report: ok, model: "claude-opus-5-5", want: []string{"Claude and GPT models weekly=60"}},
+		{name: "no model", report: ok, want: []string{"Gemini Models weekly=10", "Gemini Models 5-hour=75", "Claude and GPT models weekly=60"}},
+		{name: "reset in the past", report: report(at(-time.Minute), at(48*time.Hour)), model: "gemini-3-pro", want: []string{"Gemini Models weekly=10"}},
+		{name: "reset too far away", report: report(at(time.Hour), at(30*24*time.Hour)), model: "gpt-6"},
+		{name: "no matching group", report: `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[]}]}}}`, model: "gpt-6", wantErr: true},
+		{name: "no groups", report: `{}`, wantErr: true},
+		{name: "empty report", report: ``, model: "gemini-3-pro", wantErr: true},
+		{name: "invalid JSON", report: `{`, model: "gemini-3-pro", wantErr: true},
+		{name: "too large", report: strings.Repeat(" ", maxReportSize+1) + ok, model: "gemini-3-pro", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGoogle([]byte(tc.report), tc.model, now)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ParseGoogle() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			var windows []string
+			for _, w := range got {
+				windows = append(windows, fmt.Sprintf("%s=%.0f", w.Name, w.UsedPercent))
+			}
+			if strings.Join(windows, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("windows = %v, want %v", windows, tc.want)
+			}
+		})
+	}
+}
