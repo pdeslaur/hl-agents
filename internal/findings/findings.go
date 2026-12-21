@@ -30,9 +30,16 @@ const GuestDir = "/run/hl-agents/findings"
 // FileName is the file the audit agent writes its findings to, in GuestDir.
 const FileName = "findings.json"
 
+// PriorFileName is the file listing open managed findings written by the host
+// before boot, in GuestDir.
+const PriorFileName = "prior.json"
+
 // GuestFile is the full path of the findings file in the microVM. Runs get it
 // as $HL_AGENTS_FINDINGS_FILE.
 const GuestFile = GuestDir + "/" + FileName
+
+// GuestPriorFile is the full path of the prior findings file in the microVM.
+const GuestPriorFile = GuestDir + "/" + PriorFileName
 
 // EnvVar is the variable that tells the agent where to write its findings.
 const EnvVar = "HL_AGENTS_FINDINGS_FILE"
@@ -64,6 +71,28 @@ type Finding struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Path  string `json:"path,omitempty"`
+}
+
+// WritePrior writes prior findings to PriorFileName in dir using the same
+// {"findings": [...]} envelope as FileName.
+func WritePrior(dir string, prior []Finding) error {
+	if prior == nil {
+		prior = []Finding{}
+	}
+	doc := struct {
+		Findings []Finding `json:"findings"`
+	}{
+		Findings: prior,
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal %s: %w", PriorFileName, err)
+	}
+	raw = append(raw, '\n')
+	if err := os.WriteFile(filepath.Join(dir, PriorFileName), raw, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", PriorFileName, err)
+	}
+	return nil
 }
 
 // ReadFile reads and validates FileName in dir, returning nil when the file

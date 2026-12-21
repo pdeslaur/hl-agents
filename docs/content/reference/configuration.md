@@ -117,6 +117,8 @@ An agent and the limits on its runs. Only `image` is always required.
 | `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/guides/questions" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. `hl-agentd` gives the agent an `ask_question` tool, served in the microVM from its own binary, and adds when to ask to its prompt. Newer than v0.2.0. |
+| `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns issue reconciliation off | The name of the octo-sts trust policy that `hl-agentd` uses to list open managed issues and reconcile an audit agent's [findings]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}) into GitHub issues after exit. Its token stays on the host. It needs a `githubPaths` trigger. Newer than v0.3.0. |
+| `issues` | [`#Issues`](#issues) | None | Settings for GitHub issues filed from audit findings. Needs `issuesIdentity` and a `githubPaths` trigger. Newer than v0.3.0. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
@@ -154,6 +156,15 @@ agents: "claude-on-agy": {
 **Set the model in one place.** `hl check` fails if `command` has `--model` too, and `hl-agentd` refuses a run whose own command has it. Without `model`, the CLI chooses, and that default can change; for an `agy` agent with a Google [`usageLimit`](#usagelimit), leaving `model` unset checks every quota group so whichever is fullest decides.
 
 **You can also deploy an agent on its own.** [`agent.#Agent`](https://github.com/pdeslaur/hl-agents/blob/main/modules/agent/agent.cue) takes the same fields, and you apply it with `hl agent apply`. This is newer than v0.2.0.
+
+## `#Issues`
+
+How `hl-agentd` files and reconciles GitHub issues for an audit agent's findings. Needs `issuesIdentity` and a `githubPaths` trigger. Newer than v0.3.0.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `maxOpenIssues` | int, 1 or more | `5` | Maximum number of open managed issues per audited path |
+| `labels` | list of non-empty strings | None | Extra labels applied to filed issues, in addition to the host's managed label (`hl:<agent>:<path>`). No default labels are added. |
 
 ## `#UsageLimit`
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ func TestExpandPaths(t *testing.T) {
 			{Path: "cmd/hl", TreeSHA: "sha-cmd-hl"},
 			{Path: "cmd/hl-agentd", TreeSHA: "sha-cmd-agentd"},
 		}
-		if !slices.Equal(got, want) {
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("ExpandPaths() = %+v, want %+v", got, want)
 		}
 	})
@@ -49,7 +50,7 @@ func TestExpandPaths(t *testing.T) {
 			{Path: "cmd", TreeSHA: "sha-cmd"},
 			{Path: "internal", TreeSHA: "sha-internal"},
 		}
-		if !slices.Equal(got, want) {
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("ExpandPaths(*) = %+v, want %+v", got, want)
 		}
 
@@ -58,7 +59,7 @@ func TestExpandPaths(t *testing.T) {
 			t.Fatalf("ExpandPaths(.) error = %v", err)
 		}
 		wantRoot := []PathWork{{Path: ".", TreeSHA: "sha-root"}}
-		if !slices.Equal(gotRoot, wantRoot) {
+		if !reflect.DeepEqual(gotRoot, wantRoot) {
 			t.Fatalf("ExpandPaths(.) = %+v, want %+v", gotRoot, wantRoot)
 		}
 	})
@@ -72,7 +73,7 @@ func TestExpandPaths(t *testing.T) {
 			{Path: "cmd/hl", TreeSHA: "sha-cmd-hl"},
 			{Path: "cmd/hl-agentd", TreeSHA: "sha-cmd-agentd"},
 		}
-		if !slices.Equal(got, want) {
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("ExpandPaths() = %+v, want %+v", got, want)
 		}
 	})

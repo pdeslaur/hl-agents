@@ -16,6 +16,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/finish"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
@@ -113,6 +114,9 @@ type Server struct {
 	ToolBinary string
 	// IssueAPI posts questions and reads answers. It defaults to GitHub.
 	IssueAPI question.API
+	// FindingsAPI lists and reconciles audit findings issues on GitHub. It
+	// defaults to findings.GitHub.
+	FindingsAPI findings.IssuesAPI
 	// questionPoll is how often a run's question file is read while it's
 	// going, defaultQuestionPoll when zero.
 	questionPoll time.Duration
@@ -481,6 +485,18 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		return nil, nil
 	}
 
+	var pathWork *reconcile.PathWork
+	if pw, ok := item.Data.(*reconcile.PathWork); ok {
+		pathWork = pw
+	}
+	if pathWork != nil && agent.IssuesIdentity != "" {
+		prior, err := s.listPriorFindings(ctx, agentName, agent, item.Repo, pathWork.Path)
+		if err != nil {
+			return nil, fmt.Errorf("list open findings for %q: %w", agentName, err)
+		}
+		pathWork.Prior = prior
+	}
+
 	prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
 		Agent:  agentName,
 		Repo:   item.Repo,
@@ -491,10 +507,6 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	})
 	if err != nil {
 		return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
-	}
-	var pathWork *reconcile.PathWork
-	if pw, ok := item.Data.(*reconcile.PathWork); ok {
-		pathWork = pw
 	}
 	return dispatch(DispatchRequest{
 		Agent:  agentName,
@@ -585,6 +597,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	if err == nil {
 		err = agent.CheckSkills()
+	}
+	if err == nil {
+		err = agent.CheckIssuesIdentity()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
@@ -899,6 +914,20 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}()
 	}
 
+	findingsDir, err := s.openFindings(p)
+	if err != nil {
+		stopWatch()
+		s.setupFailed(ctx, p, 1, fmt.Errorf("create findings folder: %w", err))
+		return
+	}
+	if findingsDir != "" {
+		defer func() {
+			if err := os.RemoveAll(findingsDir); err != nil {
+				log.Warn("remove findings folder failed", "label", p.label, "err", err)
+			}
+		}()
+	}
+
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
 		Label:    p.label,
 		Image:    p.agent.Image,
@@ -913,6 +942,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		ExtraEnv: extraEnv,
 
 		QuestionDir: questionDir,
+		FindingsDir: findingsDir,
 		ToolBinary:  toolBinary,
 		FinishDir:   finishDir,
 		CloseAfter:  p.closeAfter,
@@ -949,7 +979,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		// Closing ends the process with an error of its own, but the agent
 		// was done.
 		log.Info("closed finished session", "agent", p.record.Agent, "label", p.label, "after", p.closeAfter.String())
-		s.recordPathAudit(ctx, p)
+		s.finishPathAudit(ctx, p, findingsDir, ghToken)
 		s.finish(p.record, "succeeded", 0, nil)
 		return
 	}
@@ -957,7 +987,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		s.finish(p.record, "failed", res.ExitCode, err)
 		return
 	}
-	s.recordPathAudit(ctx, p)
+	s.finishPathAudit(ctx, p, findingsDir, ghToken)
 	s.finish(p.record, "succeeded", 0, nil)
 }
 
