@@ -52,9 +52,15 @@ type GitHubIssuesTrigger struct {
 	IncludeBlocked bool               `json:"includeBlocked,omitempty"`
 }
 
+// GitHubPathsTrigger mirrors #GitHubPathsTrigger in fleet.cue.
+type GitHubPathsTrigger struct {
+	Paths []string `json:"paths"`
+}
+
 // Trigger mirrors #Trigger in fleet.cue.
 type Trigger struct {
 	GitHubIssues *GitHubIssuesTrigger `json:"githubIssues,omitempty"`
+	GitHubPaths  *GitHubPathsTrigger  `json:"githubPaths,omitempty"`
 }
 
 // UsageLimit mirrors #UsageLimit in fleet.cue.
@@ -163,6 +169,34 @@ func (a Agent) CheckQuestionIdentity() error {
 	return nil
 }
 
+// CheckTrigger rejects a trigger that sets more than one source, sets none,
+// or has invalid githubPaths patterns.
+func (a Agent) CheckTrigger() error {
+	if a.Trigger == nil {
+		return nil
+	}
+	if a.Trigger.GitHubIssues != nil && a.Trigger.GitHubPaths != nil {
+		return fmt.Errorf("trigger must set only one of githubIssues or githubPaths")
+	}
+	if a.Trigger.GitHubIssues == nil && a.Trigger.GitHubPaths == nil {
+		return fmt.Errorf("trigger must set githubIssues or githubPaths")
+	}
+	if p := a.Trigger.GitHubPaths; p != nil {
+		if len(p.Paths) == 0 {
+			return fmt.Errorf("githubPaths trigger requires at least one path pattern")
+		}
+		for _, pat := range p.Paths {
+			if pat == "" {
+				return fmt.Errorf("githubPaths trigger contains an empty path pattern")
+			}
+			if _, err := path.Match(pat, ""); err != nil {
+				return fmt.Errorf("githubPaths trigger invalid pattern %q: %w", pat, err)
+			}
+		}
+	}
+	return nil
+}
+
 // Fleet mirrors #Fleet in fleet.cue.
 type Fleet struct {
 	User              string           `json:"user"`
@@ -212,6 +246,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			}
 		}
 		if err := a.CheckQuestionIdentity(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
+		if err := a.CheckTrigger(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 		if err := a.CheckCLI(); err != nil {

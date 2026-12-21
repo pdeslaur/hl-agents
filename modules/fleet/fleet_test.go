@@ -358,3 +358,30 @@ func TestRenderChecksSkills(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderChecksTrigger(t *testing.T) {
+	for name, tc := range map[string]struct {
+		trigger *Trigger
+		want    string
+	}{
+		"nil":          {nil, ""},
+		"issues":       {&Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}, ""},
+		"paths":        {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/*", "cmd/*"}}}, ""},
+		"both":         {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}}, "only one of githubIssues or githubPaths"},
+		"empty":        {&Trigger{}, "must set githubIssues or githubPaths"},
+		"no paths":     {&Trigger{GitHubPaths: &GitHubPathsTrigger{}}, "at least one path pattern"},
+		"empty path":   {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{""}}}, "empty path pattern"},
+		"bad glob":     {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/["}}}, "invalid pattern"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := Agent{Image: "ghcr.io/pdeslaur/agent-claude:latest", Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

@@ -179,11 +179,22 @@ For an `agy` agent, mount the host's `antigravity-oauth-token-unified` file at `
 
 ## `#Trigger`
 
-Where `hl-agentd` looks for work before it starts a run. GitHub issues are the only source.
+Where `hl-agentd` looks for work before it starts a run. Set one of `githubIssues` or `githubPaths`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | Matches every open issue | Which GitHub issues to work on |
+| `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | None | Which GitHub issues to work on |
+| `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Which repository directory paths to walk in rotation. Newer than v0.3.0. |
+
+## `#GitHubPathsTrigger`
+
+Which directories in the agent's `repos` to walk in rotation. [Walking Repository Paths]({{< relref "/guides/github-paths" >}}) explains how `hl-agentd` expands patterns and skips unchanged paths. Newer than v0.3.0.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `paths` | non-empty list of non-empty strings | *required* | Directory patterns on each repo's default branch. Supports exact directory paths (including `"."`) and single-segment `*` globs such as `"internal/*"` and `"cmd/*"`. |
+
+**`hl-agentd` checks tree SHAs through the GitHub API before booting a microVM.** A path whose tree SHA matches its last completed run is skipped. If GitHub returns a truncated recursive tree, the sweep fails instead of guessing.
 
 ## `#GitHubIssuesTrigger`
 

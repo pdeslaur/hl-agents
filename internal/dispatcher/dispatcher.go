@@ -45,6 +45,9 @@ type DispatchRequest struct {
 	// issue is the issue the run was started for, the only one it can ask a
 	// question on.
 	issue int
+	// pathWork is the path and tree SHA from a githubPaths trigger, recorded
+	// once the run succeeds.
+	pathWork *reconcile.PathWork
 }
 
 // RunRecord tracks the lifecycle and outcome of a dispatched microVM run.
@@ -125,7 +128,9 @@ type Server struct {
 
 	// pauses holds the agents whose last run failed before they started.
 	pauses map[string]Pause
-	// now is the clock pauses use, time.Now when nil.
+	// pathStores caches each agent's githubPaths audit state store.
+	pathStores map[string]*reconcile.PathStore
+	// now is the clock pauses and path audits use, time.Now when nil.
 	now func() time.Time
 }
 
@@ -428,6 +433,15 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	if err != nil {
 		return nil, fmt.Errorf("resolve trigger for %q: %w", agentName, err)
 	}
+	if ps, ok := src.(*reconcile.GitHubPathsSource); ok && ps.Lookup == nil {
+		st, err := s.pathStore(agentName)
+		if err != nil {
+			return nil, fmt.Errorf("open path state for %q: %w", agentName, err)
+		}
+		if st != nil {
+			ps.Lookup = st.Get
+		}
+	}
 
 	var tokenFor reconcile.TokenFunc
 	if agent.STSIdentity != "" && s.GitHubAuth != nil {
@@ -478,6 +492,10 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	if err != nil {
 		return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
 	}
+	var pathWork *reconcile.PathWork
+	if pw, ok := item.Data.(*reconcile.PathWork); ok {
+		pathWork = pw
+	}
 	return dispatch(DispatchRequest{
 		Agent:  agentName,
 		Repo:   item.Repo,
@@ -487,6 +505,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 		issue:      issueNumber(item),
+		pathWork:   pathWork,
 	})
 }
 
@@ -530,7 +549,8 @@ type preparedRun struct {
 	// closeAfter is how long the run stays finished before its session is
 	// closed, zero when closing is off.
 	closeAfter time.Duration
-	issue      int
+	issue    int
+	pathWork *reconcile.PathWork
 	// attemptKey counted the run on attemptDay, empty when it counts no
 	// attempt.
 	attemptKey string
@@ -628,8 +648,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		command: cmd,
 		prompt:  req.prompt,
 		workDir: req.WorkDir,
-		ttl:     ttl,
-		issue:   req.issue,
+		ttl:      ttl,
+		issue:    req.issue,
+		pathWork: req.pathWork,
 
 		attemptKey: req.attemptKey,
 		attemptDay: attemptDay,
@@ -928,6 +949,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		// Closing ends the process with an error of its own, but the agent
 		// was done.
 		log.Info("closed finished session", "agent", p.record.Agent, "label", p.label, "after", p.closeAfter.String())
+		s.recordPathAudit(ctx, p)
 		s.finish(p.record, "succeeded", 0, nil)
 		return
 	}
@@ -935,6 +957,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		s.finish(p.record, "failed", res.ExitCode, err)
 		return
 	}
+	s.recordPathAudit(ctx, p)
 	s.finish(p.record, "succeeded", 0, nil)
 }
 

@@ -32,9 +32,21 @@ import "github.com/pdeslaur/hl/schema"
 	includeBlocked?: bool
 }
 
+// #GitHubPathsTrigger walks directories matching paths in the agent's repos,
+// offering one path per poll in rotation and skipping paths whose tree SHA
+// hasn't changed since the last completed audit.
+#GitHubPathsTrigger: {
+	// Path patterns to expand against each repo's default branch tree via the
+	// GitHub API. Supports single-segment "*" globs (e.g. "internal/*", "cmd/*")
+	// and exact directory paths (e.g. "internal/dispatcher" or ".").
+	paths: [string & != "", ...(string & != "")]
+}
+
 // #Trigger selects the work source driving an agent's reconciler loop.
 #Trigger: {
 	githubIssues: #GitHubIssuesTrigger
+} | {
+	githubPaths: #GitHubPathsTrigger
 }
 
 // #UsageLimit stops an agent from starting runs once its model subscription is
