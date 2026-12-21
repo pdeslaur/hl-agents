@@ -441,7 +441,7 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 
 	def := moduletest.Definition(t, dir, "#GitHubPRsTrigger")
 
-	// Defaults: includeReviews is true and reviewers is unset.
+	// Defaults: includeReviews is true, includeComments is false, and reviewers is unset.
 	var defCfg GitHubPRsTrigger
 	if err := def.Decode(&defCfg); err != nil {
 		t.Fatalf("decode defaults: %v", err)
@@ -449,13 +449,17 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 	if defCfg.IncludeReviews == nil || !*defCfg.IncludeReviews {
 		t.Fatalf("default IncludeReviews = %v, want true", defCfg.IncludeReviews)
 	}
+	if defCfg.IncludeComments == nil || *defCfg.IncludeComments {
+		t.Fatalf("default IncludeComments = %v, want false", defCfg.IncludeComments)
+	}
 	if len(defCfg.Reviewers) != 0 {
 		t.Fatalf("default Reviewers = %v, want empty", defCfg.Reviewers)
 	}
 
-	// Explicit includeReviews: false and reviewers allowlist.
+	// Explicit includeReviews: false, includeComments: true, and reviewers allowlist.
 	v := def.Unify(def.Context().CompileString(`{
 		includeReviews: false
+		includeComments: true
 		reviewers: ["alice", "bob"]
 	}`))
 	if err := v.Validate(); err != nil {
@@ -467,6 +471,9 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 	}
 	if cfg.IncludeReviews == nil || *cfg.IncludeReviews {
 		t.Fatalf("IncludeReviews = %v, want false", cfg.IncludeReviews)
+	}
+	if cfg.IncludeComments == nil || !*cfg.IncludeComments {
+		t.Fatalf("IncludeComments = %v, want true", cfg.IncludeComments)
 	}
 	if len(cfg.Reviewers) != 2 || cfg.Reviewers[0] != "alice" || cfg.Reviewers[1] != "bob" {
 		t.Fatalf("Reviewers = %v, want [alice bob]", cfg.Reviewers)

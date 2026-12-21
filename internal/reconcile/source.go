@@ -133,6 +133,7 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 				IncludeCI:        boolDefault(t.GitHubPRs.IncludeCI, true),
 				IncludeConflicts: boolDefault(t.GitHubPRs.IncludeConflicts, true),
 				IncludeReviews:   boolDefault(t.GitHubPRs.IncludeReviews, true),
+				IncludeComments:  boolDefault(t.GitHubPRs.IncludeComments, false),
 				Reviewers:        t.GitHubPRs.Reviewers,
 			},
 			Poller: &GitHubPoller{HTTPClient: client},
