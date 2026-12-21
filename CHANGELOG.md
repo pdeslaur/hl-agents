@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/pdeslaur/hl-agents/compare/v0.4.0...v0.4.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **dispatcher:** clear entrypoint for Google usage check ([#85](https://github.com/pdeslaur/hl-agents/issues/85)) ([1314f37](https://github.com/pdeslaur/hl-agents/commit/1314f377a92eebeaeca01ec14d30e1baafaa1474))
+
 ## [0.4.0](https://github.com/pdeslaur/hl-agents/compare/v0.3.0...v0.4.0) (2026-12-21)
 
 
