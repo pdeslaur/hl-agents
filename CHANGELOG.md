@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0](https://github.com/pdeslaur/hl-agents/compare/v0.4.1...v0.5.0) (2026-12-21)
+
+
+### Features
+
+* **agy:** give agy runs the ask_question tool when questionIdentity is set ([#92](https://github.com/pdeslaur/hl-agents/issues/92)) ([43e2a55](https://github.com/pdeslaur/hl-agents/commit/43e2a5509731890541e6c5439b17d1f8e77d64a3))
+* **agy:** match Google AI quota groups accurately and document Claude models ([#89](https://github.com/pdeslaur/hl-agents/issues/89)) ([aa5e842](https://github.com/pdeslaur/hl-agents/commit/aa5e842d5d48fa0747af64e84faa3e881c3b0410))
+* **dispatcher:** let agent CLIs mount read-only guest files ([#91](https://github.com/pdeslaur/hl-agents/issues/91)) ([ce41ebf](https://github.com/pdeslaur/hl-agents/commit/ce41ebf745d58f2121a6a53c3ef2f5154a827bb9))
+* **dispatcher:** wire audit runs with issuesIdentity and findings reconciliation ([#105](https://github.com/pdeslaur/hl-agents/issues/105)) ([720999a](https://github.com/pdeslaur/hl-agents/commit/720999ab56b8bee54db0a065d002f5b266ddd966))
+* **findings:** add findings schema and safe findings.json reader ([#102](https://github.com/pdeslaur/hl-agents/issues/102)) ([a97412a](https://github.com/pdeslaur/hl-agents/commit/a97412a3706bd6ccf1aa78d2611ae2bd3fca0c95))
+* **findings:** add host-side issue reconciler for audit findings ([#103](https://github.com/pdeslaur/hl-agents/issues/103)) ([84ef9b7](https://github.com/pdeslaur/hl-agents/commit/84ef9b7a3be8813fad512a142bde6762f46fb411))
+* **reconcile:** add githubPaths trigger with tree-SHA skipping ([#104](https://github.com/pdeslaur/hl-agents/issues/104)) ([a16332d](https://github.com/pdeslaur/hl-agents/commit/a16332d385a2efe6dfe27ad5cd22d0c792a3c8f5))
+
+
+### Bug Fixes
+
+* **agy:** default runs to --dangerously-skip-permissions ([#93](https://github.com/pdeslaur/hl-agents/issues/93)) ([a7092c7](https://github.com/pdeslaur/hl-agents/commit/a7092c70c6d91a72e68a24aa2a016ad15fe41bcc))
+* **agy:** update question tests for --dangerously-skip-permissions default ([#96](https://github.com/pdeslaur/hl-agents/issues/96)) ([b507e06](https://github.com/pdeslaur/hl-agents/commit/b507e06d75906099b102c6d74c59dacca08d90f3))
+* **runner:** kill Rex session after non-KeepOpen run finishes ([#97](https://github.com/pdeslaur/hl-agents/issues/97)) ([3dab170](https://github.com/pdeslaur/hl-agents/commit/3dab1708cd5261660c5eaf3de6de4faf81aa39f5))
+
 ## [0.4.1](https://github.com/pdeslaur/hl-agents/compare/v0.4.0...v0.4.1) (2026-12-21)
 
 
