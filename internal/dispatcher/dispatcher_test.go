@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -476,5 +478,144 @@ func TestCloseAfter(t *testing.T) {
 		if got := closeAfter(v); got != want {
 			t.Errorf("closeAfter(%q) = %v, want %v", v, got, want)
 		}
+	}
+}
+
+func TestReconcileCheckoutExisting(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+
+	gitRun := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	tmp := t.TempDir()
+	remoteRoot := filepath.Join(tmp, "remotes")
+	origin := filepath.Join(remoteRoot, "pdeslaur", "demo.git")
+	if err := os.MkdirAll(filepath.Dir(origin), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(tmp, "init", "--bare", origin)
+	seed := filepath.Join(tmp, "seed")
+	gitRun(tmp, "clone", origin, seed)
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("default\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(seed, "add", "README.md")
+	gitRun(seed, "commit", "-m", "init")
+	gitRun(seed, "push", "origin", "HEAD")
+	defaultSHA := gitRun(seed, "rev-parse", "HEAD")
+
+	gitRun(seed, "checkout", "-b", "feat/pr-7")
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("pr commit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(seed, "commit", "-am", "pr commit")
+	gitRun(seed, "push", "origin", "feat/pr-7")
+	prSHA := gitRun(seed, "rev-parse", "HEAD")
+
+	var gotBranch, gotSHA string
+	var ran bool
+	fr := &fakeRunner{
+		result: runner.RunResult{ExitCode: 0},
+		run: func(req runner.RunRequest) {
+			ran = true
+			gotBranch = gitRun(req.WorkDir, "rev-parse", "--abbrev-ref", "HEAD")
+			gotSHA = gitRun(req.WorkDir, "rev-parse", "HEAD")
+		},
+	}
+	fs := &fakeSource{}
+	srv := &Server{
+		Config: fleet.Config{
+			WorkDir: filepath.Join(tmp, "work"),
+			Agents: map[string]fleet.Agent{
+				"worker": {
+					Image:    "ghcr.io/pdeslaur/agent-claude:latest",
+					Repos:    []string{"pdeslaur/demo"},
+					TTL:      "10m",
+					DailyCap: 10,
+					Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
+					Prompt:   "Work on {{.Branch}}",
+				},
+			},
+		},
+		Runner: fr,
+		Worktrees: &worktree.Manager{
+			Root:    filepath.Join(tmp, "worktrees"),
+			BaseURL: "file://" + remoteRoot,
+		},
+		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
+			return fs, nil
+		},
+	}
+	ctx := context.Background()
+
+	// WorkItem with CheckoutExisting checks out the existing remote branch.
+	fs.item = &reconcile.WorkItem{
+		Repo:             "pdeslaur/demo",
+		Label:            "pr-7",
+		Branch:           "feat/pr-7",
+		CheckoutExisting: true,
+	}
+	rec, err := srv.Reconcile(ctx, "worker", false)
+	if err != nil {
+		t.Fatalf("Reconcile existing branch: %v", err)
+	}
+	if rec.Status != "succeeded" {
+		t.Fatalf("status = %q, err = %q, want succeeded", rec.Status, rec.Error)
+	}
+	if !ran || gotBranch != "feat/pr-7" || gotSHA != prSHA {
+		t.Errorf("ran=%v branch=%q sha=%s, want true feat/pr-7 %s", ran, gotBranch, gotSHA, prSHA)
+	}
+
+	// WorkItem without CheckoutExisting keeps the fresh agent/<label> branch from default.
+	ran, gotBranch, gotSHA = false, "", ""
+	fs.item = &reconcile.WorkItem{
+		Repo:   "pdeslaur/demo",
+		Label:  "issue-8",
+		Branch: "agent/issue-8",
+	}
+	rec, err = srv.Reconcile(ctx, "worker", false)
+	if err != nil {
+		t.Fatalf("Reconcile default branch: %v", err)
+	}
+	if rec.Status != "succeeded" {
+		t.Fatalf("status = %q, err = %q, want succeeded", rec.Status, rec.Error)
+	}
+	if !ran || gotBranch != "agent/issue-8" || gotSHA != defaultSHA {
+		t.Errorf("ran=%v branch=%q sha=%s, want true agent/issue-8 %s", ran, gotBranch, gotSHA, defaultSHA)
+	}
+
+	// Missing remote branch fails run setup without invoking the runner.
+	ran = false
+	fs.item = &reconcile.WorkItem{
+		Repo:             "pdeslaur/demo",
+		Label:            "pr-9",
+		Branch:           "missing-branch",
+		CheckoutExisting: true,
+	}
+	rec, err = srv.Reconcile(ctx, "worker", false)
+	if err != nil {
+		t.Fatalf("Reconcile missing branch: %v", err)
+	}
+	if rec.Status != "failed" || !strings.Contains(rec.Error, "missing-branch") {
+		t.Errorf("missing branch record = %+v, want failed mentioning missing-branch", rec)
+	}
+	if ran {
+		t.Error("runner was invoked despite missing remote branch")
 	}
 }

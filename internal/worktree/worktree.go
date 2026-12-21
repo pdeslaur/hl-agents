@@ -39,6 +39,21 @@ type Manager struct {
 // operations via environment config so it is never persisted in .git/config.
 // It returns the worktree path and a cleanup function.
 func (m *Manager) Prepare(ctx context.Context, repo, agent, label, token string) (string, func() error, error) {
+	return m.prepareForBranch(ctx, repo, agent, label, "", token)
+}
+
+// PrepareBranch is like Prepare, except instead of cutting a fresh
+// "agent/<label>" branch from the default branch, it checks out the existing
+// remote branch at origin/<branch>. It returns an error if branch is invalid
+// or does not exist on the remote.
+func (m *Manager) PrepareBranch(ctx context.Context, repo, agent, label, branch, token string) (string, func() error, error) {
+	if err := m.validateBranch(ctx, branch); err != nil {
+		return "", nil, err
+	}
+	return m.prepareForBranch(ctx, repo, agent, label, branch, token)
+}
+
+func (m *Manager) prepareForBranch(ctx context.Context, repo, agent, label, existingBranch, token string) (string, func() error, error) {
 	if err := validateRepo(repo); err != nil {
 		return "", nil, err
 	}
@@ -53,7 +68,7 @@ func (m *Manager) Prepare(ctx context.Context, repo, agent, label, token string)
 	if err := m.claim(wtPath); err != nil {
 		return "", nil, err
 	}
-	wt, cleanup, err := m.prepare(ctx, repo, label, token, wtPath)
+	wt, cleanup, err := m.prepare(ctx, repo, label, existingBranch, token, wtPath)
 	if err != nil {
 		m.release(wtPath)
 		return "", nil, err
@@ -82,7 +97,7 @@ func (m *Manager) release(wtPath string) {
 	delete(m.active, wtPath)
 }
 
-func (m *Manager) prepare(ctx context.Context, repo, label, token, wtPath string) (string, func() error, error) {
+func (m *Manager) prepare(ctx context.Context, repo, label, existingBranch, token, wtPath string) (string, func() error, error) {
 	authEnv := m.authEnv(token)
 	mirrorDir := filepath.Join(m.Root, mirrorsDir, repo+".git")
 	if _, err := os.Stat(mirrorDir); os.IsNotExist(err) {
@@ -107,7 +122,6 @@ func (m *Manager) prepare(ctx context.Context, repo, label, token, wtPath string
 	if err := os.MkdirAll(filepath.Dir(wtPath), 0o750); err != nil {
 		return "", nil, fmt.Errorf("create worktree parent dir: %w", err)
 	}
-	branch := "agent/" + label
 	// Clone locally into a self-contained .git directory so the guest microVM
 	// does not depend on host-side worktree pointer paths outside /work.
 	if err := m.git(ctx, "", nil, "clone", "--no-hardlinks", mirrorDir, wtPath); err != nil {
@@ -117,9 +131,22 @@ func (m *Manager) prepare(ctx context.Context, repo, label, token, wtPath string
 		_ = os.RemoveAll(wtPath)
 		return "", nil, fmt.Errorf("set origin url %s: %w", wtPath, err)
 	}
-	if err := m.git(ctx, wtPath, nil, "checkout", "-B", branch); err != nil {
-		_ = os.RemoveAll(wtPath)
-		return "", nil, fmt.Errorf("checkout branch %s: %w", branch, err)
+	if existingBranch != "" {
+		remoteRef := "refs/remotes/origin/" + existingBranch
+		if err := m.git(ctx, wtPath, nil, "rev-parse", "--verify", "--quiet", remoteRef+"^{commit}"); err != nil {
+			_ = os.RemoveAll(wtPath)
+			return "", nil, fmt.Errorf("remote branch %q not found in %s", existingBranch, repo)
+		}
+		if err := m.git(ctx, wtPath, nil, "checkout", "-B", existingBranch, remoteRef); err != nil {
+			_ = os.RemoveAll(wtPath)
+			return "", nil, fmt.Errorf("checkout branch %s: %w", existingBranch, err)
+		}
+	} else {
+		branch := "agent/" + label
+		if err := m.git(ctx, wtPath, nil, "checkout", "-B", branch); err != nil {
+			_ = os.RemoveAll(wtPath)
+			return "", nil, fmt.Errorf("checkout branch %s: %w", branch, err)
+		}
 	}
 
 	cleanup := func() error {
@@ -175,6 +202,27 @@ func (m *Manager) git(ctx context.Context, dir string, extraEnv []string, args .
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func (m *Manager) validateBranch(ctx context.Context, branch string) error {
+	if branch == "" || branch == "@" || strings.HasPrefix(branch, "-") {
+		return fmt.Errorf("invalid branch name %q", branch)
+	}
+	bin := m.GitBin
+	if bin == "" {
+		bin = "git"
+	}
+	cmd := exec.CommandContext(ctx, bin, "check-ref-format", "--branch", branch)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("invalid branch name %q: %w: %s", branch, err, strings.TrimSpace(stderr.String()))
+	}
+	if strings.TrimRight(stdout.String(), "\r\n") != branch {
+		return fmt.Errorf("invalid branch name %q", branch)
 	}
 	return nil
 }

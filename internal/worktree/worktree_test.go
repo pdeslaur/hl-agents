@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -166,6 +167,149 @@ func TestManagerPrepareRejectsInvalidNames(t *testing.T) {
 	} {
 		if _, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", tc.agent, tc.label, ""); err == nil {
 			t.Errorf("Prepare(agent %q, label %q) succeeded, want error", tc.agent, tc.label)
+		}
+	}
+}
+
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=test",
+		"GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=test",
+		"GIT_COMMITTER_EMAIL=test@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestManagerPrepareBranch(t *testing.T) {
+	mgr := newTestManager(t)
+	ctx := context.Background()
+
+	remoteOrigin := strings.TrimPrefix(mgr.BaseURL, "file://") + "/pdeslaur/demo.git"
+	seed := filepath.Join(t.TempDir(), "seed")
+	gitOutput(t, ".", "clone", remoteOrigin, seed)
+	defaultSHA := gitOutput(t, seed, "rev-parse", "HEAD")
+
+	gitOutput(t, seed, "checkout", "-b", "feat/pr-42")
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("pr change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seed, "pr.txt"), []byte("from pr\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitOutput(t, seed, "add", "README.md", "pr.txt")
+	gitOutput(t, seed, "commit", "-m", "pr commit")
+	gitOutput(t, seed, "push", "origin", "feat/pr-42")
+	prSHA := gitOutput(t, seed, "rev-parse", "HEAD")
+
+	wtPath, cleanup, err := mgr.PrepareBranch(ctx, "pdeslaur/demo", "pr-fixer", "pr-42", "feat/pr-42", "")
+	if err != nil {
+		t.Fatalf("PrepareBranch: %v", err)
+	}
+	defer cleanup()
+
+	if got := gitOutput(t, wtPath, "rev-parse", "--abbrev-ref", "HEAD"); got != "feat/pr-42" {
+		t.Errorf("branch = %q, want feat/pr-42", got)
+	}
+	if got := gitOutput(t, wtPath, "rev-parse", "HEAD"); got != prSHA {
+		t.Errorf("HEAD = %s, want %s", got, prSHA)
+	}
+	if got := gitOutput(t, wtPath, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); got != "origin/feat/pr-42" {
+		t.Errorf("upstream = %q, want origin/feat/pr-42", got)
+	}
+	data, err := os.ReadFile(filepath.Join(wtPath, "README.md"))
+	if err != nil || string(data) != "pr change\n" {
+		t.Errorf("README.md = %q, err = %v, want pr change", data, err)
+	}
+
+	// Default Prepare still cuts a fresh agent/<label> branch from the default branch.
+	issueWT, cleanupIssue, err := mgr.Prepare(ctx, "pdeslaur/demo", "issue-worker", "issue-1", "")
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	defer cleanupIssue()
+	if got := gitOutput(t, issueWT, "rev-parse", "--abbrev-ref", "HEAD"); got != "agent/issue-1" {
+		t.Errorf("default branch = %q, want agent/issue-1", got)
+	}
+	if got := gitOutput(t, issueWT, "rev-parse", "HEAD"); got != defaultSHA {
+		t.Errorf("default HEAD = %s, want %s", got, defaultSHA)
+	}
+
+	// Push another commit to feat/pr-42 and verify a subsequent PrepareBranch fetches it.
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("pr change 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitOutput(t, seed, "commit", "-am", "pr commit 2")
+	gitOutput(t, seed, "push", "origin", "feat/pr-42")
+	prSHA2 := gitOutput(t, seed, "rev-parse", "HEAD")
+
+	if err := cleanup(); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	wtPath2, cleanup2, err := mgr.PrepareBranch(ctx, "pdeslaur/demo", "pr-fixer", "pr-42", "feat/pr-42", "")
+	if err != nil {
+		t.Fatalf("second PrepareBranch: %v", err)
+	}
+	defer cleanup2()
+	if got := gitOutput(t, wtPath2, "rev-parse", "HEAD"); got != prSHA2 {
+		t.Errorf("second HEAD = %s, want %s", got, prSHA2)
+	}
+}
+
+func TestManagerPrepareBranchMissing(t *testing.T) {
+	mgr := newTestManager(t)
+	ctx := context.Background()
+
+	_, _, err := mgr.PrepareBranch(ctx, "pdeslaur/demo", "pr-fixer", "pr-99", "does-not-exist", "")
+	if err == nil {
+		t.Fatal("PrepareBranch on missing remote branch succeeded, want error")
+	}
+	if !strings.Contains(err.Error(), "does-not-exist") {
+		t.Errorf("error = %q, want branch name mentioned", err)
+	}
+
+	wtPath := filepath.Join(mgr.Root, "pr-fixer", "pr-99")
+	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
+		t.Errorf("expected failed worktree %s to be cleaned up, stat err = %v", wtPath, statErr)
+	}
+
+	// The worktree claim must have been released on error.
+	_, cleanup, err := mgr.Prepare(ctx, "pdeslaur/demo", "pr-fixer", "pr-99", "")
+	if err != nil {
+		t.Fatalf("Prepare after failed PrepareBranch: %v", err)
+	}
+	defer cleanup()
+}
+
+func TestManagerPrepareBranchRejectsInvalidBranch(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	mgr := &Manager{Root: t.TempDir()}
+	for _, branch := range []string{
+		"",
+		"-",
+		"-evil",
+		"--orphan",
+		"@",
+		"@{-1}",
+		"HEAD",
+		"a..b",
+		"foo bar",
+		"foo:bar",
+		"a/b/",
+		".hidden",
+		"a.lock",
+	} {
+		if _, _, err := mgr.PrepareBranch(context.Background(), "pdeslaur/demo", "pr-fixer", "pr-1", branch, ""); err == nil {
+			t.Errorf("PrepareBranch(branch %q) succeeded, want error", branch)
 		}
 	}
 }
