@@ -221,3 +221,65 @@ func TestClaudeFinishHooks(t *testing.T) {
 		t.Errorf("hooks left %d files behind", len(entries))
 	}
 }
+
+// TestClaudeQuestionHook checks that the hook that ends the session after
+// the question goes in the same --settings as the finish hooks, and runs it
+// with sh, as Claude Code would.
+func TestClaudeQuestionHook(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	cli, _ := Lookup(Claude)
+	got, err := cli.Command([]string{"claude", "-p"}, "Fix #7", Options{Questions: true, FinishFile: "/run/hl-agents/finish/finished"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 8 || got[3] != "--settings" || slices.Contains(got[4:], "--settings") {
+		t.Fatalf("Command() = %q", got)
+	}
+	var settings struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Type, Command string }
+		}
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(got[4]), &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"Stop", "UserPromptSubmit", "PreToolUse", "PostToolUse"} {
+		if len(settings.Hooks[event]) != 1 {
+			t.Errorf("%s hooks = %+v", event, settings.Hooks[event])
+		}
+	}
+	if len(settings.Hooks) != 4 || len(settings.Permissions.Allow) != 1 {
+		t.Errorf("settings = %+v", settings)
+	}
+	post := settings.Hooks["PostToolUse"]
+	if len(post) != 1 || post[0].Matcher != "mcp__hl-agents__ask_question" || len(post[0].Hooks) != 1 || post[0].Hooks[0].Type != "command" {
+		t.Fatalf("PostToolUse hooks = %+v", post)
+	}
+	cmd := exec.Command(sh, "-c", post[0].Hooks[0].Command)
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"PostToolUse","tool_name":"mcp__hl-agents__ask_question"}`)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		Continue   *bool
+		StopReason string
+	}
+	if err := json.Unmarshal(out, &res); err != nil || res.Continue == nil || *res.Continue || res.StopReason == "" {
+		t.Errorf("PostToolUse hook = %q, %v", out, err)
+	}
+
+	// Without questions, there's nothing to stop after.
+	got, err = cli.Command([]string{"claude"}, "", Options{FinishFile: "/run/hl-agents/finish/finished"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got[2], "PostToolUse") {
+		t.Errorf("PostToolUse hook without questions: %s", got[2])
+	}
+}

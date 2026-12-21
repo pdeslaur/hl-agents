@@ -358,6 +358,31 @@ func TestRexKrunRunnerClosingOff(t *testing.T) {
 	}
 }
 
+// TestRexKrunRunnerClosesOnRequest closes the session as soon as Close is
+// closed, even with no finish folder, and not before.
+func TestRexKrunRunnerClosesOnRequest(t *testing.T) {
+	f := newFakeRex()
+	stop := make(chan struct{})
+	go func() {
+		for f.count("wait") == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if f.count("kill") != 0 {
+			t.Error("closed before Close was closed")
+		}
+		close(stop)
+	}()
+	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
+	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", Close: stop})
+	if err != nil || !res.Closed {
+		t.Fatalf("Run = %+v, %v; want closed", res, err)
+	}
+	if n := f.count("kill"); n != 1 {
+		t.Errorf("kills = %d, want 1", n)
+	}
+}
+
 func TestRexKrunRunnerNotStarted(t *testing.T) {
 	created := []byte(`{"session_id":"session:abc","initial_windows":[{"window_id":"window:1","block_ids":["block:xyz"]}]}`)
 	exits := func(code int) ExecFunc {

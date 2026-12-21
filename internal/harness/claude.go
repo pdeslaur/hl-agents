@@ -3,6 +3,7 @@ package harness
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -50,8 +51,15 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 	if o.UsagePlan != "" {
 		settings["statusLine"] = map[string]string{"type": "command", "command": usage.StatusLineCommand}
 	}
+	hooks := map[string]any{}
 	if o.FinishFile != "" {
-		settings["hooks"] = finishHooks(o.FinishFile)
+		maps.Copy(hooks, finishHooks(o.FinishFile))
+	}
+	if o.Questions {
+		hooks["PostToolUse"] = stopAfterQuestion()
+	}
+	if len(hooks) > 0 {
+		settings["hooks"] = hooks
 	}
 	if o.Questions {
 		// Allowed here rather than with --allowedTools, which takes every
@@ -85,6 +93,19 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 
 // questionTool is the name Claude Code gives the question tool.
 const questionTool = "mcp__" + question.ServerName + "__" + question.ToolName
+
+// stopAfterQuestion ends Claude Code once the question tool has run: with
+// -p it exits, and an interactive session stops its turn without another
+// tool call, so the agent doesn't push after asking. A failed call, such as
+// one with invalid arguments, doesn't run PostToolUse, so the agent can try
+// again.
+func stopAfterQuestion() []map[string]any {
+	out := `{"continue":false,"stopReason":"The question was asked, so the session ends."}`
+	return []map[string]any{{
+		"matcher": questionTool,
+		"hooks":   []map[string]string{{"type": "command", "command": "echo '" + out + "'"}},
+	}}
+}
 
 // finishHooks report that Claude Code is finished at file. Stop runs when it
 // ends its turn: it creates file only when no background task, such as a test

@@ -70,6 +70,10 @@ type questionRun struct {
 	dir        string
 	guestToken string
 
+	// asked is closed once the run's question is posted, so its session can
+	// close: the agent has nothing left to do.
+	asked chan struct{}
+
 	mu      sync.Mutex
 	handled bool
 	last    string
@@ -109,6 +113,7 @@ func (s *Server) openQuestions(ctx context.Context, p *preparedRun, guestToken s
 		issue:      p.issue,
 		dir:        dir,
 		guestToken: guestToken,
+		asked:      make(chan struct{}),
 	}
 }
 
@@ -179,6 +184,21 @@ func (q *questionRun) check(ctx context.Context, final bool) {
 	defer cancel()
 	if err := q.s.ask(ctx, q.agentName, q.agent, q.repo, q.issue, *d, q.guestToken); err != nil {
 		log.Warn("question not posted", "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
+		return
+	}
+	if q.asked != nil {
+		close(q.asked)
+	}
+}
+
+// posted reports whether the run's question was posted, false when nothing
+// tells it.
+func (q *questionRun) posted() bool {
+	select {
+	case <-q.asked:
+		return true
+	default:
+		return false
 	}
 }
 
