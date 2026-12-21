@@ -66,7 +66,7 @@ func TestRexKrunRunner(t *testing.T) {
 		"http_proxy=http://hl-agentd-proxy:3128",
 		"HTTPS_PROXY=http://hl-agentd-proxy:3128",
 		"https_proxy=http://hl-agentd-proxy:3128",
-		"/var/lib/hl-agents/oauth/claude/.credentials.json:/root/.claude/.credentials.json:ro,Z",
+		"/var/lib/hl-agents/oauth/claude/.credentials.json:/root/.claude/.credentials.json:ro,z",
 		"/var/lib/hl-agents/worktrees/run-1:/work:Z",
 		"/var/lib/hl-agents/state/usage/claude:/run/hl-agents/usage:z",
 		"/var/lib/hl-agents/state/questions/runs/issue-1-123:/run/hl-agents/question:Z",

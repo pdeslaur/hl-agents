@@ -32,6 +32,40 @@ agents: "issues": {
 
 `--dangerously-skip-permissions` lets Claude Code work without asking you to approve each step. The microVM then limits what it can do, so read the [Security Model]({{< relref "/security/security-model" >}}) first.
 
+### Run the agent with `agy`
+
+An agent can run the Antigravity CLI instead of Claude Code, so it works on a Google AI plan. Set `cli: "agy"`, end `command` with `-p` and mount the sign-in token with `oauth`:
+
+```cue
+agents: "issues": {
+	cli:         "agy"
+	image:       "ghcr.io/example/agent-agy:latest"
+	command:     ["agy", "-p"]
+	repos:       ["example/app"]
+	schedule:    "15m"
+	ttl:         "1h"
+	stsIdentity: "agents"
+	oauth: {
+		hostPath:  "/var/lib/hl-agents/oauth/agy.json"
+		guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+	}
+	allowHosts: ["github.com", "*.github.com", "*.githubusercontent.com", "*.googleapis.com"]
+	trigger: githubIssues: label: "agent"
+	prompt: """
+		You are working on issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}
+		...
+		"""
+}
+```
+
+**`hl-agentd` runs `agy -p "<prompt>" --mode auto`.** It adds `--model` when you set `model`. `auto` lets `agy` edit files and run commands without asking. Choose another mode by putting `--mode` before `-p` in `command`.
+
+**The run ends when `agy` exits.** `agy -p` exits once its work is done, so the session needs no [`closeAfter`]({{< relref "/guides/finished-runs" >}}) to end.
+
+**The sign-in token comes from the host.** Copy `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` from a machine where you signed in to `agy`. `agy` also needs an empty `antigravity-oauth-token-unified-session` file next to it, which the image provides.
+
+**`agy` agents can't do everything Claude Code agents can.** `hl check` fails if an `agy` agent has a `usageLimit` or a `questionIdentity`.
+
 > [!NOTE]
 > This page describes the `main` branch. In v0.2.0, the latest release, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
 

@@ -14,13 +14,13 @@ import (
 )
 
 func TestLookup(t *testing.T) {
-	for _, name := range []string{"", Claude} {
+	for _, name := range []string{"", Claude, Agy} {
 		if _, err := Lookup(name); err != nil {
 			t.Errorf("Lookup(%q) = %v", name, err)
 		}
 	}
-	if _, err := Lookup("agy"); err == nil || !strings.Contains(err.Error(), `unknown cli "agy"`) {
-		t.Errorf(`Lookup("agy") = %v, want unknown cli`, err)
+	if _, err := Lookup("gemini"); err == nil || !strings.Contains(err.Error(), `unknown cli "gemini"`) {
+		t.Errorf(`Lookup("gemini") = %v, want unknown cli`, err)
 	}
 }
 
@@ -281,5 +281,71 @@ func TestClaudeQuestionHook(t *testing.T) {
 	}
 	if strings.Contains(got[2], "PostToolUse") {
 		t.Errorf("PostToolUse hook without questions: %s", got[2])
+	}
+}
+
+func TestAgyCommand(t *testing.T) {
+	cli, _ := Lookup(Agy)
+	if got := cli.TranscriptPath(); got != "/root/.gemini/antigravity-cli/brain" {
+		t.Errorf("TranscriptPath() = %q", got)
+	}
+	if got := cli.SkillsPath(); got != "/root/.gemini/antigravity-cli/skills" {
+		t.Errorf("SkillsPath() = %q", got)
+	}
+	base := []string{"agy", "-p"}
+	for name, tc := range map[string]struct {
+		command []string
+		o       Options
+		want    []string
+	}{
+		"no model":  {base, Options{}, []string{"agy", "-p", "Fix #7", "--mode", "auto"}},
+		"model":     {base, Options{Model: "gemini-3-pro"}, []string{"agy", "-p", "Fix #7", "--mode", "auto", "--model", "gemini-3-pro"}},
+		"finishing": {base, Options{FinishFile: "/run/hl-agents/finish/finished"}, []string{"agy", "-p", "Fix #7", "--mode", "auto"}},
+		"own mode":  {[]string{"agy", "--mode", "plan", "-p"}, Options{}, []string{"agy", "--mode", "plan", "-p", "Fix #7"}},
+		"own mode=": {[]string{"agy", "--mode=plan", "-p"}, Options{}, []string{"agy", "--mode=plan", "-p", "Fix #7"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := cli.Command(tc.command, "Fix #7", tc.o)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("Command() = %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+	if !slices.Equal(base, []string{"agy", "-p"}) {
+		t.Errorf("Command() changed its input to %q", base)
+	}
+	if _, err := cli.Command(base, "", Options{}); err == nil || !strings.Contains(err.Error(), "needs a prompt") {
+		t.Errorf("Command() without a prompt = %v", err)
+	}
+}
+
+func TestAgyCheck(t *testing.T) {
+	cli, _ := Lookup(Agy)
+	for name, tc := range map[string]struct {
+		command []string
+		o       Options
+		want    string
+	}{
+		"nothing":            {[]string{"agy", "-p"}, Options{}, ""},
+		"model":              {[]string{"agy", "-p"}, Options{Model: "gemini-3-pro"}, ""},
+		"finishing":          {[]string{"agy", "-p"}, Options{FinishFile: "/run/hl-agents/finish/finished"}, ""},
+		"no command":         {nil, Options{}, "ends with -p"},
+		"no -p":              {[]string{"agy"}, Options{}, "ends with -p"},
+		"-p not last":        {[]string{"agy", "-p", "--mode", "auto"}, Options{}, "ends with -p"},
+		"model and --model":  {[]string{"agy", "--model", "x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
+		"model and --model=": {[]string{"agy", "--model=x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
+		"flag as model":      {[]string{"agy", "-p"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},
+		"usage plan":         {[]string{"agy", "-p"}, Options{UsagePlan: usage.PlanClaude}, `can't report usage for plan "claude"`},
+		"questions":          {[]string{"agy", "-p"}, Options{Questions: true}, "can't ask questions"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := cli.Check(tc.command, tc.o)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Check() = %v, want %q", err, tc.want)
+			}
+			if _, cerr := cli.Command(tc.command, "Fix #7", tc.o); (cerr == nil) != (err == nil) {
+				t.Errorf("Command() = %v, but Check() = %v", cerr, err)
+			}
+		})
 	}
 }

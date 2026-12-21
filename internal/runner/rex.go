@@ -351,7 +351,9 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 		args = append(args, "-v", req.WorkDir+":/work:Z")
 	}
 	if req.OAuth != nil && req.OAuth.HostPath != "" && req.OAuth.GuestPath != "" {
-		args = append(args, "-v", fmt.Sprintf("%s:%s:ro,Z", req.OAuth.HostPath, req.OAuth.GuestPath))
+		// Shared label: microVMs of the same agent mount the file at the
+		// same time, so a private one would be taken from under the others.
+		args = append(args, "-v", fmt.Sprintf("%s:%s:ro,z", req.OAuth.HostPath, req.OAuth.GuestPath))
 	}
 	if req.UsageDir != "" {
 		args = append(args, "-v", req.UsageDir+":"+usage.GuestDir+":z")
