@@ -108,19 +108,45 @@ agents: "deps": {
 }
 ```
 
-`"claude"` is the only plan. It covers the 5-hour and 7-day limits of a Claude subscription. Agents with the same plan share its usage, and each can have its own `maxPercent`.
+There are two plans:
 
-**The agent must run Claude Code in interactive mode.** `hl-agentd` adds a `--settings` argument at the end of the command, which makes Claude Code's status line save the plan's usage. The status line doesn't run with `-p`.
+| Plan | `cli` | Limits | How `hl-agentd` gets the usage |
+|---|---|---|---|
+| `"claude"` | `"claude"` | 5-hour and 7-day | Each run saves it from Claude Code's status line |
+| `"google"` | `"agy"` | 5-hour and weekly, for the quota group of the agent's `model` | A check before each run, in a microVM of its own |
+
+Agents with the same plan share its usage, and each can have its own `maxPercent`. The two plans keep separate usage, so a full Google plan never holds back a Claude agent, or the other way round. `hl check` fails if `plan` and `cli` don't match.
+
+**A Claude agent must run Claude Code in interactive mode.** `hl-agentd` adds a `--settings` argument at the end of the command, which makes Claude Code's status line save the plan's usage. The status line doesn't run with `-p`.
+
+**A Google agent's usage is checked before each run.** `hl-agentd` starts a microVM with the agent's `image`, its `oauth` file and the proxy, and runs `agy usage --json` there through `sh`, with the first word of `command` as `agy`. It gets no clone, prompt or GitHub token, and has two minutes. `agy` reports one quota group for Gemini models and one for the others: a `model` that starts with `gemini` uses the first, any other `model` the second, and without `model` the fullest group decides. The check adds one short microVM boot before every run of the agent.
+
+```cue
+agents: "triage": {
+	cli:        "agy"
+	image:      "ghcr.io/example/agent-agy:latest"
+	command:    ["agy", "-p"]
+	model:      "gemini-3-pro"
+	repos:      ["example/app"]
+	oauth: {
+		hostPath:  "/var/lib/hl-agents/oauth/agy.json"
+		guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+	}
+	usageLimit: {plan: "google", maxPercent: 60}
+}
+```
 
 **The limit rises as the reset gets closer.** What you keep, `100 - maxPercent`, is only worth keeping while there's time to use it. So it shrinks evenly over each window: with `maxPercent: 60`, agents can use 60% of a 5-hour limit right after it resets, 80% halfway through, and up to 95% near the end. The last 5% is always kept for you, unless `maxPercent` is higher. The 7-day limit works the same way.
 
 **Once over the limit, runs wait for the reset.** `hl-agentd` logs which limit was reached and when it resets. Runs that you start by hand with `hl-agentctl` are refused too.
 
-**Usage is only as recent as the last run.** `hl-agentd` doesn't see what you use between runs. The next run can then start over the limit, and it updates the usage. Without a report, runs aren't limited.
+**Claude usage is only as recent as the last run.** `hl-agentd` doesn't see what you use between runs. The next run can then start over the limit, and it updates the usage. Without a report, runs aren't limited.
+
+**A failed Google check doesn't hold runs back.** If the microVM doesn't start, times out or writes no valid report, `hl-agentd` logs it and starts the run.
 
 **A run that has started isn't stopped.** It can go over the limit, so leave some margin.
 
-**It isn't a security boundary.** The usage comes from the microVM, so an agent can report a wrong one. `dailyCap` still applies.
+**It isn't a security boundary.** The usage comes from a microVM, so a Claude agent can report a wrong one, and a Google agent's image runs its own check. `dailyCap` still applies.
 
 ## Time limit
 

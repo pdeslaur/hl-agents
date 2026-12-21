@@ -408,6 +408,140 @@ func TestDispatchUsageLimit(t *testing.T) {
 	}
 }
 
+func TestDispatchGoogleUsageLimit(t *testing.T) {
+	stateDir := t.TempDir()
+	week := 7 * 24 * time.Hour
+	googleReport := func(remaining float64) string {
+		return fmt.Sprintf(`{"command":{"data":{"groups":[
+			{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":%g,"reset_time":%q}]},
+			{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0.01,"reset_time":%q}]}]}}}`,
+			remaining, time.Now().Add(week).UTC().Format(time.RFC3339), time.Now().Add(week).UTC().Format(time.RFC3339))
+	}
+	// The usage check writes report to its folder and exits with code.
+	report, code := googleReport(0.5), 0
+	var checks []runner.RunRequest
+	var runs []runner.RunRequest
+	fr := &fakeRunner{}
+	fr.run = func(req runner.RunRequest) {
+		fr.result = runner.RunResult{}
+		if req.Command[0] == "sh" {
+			checks = append(checks, req)
+			fr.result.ExitCode = code
+			if report != "" {
+				if err := os.WriteFile(filepath.Join(req.UsageDir, "usage.json"), []byte(report), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return
+		}
+		runs = append(runs, req)
+	}
+	srv := &Server{
+		Config: fleet.Config{
+			WorkDir:   t.TempDir(),
+			StateDir:  stateDir,
+			Network:   "hl-agents",
+			ProxyPort: 3128,
+			Agents: map[string]fleet.Agent{
+				"gemini": {
+					Image:      "ghcr.io/example/agent-agy:latest",
+					CLI:        "agy",
+					Model:      "gemini-3-pro",
+					Command:    []string{"agy", "-p"},
+					Prompt:     "Fix it",
+					OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+					UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+				},
+				"claude": {
+					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
+					Command:    []string{"claude"},
+					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
+				},
+			},
+		},
+		Runner: fr,
+	}
+	// The Claude plan is full, which must not hold back the agy agent.
+	claudeDir := filepath.Join(stateDir, "usage", "claude")
+	if err := os.MkdirAll(claudeDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	raw := fmt.Sprintf(`{"rate_limits":{"seven_day":{"used_percentage":99,"resets_at":%d}}}`, time.Now().Add(week).Unix())
+	if err := os.WriteFile(filepath.Join(claudeDir, "usage.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dispatch := func(agent string) error {
+		_, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: agent, prompt: "Fix it"})
+		return err
+	}
+
+	// Under the limit, the check runs first, then the agent.
+	if err := dispatch("gemini"); err != nil {
+		t.Fatalf("Dispatch() under the limit: %v", err)
+	}
+	if len(checks) != 1 || len(runs) != 1 {
+		t.Fatalf("checks = %d, runs = %d, want 1 each", len(checks), len(runs))
+	}
+	check := checks[0]
+	if check.Image != "ghcr.io/example/agent-agy:latest" || check.OAuth == nil || check.OAuth.HostPath != "/var/lib/hl-agents/oauth/agy.json" ||
+		check.ProxyURL != "http://gemini:x@hl-agents-proxy:3128" || check.Network != "hl-agents" {
+		t.Errorf("check request = %+v", check)
+	}
+	if check.WorkDir != "" || len(check.ExtraEnv) != 0 || check.TTL <= 0 || check.KeepOpen || !strings.Contains(strings.Join(check.Command, " "), "usage --json") {
+		t.Errorf("check request = %+v, want only agy usage --json", check)
+	}
+	if !strings.HasPrefix(check.UsageDir, filepath.Join(stateDir, "usage", "google")+"/") {
+		t.Errorf("check usage folder = %q", check.UsageDir)
+	}
+	if _, err := os.Stat(check.UsageDir); !os.IsNotExist(err) {
+		t.Errorf("check usage folder still there: %v", err)
+	}
+	if runs[0].UsageDir != "" {
+		t.Errorf("agy run mounts usage folder %q", runs[0].UsageDir)
+	}
+
+	// Over the limit for its model, the run doesn't start.
+	report = googleReport(0.3)
+	if err := dispatch("gemini"); !errors.Is(err, ErrUsageLimitReached) {
+		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
+	}
+	if len(runs) != 1 {
+		t.Errorf("runs = %d, want 1", len(runs))
+	}
+
+	// A full Google plan doesn't hold back the Claude agent, whose own plan
+	// decides.
+	if err := dispatch("claude"); !errors.Is(err, ErrUsageLimitReached) || !strings.Contains(err.Error(), "claude plan") {
+		t.Fatalf("Dispatch() of the claude agent = %v, want its own plan's limit", err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeDir, "usage.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := dispatch("claude"); err != nil {
+		t.Fatalf("Dispatch() of the claude agent: %v", err)
+	}
+	if len(checks) != 2 {
+		t.Errorf("checks = %d, want none for the claude agent", len(checks))
+	}
+
+	// A check that fails doesn't block.
+	report, code = "", 0
+	if err := dispatch("gemini"); err != nil {
+		t.Fatalf("Dispatch() without a report: %v", err)
+	}
+	report = "{"
+	if err := dispatch("gemini"); err != nil {
+		t.Fatalf("Dispatch() with an invalid report: %v", err)
+	}
+	report, code = googleReport(0.3), 1
+	if err := dispatch("gemini"); err != nil {
+		t.Fatalf("Dispatch() with a failed check: %v", err)
+	}
+	if len(runs) != 5 {
+		t.Errorf("runs = %d, want 5", len(runs))
+	}
+}
+
 func TestDispatchModel(t *testing.T) {
 	fr := &fakeRunner{}
 	srv := &Server{

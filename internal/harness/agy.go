@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
 // Agy is the Antigravity CLI, which runs on a Google AI plan.
@@ -20,7 +22,8 @@ func (agy) TranscriptPath() string { return "/root/.gemini/antigravity-cli/brain
 // SkillsPath is the folder of skills only the CLI reads, ahead of any other.
 func (agy) SkillsPath() string { return "/root/.gemini/antigravity-cli/skills" }
 
-// Check rejects what agy can't do: report usage or ask questions. FinishFile
+// Check rejects what agy can't do: report usage or ask questions. hl-agentd
+// checks the Google plan's usage itself, so that needs no report. FinishFile
 // is accepted and needs nothing: with -p, agy exits once it's done, which
 // ends the session.
 func (agy) Check(command []string, o Options) error {
@@ -36,7 +39,7 @@ func (agy) Check(command []string, o Options) error {
 		}
 	}
 	if o.UsagePlan != "" {
-		return fmt.Errorf("cli %q can't report usage for plan %q", Agy, o.UsagePlan)
+		return fmt.Errorf("cli %q can't report usage for plan %q, so its usageLimit must use plan %q", Agy, o.UsagePlan, usage.PlanGoogle)
 	}
 	if o.Questions {
 		return fmt.Errorf("cli %q can't ask questions, so the agent must not have a questionIdentity", Agy)

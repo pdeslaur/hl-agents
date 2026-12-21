@@ -573,7 +573,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
 
-	if err := s.checkUsage(ctx, agent); err != nil {
+	if err := s.checkUsage(ctx, req.Agent, agent, cmd); err != nil {
 		return nil, fmt.Errorf("agent %q: %w", req.Agent, err)
 	}
 
@@ -661,15 +661,22 @@ func closeAfter(v string) time.Duration {
 // usageLimit. Usage only goes up within a window, so an old report still counts:
 // it's compared with what the window allows now, which grows as its reset gets
 // closer. A report that can't be read doesn't block, because only a new run can
-// replace it.
-func (s *Server) checkUsage(ctx context.Context, agent fleet.Agent) error {
+// replace it. The Google plan's report is taken right before the run, by
+// checkGoogleUsage, and a check that fails doesn't block either.
+func (s *Server) checkUsage(ctx context.Context, name string, agent fleet.Agent, command []string) error {
 	limit := agent.UsageLimit
 	if limit == nil {
 		return nil
 	}
-	windows, err := usage.Read(usage.Dir(s.Config.StateDir, limit.Plan), time.Now())
+	var windows []usage.Window
+	var err error
+	if limit.Plan == usage.PlanGoogle {
+		windows, err = s.checkGoogleUsage(ctx, name, agent, command)
+	} else {
+		windows, err = usage.Read(usage.Dir(s.Config.StateDir, limit.Plan), time.Now())
+	}
 	if err != nil {
-		clog.FromContext(ctx).Warn("ignoring usage report", "plan", limit.Plan, "err", err)
+		clog.FromContext(ctx).Warn("ignoring usage report", "agent", name, "plan", limit.Plan, "err", err)
 		return nil
 	}
 	now := time.Now()
@@ -680,6 +687,74 @@ func (s *Server) checkUsage(ctx context.Context, agent fleet.Agent) error {
 		}
 	}
 	return nil
+}
+
+// usageCheckTimeout bounds the microVM that checks the Google plan's usage.
+const usageCheckTimeout = 2 * time.Minute
+
+// checkGoogleUsage starts a microVM with agent's image and sign-in token that
+// only runs agy usage --json, with command's program as agy, and returns the
+// windows of its report that apply to agent's model. The microVM gets no
+// workspace, prompt or GitHub token, and its report a folder of its own.
+func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.Agent, command []string) ([]usage.Window, error) {
+	if s.Config.StateDir == "" {
+		return nil, errors.New("the fleet has no state directory to check usage in")
+	}
+	if len(command) == 0 {
+		return nil, errors.New("the agent has no command to check usage with")
+	}
+	root := usage.Dir(s.Config.StateDir, usage.PlanGoogle)
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(root, name+"-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+
+	ctx, cancel := context.WithTimeout(ctx, usageCheckTimeout)
+	defer cancel()
+	res, err := s.Runner.Run(ctx, runner.RunRequest{
+		Label:    fmt.Sprintf("%s-usage-%d", name, time.Now().UnixNano()),
+		Image:    agent.Image,
+		Command:  usage.GoogleCommand(command[0]),
+		Network:  s.Config.Network,
+		ProxyURL: s.proxyURL(name),
+		TTL:      usageCheckTimeout,
+		OAuth:    oauthMount(agent),
+		UsageDir: dir,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("usage check: %w", err)
+	}
+	if res.ExitCode != 0 {
+		return nil, fmt.Errorf("usage check exited %d", res.ExitCode)
+	}
+	return usage.ReadGoogle(dir, agent.Model, time.Now())
+}
+
+// proxyURL is the egress proxy that agent's microVMs go through.
+func (s *Server) proxyURL(agent string) string {
+	if s.ProxyURL != "" {
+		return s.ProxyURL
+	}
+	host := s.ProxyHost
+	if host == "" {
+		host = "hl-agents-proxy"
+	}
+	return fmt.Sprintf("http://%s:x@%s:%d", agent, host, s.Config.ProxyPort)
+}
+
+// oauthMount is agent's sign-in token mount, nil when it has none.
+func oauthMount(agent fleet.Agent) *runner.OAuthMount {
+	if agent.OAuth == nil {
+		return nil
+	}
+	return &runner.OAuthMount{
+		HostPath:  agent.OAuth.HostPath,
+		GuestPath: agent.OAuth.GuestPath,
+	}
 }
 
 // attemptKey is the quota key counting agent's runs on one work item.
@@ -790,34 +865,21 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}()
 	}
 
-	var oauth *runner.OAuthMount
-	if p.agent.OAuth != nil {
-		oauth = &runner.OAuthMount{
-			HostPath:  p.agent.OAuth.HostPath,
-			GuestPath: p.agent.OAuth.GuestPath,
-		}
-	}
+	oauth := oauthMount(p.agent)
 
 	opts := p.opts
 	// Questions are only on for a run that works on an issue.
 	opts.Questions = false
 	var usageDir string
-	if limit := p.agent.UsageLimit; limit != nil {
-		usageDir = usage.Dir(s.Config.StateDir, limit.Plan)
+	if p.opts.UsagePlan != "" {
+		usageDir = usage.Dir(s.Config.StateDir, p.opts.UsagePlan)
 		if err := os.MkdirAll(usageDir, 0o750); err != nil {
 			s.setupFailed(ctx, p, 1, err)
 			return
 		}
 	}
 
-	proxyURL := s.ProxyURL
-	if proxyURL == "" {
-		host := s.ProxyHost
-		if host == "" {
-			host = "hl-agents-proxy"
-		}
-		proxyURL = fmt.Sprintf("http://%s:x@%s:%d", p.record.Agent, host, s.Config.ProxyPort)
-	}
+	proxyURL := s.proxyURL(p.record.Agent)
 
 	var questionDir, toolBinary string
 	stopWatch := func() {}

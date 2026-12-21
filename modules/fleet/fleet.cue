@@ -42,9 +42,11 @@ import "github.com/pdeslaur/hl/schema"
 // each window's reset gets closer, up to 95%.
 #UsageLimit: {
 	// Subscription the agent runs on. Agents with the same plan share its usage.
-	// The agent's cli must be able to report it: "claude" needs cli "claude"
-	// and a command that starts Claude Code in interactive mode.
-	plan:       "claude"
+	// "claude" needs cli "claude" and a command that starts Claude Code in
+	// interactive mode, which reports its usage. "google" needs cli "agy":
+	// before each run, hl-agentd checks the plan's usage in a short microVM
+	// that only runs "agy usage --json".
+	plan:       "claude" | "google"
 	maxPercent: int & >=1 & <=100
 }
 
@@ -55,7 +57,7 @@ import "github.com/pdeslaur/hl/schema"
 	// usage report and question instructions, and where transcripts go by
 	// default: "claude" for Claude Code, "agy" for the Antigravity CLI. agy
 	// needs a command that ends with "-p" and runs once with the prompt; it
-	// can't report usage or ask questions.
+	// can't ask questions, and its usageLimit must use plan "google".
 	cli: *"claude" | "claude" | "agy"
 	// Optional model for every run. For Claude Code, an alias such as "opus"
 	// follows the latest model of its family, while a full name stays fixed.

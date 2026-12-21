@@ -103,7 +103,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
-| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, and can't have a `usageLimit` or a `questionIdentity`. Newer than v0.2.0. |
+| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, can't have a `questionIdentity`, and its `usageLimit` must use plan `"google"`. Newer than v0.2.0. |
 | `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. Newer than v0.2.0. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
@@ -148,7 +148,7 @@ How much of a model subscription can be used before the agent stops starting run
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `plan` | `"claude"` | *required* | The subscription the agent runs on. The agent's `cli` must be able to report its usage: `"claude"` needs `cli: "claude"`, and `agy` can't report any. |
+| `plan` | `"claude"` or `"google"` | *required* | The subscription the agent runs on. `"claude"` needs `cli: "claude"`, and each run reports the plan's usage. `"google"` needs `cli: "agy"`, and `hl-agentd` checks the plan's usage in a short microVM before each run. `"google"` is newer than v0.3.0. |
 | `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
 
 ## `#OAuthMount`
