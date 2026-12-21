@@ -103,7 +103,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
-| `cli` | `"claude"` | `"claude"` | The program that the image runs. It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. Claude Code is the only one for now. Newer than v0.2.0. |
+| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, and can't have a `usageLimit` or a `questionIdentity`. Newer than v0.2.0. |
 | `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. Newer than v0.2.0. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
@@ -114,14 +114,14 @@ An agent and the limits on its runs. Only `image` is always required.
 | `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
 | `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long the agent stays [finished]({{< relref "/guides/finished-runs" >}}) before `hl-agentd` closes its session. `"off"` leaves it open. Newer than v0.2.0. |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
-| `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
+| `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/guides/questions" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. `hl-agentd` gives the agent an `ask_question` tool, served in the microVM from its own binary, and adds when to ask to its system prompt. Newer than v0.2.0. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
 | `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
-| `skills` | map of skill name to a map of file name to text | None | [Skills]({{< relref "/guides/skills" >}}) that the agent can use, mounted read-only where `cli` reads them: `/root/.claude/skills/<name>` for Claude Code. Each needs a `SKILL.md`, names must be plain, and a skill holds at most 256 KiB. Newer than v0.3.0. |
+| `skills` | map of skill name to a map of file name to text | None | [Skills]({{< relref "/guides/skills" >}}) that the agent can use, mounted read-only where `cli` reads them: `/root/.claude/skills/<name>` for Claude Code, `/root/.gemini/antigravity-cli/skills/<name>` for `agy`. Each needs a `SKILL.md`, names must be plain, and a skill holds at most 256 KiB. Newer than v0.3.0. |
 
 **`hl check` doesn't validate durations.** With an invalid `ttl`, `hl-agentd` uses 30 minutes. With an invalid `closeAfter`, it uses 2 minutes. With an invalid `schedule`, the agent never runs on its own.
 
@@ -148,7 +148,7 @@ How much of a model subscription can be used before the agent stops starting run
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `plan` | `"claude"` | *required* | The subscription the agent runs on. The agent's `cli` must be able to report its usage: `"claude"` needs `cli: "claude"`. |
+| `plan` | `"claude"` | *required* | The subscription the agent runs on. The agent's `cli` must be able to report its usage: `"claude"` needs `cli: "claude"`, and `agy` can't report any. |
 | `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
 
 ## `#OAuthMount`
@@ -159,6 +159,8 @@ A file on the host that each run can read. Use it for credentials, such as the o
 |---|---|---|---|
 | `hostPath` | string, an absolute path | *required* | The file on the host. The fleet's `user` must be able to read it. |
 | `guestPath` | string, an absolute path | *required* | Where the file appears in the microVM |
+
+For an `agy` agent, mount the host's `antigravity-oauth-token-unified` file at `/root/.gemini/antigravity-cli/antigravity-oauth-token-unified`, and allow `*.googleapis.com` in `allowHosts` if you set it.
 
 **The file is mounted read-only.** The agent can't save refreshed credentials to it. It can still [read them and send them somewhere]({{< relref "/security/security-model#limits" >}}).
 

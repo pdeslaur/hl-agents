@@ -34,7 +34,8 @@ type CLI interface {
 	// that's asked for is ever left out silently.
 	Check(command []string, o Options) error
 	// Command returns the command line of a run: command, then prompt when
-	// it isn't empty, then whatever o asks for. It checks o first.
+	// it isn't empty, then whatever o asks for. It checks o first, and fails
+	// when the CLI needs a prompt and prompt is empty.
 	Command(command []string, prompt string, o Options) ([]string, error)
 	// TranscriptPath is where the CLI writes its session transcripts in the
 	// guest by default.
@@ -50,6 +51,8 @@ func Lookup(name string) (CLI, error) {
 	switch name {
 	case "", Claude:
 		return claudeCode{}, nil
+	case Agy:
+		return agy{}, nil
 	}
 	return nil, fmt.Errorf("unknown cli %q", name)
 }

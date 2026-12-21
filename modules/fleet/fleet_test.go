@@ -310,8 +310,11 @@ func TestRenderChecksCLI(t *testing.T) {
 		"claude cli":         {Agent{CLI: "claude", Model: "claude-opus-5-5"}, ""},
 		"model and --model":  {Agent{Model: "opus", Command: []string{"claude", "--model", "sonnet"}}, "must not choose one with --model"},
 		"model and --model=": {Agent{Model: "opus", Command: []string{"claude", "--model=sonnet"}}, "must not choose one with --model"},
-		"unknown cli":        {Agent{CLI: "agy", Model: "gemini"}, `unknown cli "agy"`},
-		"unknown cli alone":  {Agent{CLI: "agy"}, `unknown cli "agy"`},
+		"unknown cli":        {Agent{CLI: "gemini", Model: "gemini"}, `unknown cli "gemini"`},
+		"unknown cli alone":  {Agent{CLI: "gemini"}, `unknown cli "gemini"`},
+		"agy cli":            {Agent{CLI: "agy", Model: "gemini-3-pro", Command: []string{"agy", "-p"}}, ""},
+		"agy without -p":     {Agent{CLI: "agy", Command: []string{"agy"}}, "ends with -p"},
+		"agy usage plan":     {Agent{CLI: "agy", Command: []string{"agy", "-p"}, UsageLimit: &UsageLimit{Plan: "claude", MaxPercent: 50}}, `can't report usage`},
 		"flag as model":      {Agent{Model: "--dangerously-skip-permissions"}, "must not start with -"},
 		"other usage plan":   {Agent{UsageLimit: &UsageLimit{Plan: "gemini", MaxPercent: 50}}, `can't report usage for plan "gemini"`},
 	} {

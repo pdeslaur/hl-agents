@@ -53,8 +53,10 @@ import "github.com/pdeslaur/hl/schema"
 	image: schema.#Image
 	// Program the image runs. It sets how hl-agentd passes the prompt, model,
 	// usage report and question instructions, and where transcripts go by
-	// default. Claude Code is the only one for now.
-	cli: *"claude" | "claude"
+	// default: "claude" for Claude Code, "agy" for the Antigravity CLI. agy
+	// needs a command that ends with "-p" and runs once with the prompt; it
+	// can't report usage or ask questions.
+	cli: *"claude" | "claude" | "agy"
 	// Optional model for every run. For Claude Code, an alias such as "opus"
 	// follows the latest model of its family, while a full name stays fixed.
 	// When omitted, the CLI's default applies. command must not also choose
@@ -75,7 +77,8 @@ import "github.com/pdeslaur/hl/schema"
 	closeAfter: *"2m" | "off" | string
 	oauth?:   #OAuthMount
 	// Where the agent writes its session transcripts in the guest, by default
-	// where cli does (/root/.claude/projects for Claude Code). hl-agentd
+	// where cli does (/root/.claude/projects for Claude Code,
+	// /root/.gemini/antigravity-cli/brain for agy). hl-agentd
 	// mounts a new host folder there for each run and keeps it after the run.
 	transcriptPath?: string & =~"^/[^:,]*$"
 	// Optional octo-sts trust policy identity (in <owner>/.github) used by
@@ -104,9 +107,10 @@ import "github.com/pdeslaur/hl/schema"
 	// names must be plain: letters, digits, ".", "_" and "-", without a
 	// leading dot or "..". hl-agentd mounts each one read-only into the
 	// microVM where cli reads personal skills (/root/.claude/skills/<name>
-	// for Claude Code), only for this agent and with what it had when the run
-	// started. A skill holds at most 256 KiB of text. Skills are instructions
-	// to the agent: review them like code and keep secrets out.
+	// for Claude Code, /root/.gemini/antigravity-cli/skills/<name> for agy),
+	// only for this agent and with what it had when the run started. A skill
+	// holds at most 256 KiB of text. Skills are instructions to the agent:
+	// review them like code and keep secrets out.
 	skills?: [string]: {
 		"SKILL.md": string
 		[string]:   string
