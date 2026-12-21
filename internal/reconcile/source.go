@@ -66,6 +66,9 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 	if t == nil {
 		return nil, errors.New("trigger is nil")
 	}
+	if t.GitHubIssues != nil && t.GitHubPaths != nil {
+		return nil, errors.New("trigger must set only one of githubIssues or githubPaths")
+	}
 	if t.GitHubIssues != nil {
 		anyRules := make([]IssueRule, 0, len(t.GitHubIssues.Any))
 		for _, r := range t.GitHubIssues.Any {
@@ -82,6 +85,15 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 				Any:            anyRules,
 				IncludeBlocked: t.GitHubIssues.IncludeBlocked,
 			},
+			Poller: &GitHubPoller{HTTPClient: client},
+		}, nil
+	}
+	if t.GitHubPaths != nil {
+		if len(t.GitHubPaths.Paths) == 0 {
+			return nil, errors.New("githubPaths trigger requires at least one path pattern")
+		}
+		return &GitHubPathsSource{
+			Paths:  t.GitHubPaths.Paths,
 			Poller: &GitHubPoller{HTTPClient: client},
 		}, nil
 	}
