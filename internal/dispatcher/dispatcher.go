@@ -502,12 +502,14 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	}
 
 	prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
-		Agent:  agentName,
-		Repo:   item.Repo,
-		Label:  item.Label,
-		Branch: item.Branch,
-		Issue:  item.Issue,
-		Data:   item.Data,
+		Agent:    agentName,
+		Repo:     item.Repo,
+		Label:    item.Label,
+		Branch:   item.Branch,
+		Issue:    item.Issue,
+		PR:       item.PR,
+		Findings: item.Findings,
+		Data:     item.Data,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)

@@ -190,12 +190,32 @@ For an `agy` agent, mount the host's `antigravity-oauth-token-unified` file at `
 
 ## `#Trigger`
 
-Where `hl-agentd` looks for work before it starts a run. Set one of `githubIssues` or `githubPaths`.
+Where `hl-agentd` looks for work before it starts a run. Set one of `githubIssues`, `githubPaths`, or `githubPRs`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | None | Which GitHub issues to work on |
 | `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Which repository directory paths to walk in rotation. Newer than v0.3.0. |
+| `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Which open pull requests to watch for CI failures or merge conflicts. Newer than v0.5.0. |
+
+## `#GitHubPRsTrigger`
+
+Which open pull requests in the agent's `repos` to watch for failed CI checks or merge conflicts. [Fixing Open Pull Requests]({{< relref "/guides/github-prs" >}}) explains how `hl-agentd` filters PRs and checks CI and mergeability on the host. Newer than v0.5.0.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `branchPrefix` | string, not empty | None | Only pick PRs whose head branch name starts with this prefix, such as `"agent/"` |
+| `label` | string, not empty | None | Only pick PRs with this label (case-insensitive) |
+| `excludeLabels` | list of strings, not empty | None | Skip PRs with any of these labels (case-insensitive) |
+| `authors` | list of strings, not empty | None | Only pick PRs opened by one of these GitHub users (case-insensitive) |
+| `skipAssigned` | bool | `true` | Skip PRs that have one or more assignees |
+| `maxCommits` | int, >= 1 | `5` | Skip PRs that have reached this many non-merge commits (merge commits don't count) |
+| `includeCI` | bool | `true` | Report failed CI check runs (`failure`, `timed_out`, `cancelled`, `action_required`) as findings |
+| `includeConflicts` | bool | `true` | Report merge conflicts as findings |
+
+**Fork PRs are always skipped.** `hl-agentd` checks that `head.repo` matches the repository before booting a microVM, because the microVM holds push credentials for the repository.
+
+**Pending CI and unknown mergeability wait for the next poll.** No microVM boots while any check run is not yet completed, while GitHub is still computing `mergeable`, or when a PR has no findings.
 
 ## `#GitHubPathsTrigger`
 

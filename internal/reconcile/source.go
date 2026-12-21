@@ -30,6 +30,8 @@ type WorkItem struct {
 	// fresh agent/<label> branch from the default branch.
 	CheckoutExisting bool
 	Issue            *Issue
+	PR               *PullRequest
+	Findings         []PRFinding
 	Data             any
 }
 
@@ -43,12 +45,14 @@ type Source interface {
 // PromptData holds the template variables exposed to an agent's CUE-defined
 // prompt template.
 type PromptData struct {
-	Agent  string
-	Repo   string
-	Label  string
-	Branch string
-	Issue  *Issue
-	Data   any
+	Agent    string
+	Repo     string
+	Label    string
+	Branch   string
+	Issue    *Issue
+	PR       *PullRequest
+	Findings []PRFinding
+	Data     any
 }
 
 // RenderPrompt evaluates an agent's Go text/template prompt with data.
@@ -69,8 +73,18 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 	if t == nil {
 		return nil, errors.New("trigger is nil")
 	}
-	if t.GitHubIssues != nil && t.GitHubPaths != nil {
-		return nil, errors.New("trigger must set only one of githubIssues or githubPaths")
+	count := 0
+	if t.GitHubIssues != nil {
+		count++
+	}
+	if t.GitHubPaths != nil {
+		count++
+	}
+	if t.GitHubPRs != nil {
+		count++
+	}
+	if count > 1 {
+		return nil, errors.New("trigger must set only one of githubIssues, githubPaths, or githubPRs")
 	}
 	if t.GitHubIssues != nil {
 		anyRules := make([]IssueRule, 0, len(t.GitHubIssues.Any))
@@ -100,5 +114,34 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 			Poller: &GitHubPoller{HTTPClient: client},
 		}, nil
 	}
+	if t.GitHubPRs != nil {
+		if t.GitHubPRs.MaxCommits < 0 {
+			return nil, errors.New("githubPRs trigger maxCommits must be positive")
+		}
+		maxCommits := t.GitHubPRs.MaxCommits
+		if maxCommits == 0 {
+			maxCommits = DefaultMaxPRCommits
+		}
+		return &GitHubPRsSource{
+			Filter: PRFilter{
+				BranchPrefix:     t.GitHubPRs.BranchPrefix,
+				Label:            t.GitHubPRs.Label,
+				ExcludeLabels:    t.GitHubPRs.ExcludeLabels,
+				Authors:          t.GitHubPRs.Authors,
+				SkipAssigned:     boolDefault(t.GitHubPRs.SkipAssigned, true),
+				MaxCommits:       maxCommits,
+				IncludeCI:        boolDefault(t.GitHubPRs.IncludeCI, true),
+				IncludeConflicts: boolDefault(t.GitHubPRs.IncludeConflicts, true),
+			},
+			Poller: &GitHubPoller{HTTPClient: client},
+		}, nil
+	}
 	return nil, errors.New("unsupported or empty trigger")
+}
+
+func boolDefault(v *bool, def bool) bool {
+	if v == nil {
+		return def
+	}
+	return *v
 }

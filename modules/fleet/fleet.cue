@@ -42,11 +42,35 @@ import "github.com/pdeslaur/hl/schema"
 	paths: [string & != "", ...(string & != "")]
 }
 
+// #GitHubPRsTrigger polls open pull requests across the agent's repos and
+// starts a run only when a non-fork PR has failed CI checks or a merge
+// conflict.
+#GitHubPRsTrigger: {
+	// Optional prefix matched against the PR head branch name (e.g. "agent/").
+	branchPrefix?: string & != ""
+	// Optional required label (case-insensitive).
+	label?: string & != ""
+	// Skip PRs carrying any of these labels (case-insensitive).
+	excludeLabels?: [...(string & != "")]
+	// Optional GitHub username allowlist on the PR author (case-insensitive).
+	authors?: [...(string & != "")]
+	// Skip PRs that have one or more assignees.
+	skipAssigned: *true | bool
+	// Skip PRs that have reached this many non-merge commits.
+	maxCommits: *5 | (int & >=1)
+	// Report failed CI check runs as findings.
+	includeCI: *true | bool
+	// Report merge conflicts as findings.
+	includeConflicts: *true | bool
+}
+
 // #Trigger selects the work source driving an agent's reconciler loop.
 #Trigger: {
 	githubIssues: #GitHubIssuesTrigger
 } | {
 	githubPaths: #GitHubPathsTrigger
+} | {
+	githubPRs: #GitHubPRsTrigger
 }
 
 // #UsageLimit stops an agent from starting runs once its model subscription is
@@ -133,7 +157,7 @@ import "github.com/pdeslaur/hl/schema"
 	// at the end of command for headless print mode, or omit it for interactive
 	// TUI mode with live Rex output and takeover). Available fields: .Agent,
 	// .Repo, .Label, .Branch, .Data, and trigger-specific fields such as
-	// .Issue.{Number,Title,Body,HTMLURL}.
+	// .Issue.{Number,Title,Body,HTMLURL}, .PR, and .Findings.
 	prompt?: string
 	// Optional skills, by name, each a map of file names to their text, such
 	// as {"SKILL.md": "..."}. Every skill needs a SKILL.md. Skill and file
