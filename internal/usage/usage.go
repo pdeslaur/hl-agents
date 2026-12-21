@@ -18,7 +18,8 @@ import (
 // PlanClaude is a Claude subscription, reported by Claude Code's status line.
 const PlanClaude = "claude"
 
-// PlanGoogle is a Google AI subscription, reported by agy usage --json.
+// PlanGoogle is a Google AI subscription, reported by agy usage --json in a
+// microVM that hl-agentd starts for it before each run.
 const PlanGoogle = "google"
 
 // GuestDir is where a plan's usage directory is mounted in the microVM.
@@ -171,6 +172,26 @@ func ParseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
 		return nil, fmt.Errorf("usage report has no quota group for model %q", model)
 	}
 	return windows, nil
+}
+
+// GoogleCommand returns the command line of a microVM that saves the report
+// of agy usage --json to GuestDir, with program as agy. The report is
+// written next to its final name first, so it's never read half-written.
+func GoogleCommand(program string) []string {
+	return []string{"sh", "-c",
+		`t=` + GuestDir + `/.$$; "$0" usage --json > "$t" && mv "$t" ` + GuestDir + `/` + reportFile,
+		program}
+}
+
+// ReadGoogle returns the windows in dir's report, saved by GoogleCommand, that
+// apply to model and haven't reset at now. A missing report is an error: the
+// check that should have written it failed.
+func ReadGoogle(dir, model string, now time.Time) ([]Window, error) {
+	raw, err := readReport(filepath.Join(dir, reportFile))
+	if err != nil {
+		return nil, fmt.Errorf("read usage report: %w", err)
+	}
+	return ParseGoogle(raw, model, now)
 }
 
 // readReport reads a file that microVMs can replace, so it refuses symlinks

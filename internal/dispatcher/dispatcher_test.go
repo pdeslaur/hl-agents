@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -322,89 +321,6 @@ func TestReconcileTrigger(t *testing.T) {
 	}
 	if qs.Counts()["worker"] != 1 {
 		t.Fatalf("quota used = %d, want 1", qs.Counts()["worker"])
-	}
-}
-
-func TestDispatchUsageLimit(t *testing.T) {
-	stateDir := t.TempDir()
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fr := &fakeRunner{}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:  t.TempDir(),
-			StateDir: stateDir,
-			Agents: map[string]fleet.Agent{
-				"worker": {
-					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:    []string{"claude"},
-					DailyCap:   5,
-					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
-				},
-			},
-		},
-		Runner: fr,
-		Quotas: qs,
-	}
-	usageDir := filepath.Join(stateDir, "usage", "claude")
-	report := func(percent int, resetsAt time.Time) {
-		t.Helper()
-		raw := fmt.Sprintf(`{"rate_limits":{"seven_day":{"used_percentage":%d,"resets_at":%d}}}`, percent, resetsAt.Unix())
-		if err := os.WriteFile(filepath.Join(usageDir, "usage.json"), []byte(raw), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dispatch := func() error {
-		_, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "worker"})
-		return err
-	}
-
-	// Without a report, the run starts and is set up to write one.
-	if err := dispatch(); err != nil {
-		t.Fatalf("Dispatch() without a report: %v", err)
-	}
-	if fr.lastReq.UsageDir != usageDir || !slices.Contains(fr.lastReq.Command, "--settings") {
-		t.Errorf("run request = %+v, want a usage report", fr.lastReq)
-	}
-
-	// Right after the reset, maxPercent applies.
-	week := 7 * 24 * time.Hour
-	report(59, time.Now().Add(week))
-	if err := dispatch(); err != nil {
-		t.Fatalf("Dispatch() under the limit: %v", err)
-	}
-
-	report(61, time.Now().Add(week))
-	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
-		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
-	}
-	if got := qs.Counts()["worker"]; got != 2 {
-		t.Errorf("quota used = %d, want 2", got)
-	}
-
-	// Close to the reset, the share kept for you is almost gone.
-	report(90, time.Now().Add(time.Hour))
-	if err := dispatch(); err != nil {
-		t.Fatalf("Dispatch() close to the reset: %v", err)
-	}
-	report(95, time.Now().Add(time.Hour))
-	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
-		t.Fatalf("Dispatch() at the ceiling = %v, want ErrUsageLimitReached", err)
-	}
-
-	report(60, time.Now().Add(-time.Minute))
-	if err := dispatch(); err != nil {
-		t.Fatalf("Dispatch() after the reset: %v", err)
-	}
-
-	// Only a new run can replace a broken report, so it doesn't block.
-	if err := os.WriteFile(filepath.Join(usageDir, "usage.json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := dispatch(); err != nil {
-		t.Fatalf("Dispatch() with a broken report: %v", err)
 	}
 }
 

@@ -169,3 +169,31 @@ func TestParseGoogle(t *testing.T) {
 		})
 	}
 }
+
+func TestGoogleCommand(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	report := `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[]}]}}}`
+	agy := "#!/bin/sh\n[ \"$*\" = \"usage --json\" ] || exit 2\nprintf '%s' '" + report + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "my agy"), []byte(agy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := GoogleCommand(filepath.Join(bin, "my agy"))
+	cmd[2] = strings.ReplaceAll(cmd[2], GuestDir, dir)
+	if out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput(); err != nil {
+		t.Fatalf("usage command: %v: %s", err, out)
+	}
+	if _, err := ReadGoogle(dir, "gemini-3-pro", time.Now()); err != nil {
+		t.Fatalf("ReadGoogle() = %v", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("folder holds %d files, want only the report", len(entries))
+	}
+}
+
+func TestReadGoogleWithoutReport(t *testing.T) {
+	if _, err := ReadGoogle(t.TempDir(), "", time.Now()); err == nil {
+		t.Fatal("ReadGoogle() without a report succeeded")
+	}
+}

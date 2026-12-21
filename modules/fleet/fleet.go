@@ -17,6 +17,7 @@ import (
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/skill"
+	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
 )
@@ -98,6 +99,7 @@ type Agent struct {
 }
 
 // Harness returns a's CLI and the options its settings ask of every run.
+// A usageLimit on the Google plan needs cli agy, and asks for no usage report.
 // Questions are asked for when a has a questionIdentity, though a run only
 // gets them when it works on an issue.
 func (a Agent) Harness() (harness.CLI, harness.Options, error) {
@@ -106,8 +108,14 @@ func (a Agent) Harness() (harness.CLI, harness.Options, error) {
 		return nil, harness.Options{}, err
 	}
 	o := harness.Options{Model: a.Model}
-	if a.UsageLimit != nil {
-		o.UsagePlan = a.UsageLimit.Plan
+	if l := a.UsageLimit; l != nil {
+		// hl-agentd checks the Google plan's usage itself, so the run reports
+		// none.
+		if l.Plan != usage.PlanGoogle {
+			o.UsagePlan = l.Plan
+		} else if a.CLI != harness.Agy {
+			return nil, harness.Options{}, fmt.Errorf("usageLimit plan %q needs cli %q", usage.PlanGoogle, harness.Agy)
+		}
 	}
 	if a.QuestionIdentity != "" {
 		o.Questions = true

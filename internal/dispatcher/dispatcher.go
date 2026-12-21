@@ -84,9 +84,6 @@ type AgentStatus struct {
 // ErrQuotaExceeded is returned when an agent has reached its dailyCap.
 var ErrQuotaExceeded = errors.New("daily quota exceeded")
 
-// ErrUsageLimitReached is returned when an agent's plan is used beyond its usageLimit.
-var ErrUsageLimitReached = errors.New("usage limit reached")
-
 // ReconcileRequest is the JSON payload for POST /reconcile.
 type ReconcileRequest struct {
 	Agent string `json:"agent"`
@@ -573,7 +570,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
 
-	if err := s.checkUsage(ctx, agent); err != nil {
+	if err := s.checkUsage(ctx, req.Agent, agent, cmd); err != nil {
 		return nil, fmt.Errorf("agent %q: %w", req.Agent, err)
 	}
 
@@ -657,29 +654,27 @@ func closeAfter(v string) time.Duration {
 	return d
 }
 
-// checkUsage returns ErrUsageLimitReached when agent's plan is used beyond its
-// usageLimit. Usage only goes up within a window, so an old report still counts:
-// it's compared with what the window allows now, which grows as its reset gets
-// closer. A report that can't be read doesn't block, because only a new run can
-// replace it.
-func (s *Server) checkUsage(ctx context.Context, agent fleet.Agent) error {
-	limit := agent.UsageLimit
-	if limit == nil {
+// proxyURL is the egress proxy that agent's microVMs go through.
+func (s *Server) proxyURL(agent string) string {
+	if s.ProxyURL != "" {
+		return s.ProxyURL
+	}
+	host := s.ProxyHost
+	if host == "" {
+		host = "hl-agents-proxy"
+	}
+	return fmt.Sprintf("http://%s:x@%s:%d", agent, host, s.Config.ProxyPort)
+}
+
+// oauthMount is agent's sign-in token mount, nil when it has none.
+func oauthMount(agent fleet.Agent) *runner.OAuthMount {
+	if agent.OAuth == nil {
 		return nil
 	}
-	windows, err := usage.Read(usage.Dir(s.Config.StateDir, limit.Plan), time.Now())
-	if err != nil {
-		clog.FromContext(ctx).Warn("ignoring usage report", "plan", limit.Plan, "err", err)
-		return nil
+	return &runner.OAuthMount{
+		HostPath:  agent.OAuth.HostPath,
+		GuestPath: agent.OAuth.GuestPath,
 	}
-	now := time.Now()
-	for _, w := range windows {
-		if allowed := w.Allowed(limit.MaxPercent, now); w.UsedPercent >= allowed {
-			return fmt.Errorf("%w: %s plan has used %.0f%% of its %s limit, %.0f%% allowed until it resets at %s (maxPercent %d)",
-				ErrUsageLimitReached, limit.Plan, w.UsedPercent, w.Name, allowed, w.ResetsAt.Format(time.RFC3339), limit.MaxPercent)
-		}
-	}
-	return nil
 }
 
 // attemptKey is the quota key counting agent's runs on one work item.
@@ -790,34 +785,21 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}()
 	}
 
-	var oauth *runner.OAuthMount
-	if p.agent.OAuth != nil {
-		oauth = &runner.OAuthMount{
-			HostPath:  p.agent.OAuth.HostPath,
-			GuestPath: p.agent.OAuth.GuestPath,
-		}
-	}
+	oauth := oauthMount(p.agent)
 
 	opts := p.opts
 	// Questions are only on for a run that works on an issue.
 	opts.Questions = false
 	var usageDir string
-	if limit := p.agent.UsageLimit; limit != nil {
-		usageDir = usage.Dir(s.Config.StateDir, limit.Plan)
+	if p.opts.UsagePlan != "" {
+		usageDir = usage.Dir(s.Config.StateDir, p.opts.UsagePlan)
 		if err := os.MkdirAll(usageDir, 0o750); err != nil {
 			s.setupFailed(ctx, p, 1, err)
 			return
 		}
 	}
 
-	proxyURL := s.ProxyURL
-	if proxyURL == "" {
-		host := s.ProxyHost
-		if host == "" {
-			host = "hl-agents-proxy"
-		}
-		proxyURL = fmt.Sprintf("http://%s:x@%s:%d", p.record.Agent, host, s.Config.ProxyPort)
-	}
+	proxyURL := s.proxyURL(p.record.Agent)
 
 	var questionDir, toolBinary string
 	stopWatch := func() {}
