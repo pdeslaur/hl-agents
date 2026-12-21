@@ -34,6 +34,8 @@ agents: "claude": {
 
 **Being attached doesn't keep a session open.** The Rex app attaches to every session on a server, so `hl-agentd` can't tell whether you're looking at one. Text you've typed but not sent is lost when the session closes.
 
+**A run that asked a question closes at once.** Once its [question]({{< relref "/guides/questions" >}}) is posted, `hl-agentd` closes the session without waiting for `closeAfter`.
+
 **A run that never says it's finished isn't closed.** That includes a Claude Code version too old to report its background tasks to its `Stop` hook. Such a run waits for its [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}).
 
 ## What closing removes

@@ -50,6 +50,10 @@ type RunRequest struct {
 	// for CloseAfter. Neither closes anything when unset.
 	FinishDir  string
 	CloseAfter time.Duration
+	// Close, when closed, closes the session at the next check, without
+	// waiting for CloseAfter: the run has nothing left to do, such as once
+	// its agent has asked its question. It's the host's, never the guest's.
+	Close <-chan struct{}
 	// Transcripts mounts the run's own transcript folder read-write.
 	Transcripts *TranscriptMount
 	// Skills mounts each skill's folder read-only.
@@ -228,7 +232,7 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	}
 	var exitCode int
 	var waitErr error
-	if req.FinishDir != "" && req.CloseAfter > 0 {
+	if req.FinishDir != "" && req.CloseAfter > 0 || req.Close != nil {
 		exitCode, res.Closed, waitErr = r.waitOrClose(ctx, execFn, waitArgs, created.SessionID, req)
 	} else {
 		_, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
@@ -247,7 +251,8 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 }
 
 // waitOrClose runs rex wait, and closes the session once the agent has stayed
-// finished for req.CloseAfter. closed reports whether it did.
+// finished for req.CloseAfter, or once req.Close is closed. closed reports
+// whether it did.
 //
 // Clients attached to the session don't keep it open: the Rex app attaches to
 // every session on a server, whether or not anyone is looking at it. A person
@@ -274,7 +279,10 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 	if poll <= 0 {
 		poll = defaultPoll
 	}
-	watch := &finish.Watch{Dir: req.FinishDir, Wait: req.CloseAfter}
+	var watch *finish.Watch
+	if req.FinishDir != "" && req.CloseAfter > 0 {
+		watch = &finish.Watch{Dir: req.FinishDir, Wait: req.CloseAfter}
+	}
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
@@ -283,7 +291,7 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 			return w.code, false, w.err
 		case <-ticker.C:
 		}
-		if !watch.Due(now()) {
+		if !closeNow(req.Close) && (watch == nil || !watch.Due(now())) {
 			continue
 		}
 		if _, code, err := execFn(ctx, r.rexBin(), "kill", sessionID); err != nil {
@@ -301,6 +309,16 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 		case <-time.After(closeTimeout):
 			return 0, true, nil
 		}
+	}
+}
+
+// closeNow reports whether c is closed. A nil c never is.
+func closeNow(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
 	}
 }
 

@@ -116,6 +116,8 @@ Otherwise it writes the question to `/run/hl-agents/question/question.json`, in 
 Reply with `/answer <number>` and any extra notes.
 ```
 
+**The session ends once the agent has asked.** `--settings` also adds a `PostToolUse` hook on `mcp__hl-agents__ask_question` that stops Claude Code right after the tool succeeds, without another tool call, so the agent doesn't push after asking. With `-p`, Claude Code exits. An interactive session stops its turn, and `hl-agentd` closes it as soon as the question is posted, without waiting for [`closeAfter`]({{< relref "/guides/finished-runs" >}}) or `ttl`. With `closeAfter: "off"`, the session stays open until the agent exits or reaches its `ttl`. Either way, a run whose question was posted is recorded as `succeeded`, whatever its exit code.
+
 **Only the first question of a run is posted.** `hl-agentd` reads the question folder every 10 seconds while the run is going, and once more when it ends.
 
 **The question goes on the run's issue, and nowhere else.** The issue is the one the run was started for. Nothing the agent writes can change it.

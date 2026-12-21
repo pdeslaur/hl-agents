@@ -821,11 +821,20 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	var questionDir, toolBinary string
 	stopWatch := func() {}
+	var asked <-chan struct{}
+	posted := func() bool { return false }
 	if q := s.openQuestions(ctx, p, ghToken); q != nil {
 		defer q.close(ctx)
 		questionDir = q.dir
 		toolBinary = s.ToolBinary
 		opts.Questions = true
+		// Once the question is posted, the session closes without waiting
+		// for the agent to be seen finished: it has nothing left to do.
+		// closeAfter "off" keeps it open.
+		if p.closeAfter > 0 {
+			asked = q.asked
+		}
+		posted = q.posted
 		interval := s.questionPoll
 		if interval <= 0 {
 			interval = defaultQuestionPoll
@@ -890,6 +899,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		ToolBinary:  toolBinary,
 		FinishDir:   finishDir,
 		CloseAfter:  p.closeAfter,
+		Close:       asked,
 
 		Transcripts:   transcripts,
 		Skills:        skills.mounts(),
@@ -909,6 +919,14 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	// The agent may have done some work, so the attempt counts.
 	s.started(p.record.Agent)
 
+	if posted() {
+		// The agent asked its question and stopped, which is how a run that
+		// needs an answer ends, whatever its exit code or the session being
+		// closed.
+		log.Info("run ended after its question", "agent", p.record.Agent, "label", p.label, "exitCode", res.ExitCode)
+		s.finish(p.record, "succeeded", 0, nil)
+		return
+	}
 	if res.Closed {
 		// Closing ends the process with an error of its own, but the agent
 		// was done.

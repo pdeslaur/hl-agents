@@ -192,12 +192,17 @@ type askRunner struct {
 	write func(dir string) error
 	// wait, when set, keeps the run going until it's closed.
 	wait <-chan struct{}
+	// interactive keeps the run going until the dispatcher closes it with
+	// req.Close, as an interactive session that stopped its turn would.
+	interactive bool
+	// exitCode is what the agent exits with.
+	exitCode int
 }
 
 func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunResult, error) {
 	r.mu.Lock()
 	r.reqs = append(r.reqs, req)
-	ask, write, wait := r.ask, r.write, r.wait
+	ask, write, wait, interactive, exitCode := r.ask, r.write, r.wait, r.interactive, r.exitCode
 	r.mu.Unlock()
 	if req.QuestionDir != "" {
 		switch {
@@ -214,7 +219,15 @@ func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRes
 	if wait != nil {
 		<-wait
 	}
-	return runner.RunResult{SessionID: "s", BlockID: "b"}, nil
+	if interactive {
+		select {
+		case <-req.Close:
+			return runner.RunResult{SessionID: "s", BlockID: "b", ExitCode: 1, Closed: true}, nil
+		case <-time.After(5 * time.Second):
+			return runner.RunResult{SessionID: "s", BlockID: "b", ExitCode: 1}, errors.New("session reached its time limit")
+		}
+	}
+	return runner.RunResult{SessionID: "s", BlockID: "b", ExitCode: exitCode}, nil
 }
 
 func (r *askRunner) runs() []runner.RunRequest {
@@ -564,6 +577,63 @@ func TestQuestionAskedWhileRunning(t *testing.T) {
 	if posts, _ := gh.snapshot(); len(posts) != 1 {
 		t.Fatalf("posts = %d, want 1", len(posts))
 	}
+}
+
+// TestQuestionEndsRun checks that a run that asked its question succeeds:
+// an interactive session is closed once the question is posted, without
+// waiting for its time limit, and an exit code doesn't make it fail.
+func TestQuestionEndsRun(t *testing.T) {
+	t.Run("interactive", func(t *testing.T) {
+		gh := newFakeIssues()
+		r := &askRunner{ask: "Which flag?", interactive: true}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		srv.questionPoll = 5 * time.Millisecond
+		rec := reconcileOnce(t, srv)
+		if rec == nil || rec.Status != "succeeded" || rec.Error != "" {
+			t.Fatalf("run = %+v, want succeeded", rec)
+		}
+		if posts, _ := gh.snapshot(); len(posts) != 1 {
+			t.Fatalf("posts = %d, want 1", len(posts))
+		}
+	})
+
+	t.Run("closeAfter off", func(t *testing.T) {
+		agent := questionAgent()
+		agent.CloseAfter = "off"
+		r := &askRunner{ask: "Which flag?"}
+		srv := newQuestionServer(t, t.TempDir(), agent, newFakeIssues(), r)
+		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "succeeded" {
+			t.Fatalf("run = %+v, want succeeded", rec)
+		}
+		if r.runs()[0].Close != nil {
+			t.Error("closeAfter off, but the session closes after the question")
+		}
+	})
+
+	t.Run("exit code", func(t *testing.T) {
+		gh := newFakeIssues()
+		r := &askRunner{ask: "Which flag?", exitCode: 1}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "succeeded" {
+			t.Fatalf("run = %+v, want succeeded", rec)
+		}
+	})
+
+	t.Run("no question", func(t *testing.T) {
+		r := &askRunner{exitCode: 1}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), newFakeIssues(), r)
+		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "failed" {
+			t.Fatalf("run = %+v, want failed", rec)
+		}
+	})
+
+	t.Run("question refused", func(t *testing.T) {
+		r := &askRunner{ask: "Is tok-runner the right token?", exitCode: 1}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), newFakeIssues(), r)
+		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "failed" {
+			t.Fatalf("run = %+v, want failed", rec)
+		}
+	})
 }
 
 func TestQuestionRefused(t *testing.T) {
