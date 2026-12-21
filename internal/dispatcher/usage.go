@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -73,17 +75,23 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 	}
 	defer os.RemoveAll(dir)
 
+	program := harness.Agy
+	if !strings.HasPrefix(command[0], "-") {
+		program = command[0]
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, usageCheckTimeout)
 	defer cancel()
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
-		Label:    fmt.Sprintf("%s-usage-%d", name, time.Now().UnixNano()),
-		Image:    agent.Image,
-		Command:  usage.GoogleCommand(command[0]),
-		Network:  s.Config.Network,
-		ProxyURL: s.proxyURL(name),
-		TTL:      usageCheckTimeout,
-		OAuth:    oauthMount(agent),
-		UsageDir: dir,
+		Label:           fmt.Sprintf("%s-usage-%d", name, time.Now().UnixNano()),
+		Image:           agent.Image,
+		ClearEntrypoint: true,
+		Command:         usage.GoogleCommand(program),
+		Network:         s.Config.Network,
+		ProxyURL:        s.proxyURL(name),
+		TTL:             usageCheckTimeout,
+		OAuth:           oauthMount(agent),
+		UsageDir:        dir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("usage check: %w", err)
