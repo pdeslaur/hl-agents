@@ -343,7 +343,7 @@ func TestAgyCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantPrefix := []string{"agy", "-p", "Fix #7\n\n" + question.Instructions, "--mode", "auto", "--model", "gemini-3-pro", "--settings"}
+	wantPrefix := []string{"agy", "-p", "Fix #7\n\n" + question.Instructions, "--dangerously-skip-permissions", "--model", "gemini-3-pro", "--settings"}
 	if len(got) != len(wantPrefix)+1 || !slices.Equal(got[:len(wantPrefix)], wantPrefix) {
 		t.Fatalf("Command(Questions) = %q", got)
 	}
@@ -355,6 +355,24 @@ func TestAgyCommand(t *testing.T) {
 	}
 	if !slices.Equal(settings.Permissions.Allow, []string{"mcp(hl-agents/ask_question)"}) {
 		t.Errorf("settings = %+v", settings)
+	}
+	// Questions with an explicit --mode still get --settings and no --dangerously-skip-permissions.
+	got, err = cli.Command([]string{"agy", "--mode", "auto", "-p"}, "Fix #7", Options{Questions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantModePrefix := []string{"agy", "--mode", "auto", "-p", "Fix #7\n\n" + question.Instructions, "--settings"}
+	if len(got) != len(wantModePrefix)+1 || !slices.Equal(got[:len(wantModePrefix)], wantModePrefix) {
+		t.Fatalf("Command(--mode auto, Questions) = %q", got)
+	}
+	var modeSettings struct {
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(got[len(wantModePrefix)]), &modeSettings); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(modeSettings.Permissions.Allow, []string{"mcp(hl-agents/ask_question)"}) {
+		t.Errorf("settings = %+v", modeSettings)
 	}
 	if !slices.Equal(base, []string{"agy", "-p"}) {
 		t.Errorf("Command() changed its input to %q", base)

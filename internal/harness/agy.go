@@ -89,8 +89,9 @@ func (a agy) Command(command []string, prompt string, o Options) ([]string, erro
 		out = append(out, "--model", o.Model)
 	}
 	if o.Questions {
-		// --mode auto alone denies MCP tools in -p mode, so allow the
-		// question tool explicitly without --dangerously-skip-permissions.
+		// Allow the question tool explicitly so it still works when the
+		// command sets --mode (for example --mode auto, which denies MCP
+		// tools in -p mode).
 		raw, err := json.Marshal(map[string]any{
 			"permissions": map[string][]string{"allow": {agyQuestionTool}},
 		})
