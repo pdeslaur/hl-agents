@@ -197,13 +197,18 @@ type askRunner struct {
 	interactive bool
 	// exitCode is what the agent exits with.
 	exitCode int
+	// onRun, when set, inspects req while the run's files still exist.
+	onRun func(runner.RunRequest)
 }
 
 func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunResult, error) {
 	r.mu.Lock()
 	r.reqs = append(r.reqs, req)
-	ask, write, wait, interactive, exitCode := r.ask, r.write, r.wait, r.interactive, r.exitCode
+	ask, write, wait, interactive, exitCode, onRun := r.ask, r.write, r.wait, r.interactive, r.exitCode, r.onRun
 	r.mu.Unlock()
+	if onRun != nil {
+		onRun(req)
+	}
 	if req.QuestionDir != "" {
 		switch {
 		case write != nil:
@@ -860,4 +865,66 @@ func TestQuestionWithOptionsRefused(t *testing.T) {
 			t.Fatalf("posts = %q, want the question.md", posts)
 		}
 	})
+}
+
+func TestAgyQuestionAskedAndAnswered(t *testing.T) {
+	stateDir := t.TempDir()
+	gh := newFakeIssues()
+	agent := questionAgent()
+	agent.CLI = "agy"
+	agent.Command = []string{"agy", "-p"}
+
+	var seenMCP string
+	r := &askRunner{
+		write: writeJSON(optionsJSON, ""),
+		onRun: func(req runner.RunRequest) {
+			for _, m := range req.Files {
+				if m.GuestPath == "/root/.gemini/config/mcp_config.json" {
+					raw, err := os.ReadFile(m.HostPath)
+					if err != nil {
+						t.Errorf("read mounted mcp_config.json: %v", err)
+						return
+					}
+					seenMCP = string(raw)
+				}
+			}
+		},
+	}
+	srv := newQuestionServer(t, stateDir, agent, gh, r)
+
+	if rec := reconcileOnce(t, srv); rec == nil {
+		t.Fatal("first sweep started no run")
+	}
+
+	req := r.runs()[0]
+	if req.ToolBinary != "/opt/hl-agents/bin/hl-agentd" {
+		t.Errorf("tool binary = %q", req.ToolBinary)
+	}
+	if req.Close == nil {
+		t.Error("Close channel is nil, want host-side close on question")
+	}
+	if !strings.Contains(seenMCP, `"hl-agents"`) || !strings.Contains(seenMCP, question.ToolBinary) {
+		t.Errorf("mounted mcp_config.json = %q", seenMCP)
+	}
+	if len(req.Command) != 7 || req.Command[0] != "agy" || req.Command[1] != "-p" ||
+		!strings.HasPrefix(req.Command[2], "Work on #42.") ||
+		!strings.HasSuffix(req.Command[2], "\n\n"+question.Instructions) ||
+		req.Command[3] != "--mode" || req.Command[4] != "auto" ||
+		req.Command[5] != "--settings" || !strings.Contains(req.Command[6], "mcp(hl-agents/ask_question)") {
+		t.Errorf("command = %q", req.Command)
+	}
+	posts, _ := gh.snapshot()
+	if len(posts) != 1 || !strings.Contains(posts[0], "1. Mount the config folder read-only") {
+		t.Fatalf("posts = %q", posts)
+	}
+
+	// Replying with /answer records the decision and resumes on the next sweep.
+	r.write = nil
+	gh.comment("octocat", "OWNER", "/answer 2")
+	if rec := reconcileOnce(t, srv); rec == nil {
+		t.Fatal("sweep after /answer started no run")
+	}
+	if _, body := gh.snapshot(); !strings.Contains(body, "Option 2: Bake it into the images") {
+		t.Errorf("issue body missing recorded decision:\n%s", body)
+	}
 }

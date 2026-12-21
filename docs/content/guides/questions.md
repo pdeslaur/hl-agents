@@ -10,7 +10,7 @@ An agent that works on a GitHub issue can ask you one question on it, and wait f
 3. You reply with `/answer`, followed by your answer.
 4. `hl-agentd` adds the answer to the issue's description, and starts a fresh run.
 
-Questions are off by default. They only work for an agent with a [`githubIssues` trigger]({{< relref "/guides/github-issues" >}}), whose `command` starts Claude Code.
+Questions are off by default. They work for an agent with a [`githubIssues` trigger]({{< relref "/guides/github-issues" >}}), running Claude Code or `agy`.
 
 ## Turn on questions
 
@@ -68,15 +68,12 @@ Questions are off by default. They only work for an agent with a [`githubIssues`
 - to stop once it has asked
 - to follow the decisions in the issue's description on the next run
 
-**The tool works on any image.** `hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`, and Claude Code starts `hl-agentd mcp` from it as an MCP server. The image doesn't need anything installed. The server only talks to Claude Code, over stdin and stdout: it opens no connection, and never reaches the host.
+**The tool works on any image.** `hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`, and the CLI starts `hl-agentd mcp` from it as an MCP server. The image doesn't need anything installed. The server only talks to the CLI, over stdin and stdout: it opens no connection, and never reaches the host.
 
-**`hl-agentd` adds the options to the end of `command`, after the prompt:**
+**`hl-agentd` configures the tool for the agent's `cli`:**
 
-- `--mcp-config=…`, which names the server
-- `--settings`, which allows `mcp__hl-agents__ask_question`, so the tool works without `--dangerously-skip-permissions`
-- `--append-system-prompt`, with the instructions
-
-**The tool needs Claude Code.** Another agent would get options it doesn't know, so only set `questionIdentity` on agents that run `claude`.
+- For `cli: "claude"`, it adds `--mcp-config=…` to name the server, `--settings` to allow `mcp__hl-agents__ask_question` without `--dangerously-skip-permissions`, and `--append-system-prompt` with the instructions.
+- For `cli: "agy"`, it mounts the MCP config read-only at `/root/.gemini/config/mcp_config.json`, adds `--settings` to allow `mcp(hl-agents/ask_question)`, and appends the instructions to the prompt. Don't pass `--settings` in `command` when `questionIdentity` is set.
 
 **The tool checks the question.** It takes the question in Markdown, 2 to 5 options and the number of the option the agent recommends:
 
@@ -116,7 +113,7 @@ Otherwise it writes the question to `/run/hl-agents/question/question.json`, in 
 Reply with `/answer <number>` and any extra notes.
 ```
 
-**The session ends once the agent has asked.** `--settings` also adds a `PostToolUse` hook on `mcp__hl-agents__ask_question` that stops Claude Code right after the tool succeeds, without another tool call, so the agent doesn't push after asking. With `-p`, Claude Code exits. An interactive session stops its turn, and `hl-agentd` closes it as soon as the question is posted, without waiting for [`closeAfter`]({{< relref "/guides/finished-runs" >}}) or `ttl`. With `closeAfter: "off"`, the session stays open until the agent exits or reaches its `ttl`. Either way, a run whose question was posted is recorded as `succeeded`, whatever its exit code.
+**The session ends once the agent has asked.** For Claude Code, `--settings` also adds a `PostToolUse` hook on `mcp__hl-agents__ask_question` that stops Claude Code right after the tool succeeds, without another tool call, so the agent doesn't push after asking; with `-p` it exits, and an interactive session stops its turn. For both Claude Code and `agy`, `hl-agentd` closes the session as soon as the question is posted, without waiting for [`closeAfter`]({{< relref "/guides/finished-runs" >}}) or `ttl`. With `closeAfter: "off"`, the session stays open until the agent exits or reaches its `ttl`. Either way, a run whose question was posted is recorded as `succeeded`, whatever its exit code.
 
 **Only the first question of a run is posted.** `hl-agentd` reads the question folder every 10 seconds while the run is going, and once more when it ends.
 

@@ -77,12 +77,7 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 		out = append(out, "--settings", string(raw))
 	}
 	if o.Questions {
-		raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
-			question.ServerName: map[string]any{
-				"command": question.ToolBinary,
-				"args":    []string{question.ToolCommand},
-			},
-		}})
+		raw, err := questionMCPConfig()
 		if err != nil {
 			return nil, err
 		}
@@ -91,6 +86,17 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 		out = append(out, "--mcp-config="+string(raw), "--append-system-prompt", question.Instructions)
 	}
 	return out, nil
+}
+
+// questionMCPConfig returns the MCP server configuration JSON for the question
+// tool. Both Claude Code and agy accept this schema.
+func questionMCPConfig() ([]byte, error) {
+	return json.Marshal(map[string]any{"mcpServers": map[string]any{
+		question.ServerName: map[string]any{
+			"command": question.ToolBinary,
+			"args":    []string{question.ToolCommand},
+		},
+	}})
 }
 
 // questionTool is the name Claude Code gives the question tool.

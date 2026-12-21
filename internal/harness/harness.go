@@ -19,7 +19,7 @@ type Options struct {
 	UsagePlan string
 	// Questions gives the run the question.ToolName tool, served by
 	// question.ToolBinary in the guest, and adds question.Instructions to its
-	// system prompt.
+	// prompt.
 	Questions bool
 	// FinishFile is where the CLI reports that it's finished, in the guest:
 	// it creates the file when it has nothing left to do, and removes it when
