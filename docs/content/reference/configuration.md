@@ -129,16 +129,29 @@ An agent and the limits on its runs. Only `image` is always required.
 
 ### Models
 
-`hl-agentd` passes `model` to the agent's CLI, after the prompt: `--model <model>` for Claude Code. It applies to every run, scheduled or started with `hl-agentctl run`, even one with its own command.
+`hl-agentd` passes `model` to the agent's CLI, after the prompt: `--model <model>` for both Claude Code and `agy`. It applies to every run, scheduled or started with `hl-agentctl run`, even one with its own command.
 
 ```cue
+// Claude Code
 agents: "issue-triage": model: "sonnet"
 agents: "issue-worker": model: "opus"
+
+// Antigravity CLI (Google AI plan)
+agents: "gemini-worker": {
+	cli:   "agy"
+	model: "gemini-4-neon-medium"
+}
+agents: "claude-on-agy": {
+	cli:   "agy"
+	model: "claude-opus-5-5-medium"
+}
 ```
 
 **An alias follows the latest model, while a full name stays fixed.** For Claude Code, `"opus"` moves to each new Opus model when Claude Code does, and `"claude-opus-5-5"` always uses that one. Bigger models use up a subscription faster.
 
-**Set the model in one place.** `hl check` fails if `command` has `--model` too, and `hl-agentd` refuses a run whose own command has it. Without `model`, the CLI chooses, and that default can change.
+**For `agy`, run `agy models` to list available model names.** `agy` accepts both model IDs (such as `gemini-4-neon-medium`, `claude-opus-5-5-medium`) and display names (such as `Orchestrator (Neon)`). On a Google AI plan, Gemini models and Claude/GPT models have independent quota groups, and Claude models on `agy` still only need `*.googleapis.com` in `allowHosts`.
+
+**Set the model in one place.** `hl check` fails if `command` has `--model` too, and `hl-agentd` refuses a run whose own command has it. Without `model`, the CLI chooses, and that default can change; for an `agy` agent with a Google [`usageLimit`](#usagelimit), leaving `model` unset checks every quota group so whichever is fullest decides.
 
 **You can also deploy an agent on its own.** [`agent.#Agent`](https://github.com/pdeslaur/hl-agents/blob/main/modules/agent/agent.cue) takes the same fields, and you apply it with `hl agent apply`. This is newer than v0.2.0.
 
