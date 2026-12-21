@@ -92,6 +92,65 @@ func TestRexKrunRunner(t *testing.T) {
 	}
 }
 
+func TestRexKrunRunnerKillsSessionWhenNotKeepOpen(t *testing.T) {
+	var calls [][]string
+	r := &RexKrunRunner{
+		Exec: func(_ context.Context, name string, args ...string) ([]byte, int, error) {
+			calls = append(calls, append([]string{name}, args...))
+			if args[0] == "new" {
+				return []byte(`{"session_id":"session:abc","initial_windows":[{"window_id":"window:1","block_ids":["block:xyz"]}]}`), 0, nil
+			}
+			return nil, 0, nil
+		},
+	}
+
+	res, err := r.Run(context.Background(), RunRequest{
+		Label: "usage-check",
+		Image: "img",
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.ExitCode != 0 || res.Closed {
+		t.Errorf("result = %+v, want exit 0 and not closed", res)
+	}
+	if len(calls) != 3 {
+		t.Fatalf("calls = %d, want 3: %v", len(calls), calls)
+	}
+	wantKill := []string{"/usr/local/bin/rex", "kill", "session:abc"}
+	if !slices.Equal(calls[2], wantKill) {
+		t.Errorf("kill call = %v, want %v", calls[2], wantKill)
+	}
+}
+
+func TestRexKrunRunnerKillErrorIgnored(t *testing.T) {
+	r := &RexKrunRunner{
+		Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+			switch args[0] {
+			case "new":
+				return []byte(`{"session_id":"session:abc","initial_windows":[{"window_id":"window:1","block_ids":["block:xyz"]}]}`), 0, nil
+			case "wait":
+				return []byte(`{"exit_code":0}`), 0, nil
+			case "kill":
+				return nil, 1, errors.New("no such session")
+			default:
+				return nil, 1, errors.New("unexpected call")
+			}
+		},
+	}
+
+	res, err := r.Run(context.Background(), RunRequest{
+		Label: "usage-check",
+		Image: "img",
+	})
+	if err != nil {
+		t.Fatalf("Run: %v, want nil error when kill fails", err)
+	}
+	if res.ExitCode != 0 {
+		t.Errorf("ExitCode = %d, want 0", res.ExitCode)
+	}
+}
+
 func TestRexKrunRunnerClearEntrypoint(t *testing.T) {
 	var newCall []string
 	r := &RexKrunRunner{
@@ -365,14 +424,17 @@ func TestRexKrunRunnerNeverClosesWorkingAgent(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		time.Sleep(50 * time.Millisecond)
+		if f.count("kill") != 0 {
+			t.Error("closed an agent that never finished")
+		}
 		close(f.exit)
 	}()
 	res, err := finishRun(t, f, t.TempDir())
 	if err != nil || res.Closed || res.ExitCode != 0 {
 		t.Fatalf("Run = %+v, %v", res, err)
 	}
-	if f.count("kill") != 0 {
-		t.Errorf("closed an agent that never finished: %v", f.calls)
+	if n := f.count("kill"); n != 1 {
+		t.Errorf("kills = %d, want 1 cleanup kill after wait: %v", n, f.calls)
 	}
 }
 
@@ -382,7 +444,7 @@ func TestRexKrunRunnerClosingOff(t *testing.T) {
 	writeFinished(t, dir)
 	close(f.exit)
 	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
-	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", FinishDir: dir})
+	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", FinishDir: dir, KeepOpen: true})
 	if err != nil || res.Closed || f.count("kill") != 0 {
 		t.Fatalf("Run = %+v, %v; closed with CloseAfter unset", res, err)
 	}

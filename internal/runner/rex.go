@@ -257,6 +257,9 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		_, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
 	}
 	res.ExitCode = exitCode
+	if !res.Closed && !req.KeepOpen {
+		_, _, _ = execFn(ctx, r.rexBin(), "kill", created.SessionID) // may already be gone
+	}
 	if res.Closed {
 		return res, nil
 	}
