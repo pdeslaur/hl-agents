@@ -57,10 +57,23 @@ type GitHubPathsTrigger struct {
 	Paths []string `json:"paths"`
 }
 
+// GitHubPRsTrigger mirrors #GitHubPRsTrigger in fleet.cue.
+type GitHubPRsTrigger struct {
+	BranchPrefix     string   `json:"branchPrefix,omitempty"`
+	Label            string   `json:"label,omitempty"`
+	ExcludeLabels    []string `json:"excludeLabels,omitempty"`
+	Authors          []string `json:"authors,omitempty"`
+	SkipAssigned     *bool    `json:"skipAssigned,omitempty"`
+	MaxCommits       int      `json:"maxCommits,omitempty"`
+	IncludeCI        *bool    `json:"includeCI,omitempty"`
+	IncludeConflicts *bool    `json:"includeConflicts,omitempty"`
+}
+
 // Trigger mirrors #Trigger in fleet.cue.
 type Trigger struct {
 	GitHubIssues *GitHubIssuesTrigger `json:"githubIssues,omitempty"`
 	GitHubPaths  *GitHubPathsTrigger  `json:"githubPaths,omitempty"`
+	GitHubPRs    *GitHubPRsTrigger    `json:"githubPRs,omitempty"`
 }
 
 // UsageLimit mirrors #UsageLimit in fleet.cue.
@@ -204,16 +217,26 @@ func (a Agent) CheckIssuesIdentity() error {
 }
 
 // CheckTrigger rejects a trigger that sets more than one source, sets none,
-// or has invalid githubPaths patterns.
+// or has invalid trigger-specific settings.
 func (a Agent) CheckTrigger() error {
 	if a.Trigger == nil {
 		return nil
 	}
-	if a.Trigger.GitHubIssues != nil && a.Trigger.GitHubPaths != nil {
-		return fmt.Errorf("trigger must set only one of githubIssues or githubPaths")
+	count := 0
+	if a.Trigger.GitHubIssues != nil {
+		count++
 	}
-	if a.Trigger.GitHubIssues == nil && a.Trigger.GitHubPaths == nil {
-		return fmt.Errorf("trigger must set githubIssues or githubPaths")
+	if a.Trigger.GitHubPaths != nil {
+		count++
+	}
+	if a.Trigger.GitHubPRs != nil {
+		count++
+	}
+	if count > 1 {
+		return fmt.Errorf("trigger must set only one of githubIssues, githubPaths, or githubPRs")
+	}
+	if count == 0 {
+		return fmt.Errorf("trigger must set one of githubIssues, githubPaths, or githubPRs")
 	}
 	if p := a.Trigger.GitHubPaths; p != nil {
 		if len(p.Paths) == 0 {
@@ -226,6 +249,11 @@ func (a Agent) CheckTrigger() error {
 			if _, err := path.Match(pat, ""); err != nil {
 				return fmt.Errorf("githubPaths trigger invalid pattern %q: %w", pat, err)
 			}
+		}
+	}
+	if p := a.Trigger.GitHubPRs; p != nil {
+		if p.MaxCommits < 0 {
+			return fmt.Errorf("githubPRs trigger maxCommits must be positive")
 		}
 	}
 	return nil

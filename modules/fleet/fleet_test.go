@@ -394,14 +394,18 @@ func TestRenderChecksTrigger(t *testing.T) {
 		trigger *Trigger
 		want    string
 	}{
-		"nil":          {nil, ""},
-		"issues":       {&Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}, ""},
-		"paths":        {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/*", "cmd/*"}}}, ""},
-		"both":         {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}}, "only one of githubIssues or githubPaths"},
-		"empty":        {&Trigger{}, "must set githubIssues or githubPaths"},
-		"no paths":     {&Trigger{GitHubPaths: &GitHubPathsTrigger{}}, "at least one path pattern"},
-		"empty path":   {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{""}}}, "empty path pattern"},
-		"bad glob":     {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/["}}}, "invalid pattern"},
+		"nil":            {nil, ""},
+		"issues":         {&Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}, ""},
+		"paths":          {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/*", "cmd/*"}}}, ""},
+		"prs":            {&Trigger{GitHubPRs: &GitHubPRsTrigger{BranchPrefix: "agent/", MaxCommits: 5}}, ""},
+		"issues+paths":   {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}}, "only one of githubIssues, githubPaths, or githubPRs"},
+		"issues+prs":     {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, or githubPRs"},
+		"paths+prs":      {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, or githubPRs"},
+		"empty":          {&Trigger{}, "must set one of githubIssues, githubPaths, or githubPRs"},
+		"no paths":       {&Trigger{GitHubPaths: &GitHubPathsTrigger{}}, "at least one path pattern"},
+		"empty path":     {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{""}}}, "empty path pattern"},
+		"bad glob":       {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/["}}}, "invalid pattern"},
+		"bad maxCommits": {&Trigger{GitHubPRs: &GitHubPRsTrigger{MaxCommits: -1}}, "maxCommits must be positive"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := Agent{Image: "ghcr.io/pdeslaur/agent-claude:latest", Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
