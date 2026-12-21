@@ -41,6 +41,7 @@ agents: "issues": {
 	cli:         "agy"
 	image:       "ghcr.io/example/agent-agy:latest"
 	command:     ["agy", "-p"]
+	model:       "gemini-4-neon-medium" // or a Claude model, e.g. "claude-opus-5-5-medium"
 	repos:       ["example/app"]
 	schedule:    "15m"
 	ttl:         "1h"
@@ -59,6 +60,8 @@ agents: "issues": {
 ```
 
 **`hl-agentd` runs `agy -p "<prompt>" --mode auto`.** It adds `--model` when you set `model`. `auto` lets `agy` edit files and run commands without asking. Choose another mode by putting `--mode` before `-p` in `command`.
+
+**Choose either a Gemini or a Claude model with `model`.** Run `agy models` to list model IDs and display names (such as `gemini-4-neon-medium`, `Orchestrator (Neon)`, `claude-opus-5-5-medium`, or `claude-sonnet-5-5-high`). Claude models on `agy` are served through Google's API, so they still only need `*.googleapis.com` in `allowHosts`. If you omit `model`, `agy` picks its default, and a Google [`usageLimit`]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) stops the agent whenever either quota group is over the limit.
 
 **The run ends when `agy` exits.** `agy -p` exits once its work is done, so the session needs no [`closeAfter`]({{< relref "/guides/finished-runs" >}}) to end.
 

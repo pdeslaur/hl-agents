@@ -102,14 +102,15 @@ func TestDispatchUsageLimit(t *testing.T) {
 func TestDispatchGoogleUsageLimit(t *testing.T) {
 	stateDir := t.TempDir()
 	week := 7 * 24 * time.Hour
-	googleReport := func(remaining float64) string {
+	googleReport := func(geminiRemaining, thirdPartyRemaining float64) string {
+		reset := time.Now().Add(week).UTC().Format(time.RFC3339)
 		return fmt.Sprintf(`{"command":{"data":{"groups":[
 			{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":%g,"reset_time":%q}]},
-			{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0.01,"reset_time":%q}]}]}}}`,
-			remaining, time.Now().Add(week).UTC().Format(time.RFC3339), time.Now().Add(week).UTC().Format(time.RFC3339))
+			{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":%g,"reset_time":%q}]}]}}}`,
+			geminiRemaining, reset, thirdPartyRemaining, reset)
 	}
 	// The usage check writes report to its folder and exits with code.
-	report, code := googleReport(0.5), 0
+	report, code := googleReport(0.5, 0.01), 0
 	var checks []runner.RunRequest
 	var runs []runner.RunRequest
 	fr := &fakeRunner{}
@@ -192,7 +193,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	}
 
 	// Over the limit for its model, the run doesn't start.
-	report = googleReport(0.3)
+	report = googleReport(0.3, 0.01)
 	if err := dispatch("gemini"); !errors.Is(err, ErrUsageLimitReached) {
 		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
 	}
@@ -224,7 +225,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	if err := dispatch("gemini"); err != nil {
 		t.Fatalf("Dispatch() with an invalid report: %v", err)
 	}
-	report, code = googleReport(0.3), 1
+	report, code = googleReport(0.3, 0.01), 1
 	if err := dispatch("gemini"); err != nil {
 		t.Fatalf("Dispatch() with a failed check: %v", err)
 	}
@@ -243,7 +244,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
 		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
 	}
-	report, code = googleReport(0.8), 0
+	report, code = googleReport(0.8, 0.01), 0
 	if err := dispatch("gemini-entrypoint"); err != nil {
 		t.Fatalf("Dispatch() with flag-only command: %v", err)
 	}
@@ -253,5 +254,48 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	}
 	if got := epCheck.Command[len(epCheck.Command)-1]; got != "agy" {
 		t.Errorf("flag-only check program = %q, want %q (cmd: %v)", got, "agy", epCheck.Command)
+	}
+
+	// Claude-on-agy and Gemini-on-agy (including names not starting with
+	// "gemini") check their own quota group independently.
+	srv.Config.Agents["agy-claude"] = fleet.Agent{
+		Image:      "ghcr.io/example/agent-agy:latest",
+		CLI:        "agy",
+		Model:      "claude-opus-5-5-medium",
+		Command:    []string{"agy", "-p"},
+		Prompt:     "Fix it",
+		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+	}
+	srv.Config.Agents["agy-orchestrator"] = fleet.Agent{
+		Image:      "ghcr.io/example/agent-agy:latest",
+		CLI:        "agy",
+		Model:      "Orchestrator (Neon)",
+		Command:    []string{"agy", "-p"},
+		Prompt:     "Fix it",
+		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+	}
+
+	// Gemini Models at 99% blocks Orchestrator (Neon) but not Claude-on-agy.
+	report, code = googleReport(0.01, 0.5), 0
+	if err := dispatch("agy-claude"); err != nil {
+		t.Fatalf("Dispatch(agy-claude) with Gemini full: %v", err)
+	}
+	if err := dispatch("agy-orchestrator"); !errors.Is(err, ErrUsageLimitReached) {
+		t.Fatalf("Dispatch(agy-orchestrator) with Gemini full = %v, want ErrUsageLimitReached", err)
+	}
+
+	// Claude and GPT models over maxPercent blocks Claude-on-agy but not
+	// Gemini-on-agy.
+	report, code = googleReport(0.5, 0.3), 0
+	if err := dispatch("agy-claude"); !errors.Is(err, ErrUsageLimitReached) {
+		t.Fatalf("Dispatch(agy-claude) over Claude/GPT limit = %v, want ErrUsageLimitReached", err)
+	}
+	if err := dispatch("agy-orchestrator"); err != nil {
+		t.Fatalf("Dispatch(agy-orchestrator) over Claude/GPT limit: %v", err)
+	}
+	if err := dispatch("gemini"); err != nil {
+		t.Fatalf("Dispatch(gemini) over Claude/GPT limit: %v", err)
 	}
 }

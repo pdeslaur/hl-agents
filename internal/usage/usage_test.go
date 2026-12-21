@@ -135,6 +135,16 @@ func TestParseGoogle(t *testing.T) {
 			at(72*time.Hour), geminiReset, thirdPartyReset)
 	}
 	ok := report(at(time.Hour), at(48*time.Hour))
+	withDesc := fmt.Sprintf(`{"command":{"data":{"groups":[
+		{"name":"Gemini Models","description":"Models within this group: Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Future Model","buckets":[
+			{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9,"reset_time":%q},
+			{"id":"gemini-5h","window":"5h","remaining_fraction":0.25,"reset_time":%q}]},
+		{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[
+			{"id":"3p-weekly","window":"weekly","remaining_fraction":0.4,"reset_time":%q},
+			{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`,
+		at(72*time.Hour), at(time.Hour), at(48*time.Hour))
+	geminiWant := []string{"Gemini Models weekly=10", "Gemini Models 5-hour=75"}
+	thirdPartyWant := []string{"Claude and GPT models weekly=60"}
 
 	for _, tc := range []struct {
 		name    string
@@ -143,8 +153,20 @@ func TestParseGoogle(t *testing.T) {
 		want    []string
 		wantErr bool
 	}{
-		{name: "gemini model", report: ok, model: "gemini-3-pro", want: []string{"Gemini Models weekly=10", "Gemini Models 5-hour=75"}},
-		{name: "other model, missing reset time", report: ok, model: "claude-opus-5-5", want: []string{"Claude and GPT models weekly=60"}},
+		{name: "gemini model", report: ok, model: "gemini-3-pro", want: geminiWant},
+		{name: "gemini-4-neon-medium without description", report: ok, model: "gemini-4-neon-medium", want: geminiWant},
+		{name: "gemini-4-neon-medium with description", report: withDesc, model: "gemini-4-neon-medium", want: geminiWant},
+		{name: "gemini-pro-orchestrator-neon without description", report: ok, model: "gemini-pro-orchestrator-neon", want: geminiWant},
+		{name: "gemini-pro-orchestrator-neon with description", report: withDesc, model: "gemini-pro-orchestrator-neon", want: geminiWant},
+		{name: "Orchestrator (Neon) without description", report: ok, model: "Orchestrator (Neon)", want: geminiWant},
+		{name: "Orchestrator (Neon) with description", report: withDesc, model: "Orchestrator (Neon)", want: geminiWant},
+		{name: "model matched only by description", report: withDesc, model: "Future Model", want: geminiWant},
+		{name: "claude-opus-5-5-medium without description", report: ok, model: "claude-opus-5-5-medium", want: thirdPartyWant},
+		{name: "claude-opus-5-5-medium with description", report: withDesc, model: "claude-opus-5-5-medium", want: thirdPartyWant},
+		{name: "claude-sonnet-5-5-high without description", report: ok, model: "claude-sonnet-5-5-high", want: thirdPartyWant},
+		{name: "claude-sonnet-5-5-high with description", report: withDesc, model: "claude-sonnet-5-5-high", want: thirdPartyWant},
+		{name: "other model, missing reset time", report: ok, model: "claude-opus-5-5", want: thirdPartyWant},
+		{name: "unknown model falls back to non-gemini group", report: withDesc, model: "unknown-model", want: thirdPartyWant},
 		{name: "no model", report: ok, want: []string{"Gemini Models weekly=10", "Gemini Models 5-hour=75", "Claude and GPT models weekly=60"}},
 		{name: "reset in the past", report: report(at(-time.Minute), at(48*time.Hour)), model: "gemini-3-pro", want: []string{"Gemini Models weekly=10"}},
 		{name: "reset too far away", report: report(at(time.Hour), at(30*24*time.Hour)), model: "gpt-6"},

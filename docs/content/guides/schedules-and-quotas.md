@@ -119,14 +119,27 @@ Agents with the same plan share its usage, and each can have its own `maxPercent
 
 **A Claude agent must run Claude Code in interactive mode.** `hl-agentd` adds a `--settings` argument at the end of the command, which makes Claude Code's status line save the plan's usage. The status line doesn't run with `-p`.
 
-**A Google agent's usage is checked before each run.** `hl-agentd` starts a microVM with the agent's `image`, its `oauth` file and the proxy, and runs `agy usage --json` there through `sh`, with the first word of `command` as `agy`. It gets no clone, prompt or GitHub token, and has two minutes. `agy` reports one quota group for Gemini models and one for the others: a `model` that starts with `gemini` uses the first, any other `model` the second, and without `model` the fullest group decides. The check adds one short microVM boot before every run of the agent.
+**A Google agent's usage is checked before each run.** `hl-agentd` starts a microVM with the agent's `image`, its `oauth` file and the proxy, and runs `agy usage --json` there through `sh`, with the first word of `command` as `agy`. It gets no clone, prompt or GitHub token, and has two minutes. `agy` reports two independent quota groups: one for Gemini models (such as `gemini-4-neon-medium` and `Orchestrator (Neon)`) and one for Claude and GPT models (such as `claude-opus-5-5-medium`). Each agent is checked against its `model`'s group, so a full Gemini group doesn't hold back a Claude-on-`agy` agent, or the other way round. Without `model`, every group applies and the fullest one decides. Run `agy models` to list available model names. The check adds one short microVM boot before every run of the agent.
 
 ```cue
 agents: "triage": {
 	cli:        "agy"
 	image:      "ghcr.io/example/agent-agy:latest"
 	command:    ["agy", "-p"]
-	model:      "gemini-3-pro"
+	model:      "gemini-4-neon-medium"
+	repos:      ["example/app"]
+	oauth: {
+		hostPath:  "/var/lib/hl-agents/oauth/agy.json"
+		guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+	}
+	usageLimit: {plan: "google", maxPercent: 60}
+}
+
+agents: "worker": {
+	cli:        "agy"
+	image:      "ghcr.io/example/agent-agy:latest"
+	command:    ["agy", "-p"]
+	model:      "claude-opus-5-5-medium"
 	repos:      ["example/app"]
 	oauth: {
 		hostPath:  "/var/lib/hl-agents/oauth/agy.json"
