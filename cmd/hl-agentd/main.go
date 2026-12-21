@@ -1,10 +1,13 @@
 // Command hl-agentd dispatches ephemeral krun microVM sessions inside the
 // local Rex Server.
+//
+// In a microVM, `hl-agentd mcp` serves the agent's question tool over stdio.
 package main
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -39,6 +42,10 @@ type envConfig struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == question.ToolCommand {
+		serveTool()
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -66,6 +73,16 @@ func main() {
 		log.Fatalf("open question store: %v", err)
 	}
 
+	// The binary is mounted in the guest to serve the question tool there.
+	toolBinary, err := os.Executable()
+	if err == nil {
+		toolBinary, err = filepath.EvalSymlinks(toolBinary)
+	}
+	if err != nil {
+		log.Warn("questions are off: can't find the hl-agentd binary", "err", err)
+		toolBinary = ""
+	}
+
 	var ghAuth githubauth.Minter
 	if env.SPIFFESocket != "" {
 		ghAuth = &githubauth.SPIREMinter{
@@ -90,6 +107,7 @@ func main() {
 		ProxyHost:  env.ProxyHost,
 		ProxyURL:   env.ProxyURL,
 		Questions:  questions,
+		ToolBinary: toolBinary,
 	}
 	srv.StartScheduler(ctx)
 	srv.StartTranscriptPruner(ctx)
@@ -128,6 +146,15 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = apiSrv.Shutdown(shutCtx)
+}
+
+// serveTool serves the question tool on stdin and stdout, in the guest. It
+// reads no config and opens no connection: it only writes the question file.
+func serveTool() {
+	if err := question.ServeTool(os.Stdin, os.Stdout, question.GuestDir); err != nil {
+		fmt.Fprintf(os.Stderr, "hl-agentd mcp: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 // watchConfig reloads agent definitions immediately on SIGHUP (triggered by

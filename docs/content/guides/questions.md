@@ -5,7 +5,7 @@ weight: 6
 
 An agent that works on a GitHub issue can ask you one question on it, and wait for your answer. Use this when an agent gets stuck on a decision that's yours to make, so its question reaches you instead of staying in its terminal. This is newer than v0.2.0.
 
-1. The agent writes one question to a file, then stops.
+1. The agent asks one question with its `ask_question` tool, then stops.
 2. `hl-agentd` posts it on the issue, and pauses the issue.
 3. You reply with `/answer`, followed by your answer.
 4. `hl-agentd` adds the answer to the issue's description, and starts a fresh run.
@@ -60,37 +60,25 @@ Questions are off by default. They only work for an agent with a [`githubIssues`
 
 ## Ask a question
 
-**Your prompt doesn't need to explain questions.** On each run on an issue, `hl-agentd` adds `--append-system-prompt` to the end of `command`, after the prompt. Those instructions tell the agent:
+**Your prompt doesn't need to explain questions.** On each run on an issue, `hl-agentd` gives the agent an `ask_question` tool, and adds instructions to its system prompt. They tell the agent:
 
 - when to ask, and to ask one question only
-- where to write the question, and how
 - to list the options and give its recommendation
 - to leave out secrets and private details
 - to stop once it has asked
 - to follow the decisions in the issue's description on the next run
 
-**The instructions need Claude Code.** Another agent would get an option it doesn't know, so only set `questionIdentity` on agents that run `claude`.
+**The tool works on any image.** `hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`, and Claude Code starts `hl-agentd mcp` from it as an MCP server. The image doesn't need anything installed. The server only talks to Claude Code, over stdin and stdout: it opens no connection, and never reaches the host.
 
-Each run on an issue has a question folder, mounted at `/run/hl-agents/question`. The agent writes its question to the file `$HL_AGENTS_QUESTION_FILE` names, which is `/run/hl-agents/question/question.md`, in Markdown.
+**`hl-agentd` adds the options to the end of `command`, after the prompt:**
 
-**Only the first question of a run is posted.** `hl-agentd` reads the file every 10 seconds while the run is going, and once more when it ends. While the run is going, it posts the question once it reads the same text twice in a row. An agent that writes its question in steps should write it to another file first and then rename it.
+- `--mcp-config=…`, which names the server
+- `--settings`, which allows `mcp__hl-agents__ask_question`, so the tool works without `--dangerously-skip-permissions`
+- `--append-system-prompt`, with the instructions
 
-**The question goes on the run's issue, and nowhere else.** The issue is the one the run was started for. Nothing the agent writes can change it.
+**The tool needs Claude Code.** Another agent would get options it doesn't know, so only set `questionIdentity` on agents that run `claude`.
 
-**`hl-agentd` checks the file before posting it.** It ignores the question if:
-
-- the file is a symlink, or anything else that isn't a regular file
-- it's larger than 8 KiB, or isn't UTF-8 text
-- it's empty
-- it contains the run's GitHub token, in any field of a `question.json`
-
-**Mentions and HTML comments are neutralized**, in every field of a `question.json` too. `hl-agentd` adds a zero-width space after each `@`, so the question can't notify anyone, and escapes each `<!--`, so it can't hide text. Control characters are removed.
-
-**The comment says which agent asks.** It explains how to answer, and ends with a hidden line that `hl-agentd` uses to recognize it.
-
-### Ask with numbered options
-
-An agent can write its question as JSON to `/run/hl-agents/question/question.json` instead, with the question, its options and the number of the option it recommends. The instructions `hl-agentd` adds to the system prompt only describe `question.md` for now.
+**The tool checks the question.** It takes the question in Markdown, 2 to 5 options and the number of the option the agent recommends:
 
 ```json
 {
@@ -104,6 +92,18 @@ An agent can write its question as JSON to `/run/hl-agents/question/question.jso
 }
 ```
 
+It returns an error to the agent, and writes nothing, if:
+
+- the question is empty
+- it has fewer than 2 or more than 5 options
+- an option is empty, longer than 300 bytes or has more than one line
+- `recommendation` isn't the number of one of the options, counted from 1
+- it has any other field
+- the question is larger than 8 KiB as JSON
+- the agent already asked in this run
+
+Otherwise it writes the question to `/run/hl-agents/question/question.json`, in the run's question folder. It writes another file first and then renames it, so `hl-agentd` never reads it half-written.
+
 `hl-agentd` posts it with the options numbered and the recommended one marked:
 
 ```markdown
@@ -116,16 +116,27 @@ An agent can write its question as JSON to `/run/hl-agents/question/question.jso
 Reply with `/answer <number>` and any extra notes.
 ```
 
-**`question.json` is read before `question.md`.** If both are there, `question.json` is posted. It's posted on the first read that finds it valid, so write it to another file first and then rename it.
+**Only the first question of a run is posted.** `hl-agentd` reads the question folder every 10 seconds while the run is going, and once more when it ends.
 
-**`hl-agentd` ignores an invalid `question.json`.** It reads `question.md` instead, as if there were no `question.json`. A `question.json` is invalid if:
+**The question goes on the run's issue, and nowhere else.** The issue is the one the run was started for. Nothing the agent writes can change it.
 
-- it fails the checks above for `question.md`
+**`hl-agentd` checks the file again before posting it.** The agent can write to the question folder without the tool, so `hl-agentd` treats the file as untrusted. It ignores the question if:
+
+- the file is a symlink, or anything else that isn't a regular file
+- it's larger than 8 KiB, or isn't UTF-8 text
 - it isn't a single JSON object with only `question`, `options` and `recommendation`
-- its question is empty
-- it has fewer than 2 or more than 5 options
-- an option is empty, longer than 300 bytes or has more than one line
-- `recommendation` isn't the number of one of the options, counted from 1
+- it fails any of the tool's checks
+- it contains the run's GitHub token, in any field
+
+**Mentions and HTML comments are neutralized**, in every field. `hl-agentd` adds a zero-width space after each `@`, so the question can't notify anyone, and escapes each `<!--`, so it can't hide text. Control characters are removed.
+
+**The comment says which agent asks.** It explains how to answer, and ends with a hidden line that `hl-agentd` uses to recognize it.
+
+### Ask without options
+
+An agent can also write a question in Markdown to the file `$HL_AGENTS_QUESTION_FILE` names, which is `/run/hl-agents/question/question.md`. Its instructions don't mention it. It's checked as `question.json` is, except for the JSON checks, and posted as it reads, without options.
+
+**`question.json` is read before `question.md`.** If both are there and `question.json` is valid, `question.json` is posted. An invalid `question.json` is ignored, as if there were none. A `question.md` is posted while the run is going once `hl-agentd` reads the same text twice in a row, so write it to another file first and then rename it.
 
 ## Answer
 

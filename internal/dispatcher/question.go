@@ -42,7 +42,7 @@ func QuestionsFile(stateDir string) string {
 // questionsOn reports whether agent can ask questions on this server.
 func (s *Server) questionsOn(agent fleet.Agent) bool {
 	return agent.QuestionIdentity != "" && agent.CheckQuestionIdentity() == nil &&
-		s.Questions != nil && s.GitHubAuth != nil && s.Config.StateDir != ""
+		s.Questions != nil && s.GitHubAuth != nil && s.Config.StateDir != "" && s.ToolBinary != ""
 }
 
 func (s *Server) issueAPI() question.API {
@@ -118,6 +118,8 @@ func questionsOffReason(s *Server, agent fleet.Agent) string {
 		return agent.CheckQuestionIdentity().Error()
 	case s.GitHubAuth == nil:
 		return "SPIRE GitHub auth is not configured"
+	case s.ToolBinary == "":
+		return "the hl-agentd binary to serve the question tool is unknown"
 	default:
 		return "the fleet has no state directory"
 	}

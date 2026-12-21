@@ -16,7 +16,6 @@ import (
 
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl-agents/internal/harness"
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
@@ -111,7 +110,7 @@ func (a Agent) Harness() (harness.CLI, harness.Options, error) {
 		o.UsagePlan = a.UsageLimit.Plan
 	}
 	if a.QuestionIdentity != "" {
-		o.Instructions = question.Instructions
+		o.Questions = true
 	}
 	return cli, o, nil
 }

@@ -42,6 +42,9 @@ type RunRequest struct {
 	// QuestionDir is mounted at question.GuestDir for the agent to write its
 	// question to, and its path in the guest is set as question.EnvVar.
 	QuestionDir string
+	// ToolBinary is mounted read-only at question.ToolBinary, to serve the
+	// question tool in the guest.
+	ToolBinary string
 	// FinishDir is mounted at finish.GuestDir for the agent's CLI to report
 	// that it's finished. The session is closed once it has stayed finished
 	// for CloseAfter. Neither closes anything when unset.
@@ -150,6 +153,11 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	if req.QuestionDir != "" {
 		if err := checkMountPath(req.QuestionDir); err != nil {
 			return RunResult{}, notStarted(fmt.Errorf("question folder: %w", err))
+		}
+	}
+	if req.ToolBinary != "" {
+		if err := checkMountPath(req.ToolBinary); err != nil {
+			return RunResult{}, notStarted(fmt.Errorf("question tool: %w", err))
 		}
 	}
 	if req.FinishDir != "" {
@@ -332,6 +340,11 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	}
 	if req.QuestionDir != "" {
 		args = append(args, "-v", req.QuestionDir+":"+question.GuestDir+":Z", "-e", question.EnvVar+"="+question.GuestFile)
+	}
+	if req.ToolBinary != "" {
+		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
+		// at the same time.
+		args = append(args, "-v", req.ToolBinary+":"+question.ToolBinary+":ro")
 	}
 	if req.FinishDir != "" {
 		args = append(args, "-v", req.FinishDir+":"+finish.GuestDir+":Z")
