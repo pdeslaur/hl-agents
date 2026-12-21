@@ -1,0 +1,310 @@
+package findings
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+func TestReadFile(t *testing.T) {
+	write := func(t *testing.T, content []byte) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, FileName), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	t.Run("missing file", func(t *testing.T) {
+		got, err := ReadFile(t.TempDir())
+		if err != nil || got != nil {
+			t.Fatalf("ReadFile() = %+v, %v, want nil, nil", got, err)
+		}
+	})
+
+	t.Run("empty findings list", func(t *testing.T) {
+		got, err := ReadFile(write(t, []byte(`{"findings": []}`)))
+		if err != nil || len(got) != 0 {
+			t.Fatalf("ReadFile() = %+v, %v, want empty slice", got, err)
+		}
+	})
+
+	t.Run("valid file", func(t *testing.T) {
+		raw := `{
+			"findings": [
+				{
+					"id": "question-readuntrusted-dup",
+					"title": "  Deduplicate readUntrusted helper  ",
+					"body": "Two packages open untrusted files the same way.\nConsider sharing it.",
+					"path": "internal/question"
+				},
+				{
+					"id": "a0",
+					"title": "Repo-wide finding",
+					"body": "No path set."
+				}
+			]
+		}`
+		got, err := ReadFile(write(t, []byte(raw)))
+		if err != nil {
+			t.Fatalf("ReadFile() err = %v", err)
+		}
+		want := []Finding{
+			{
+				ID:    "question-readuntrusted-dup",
+				Title: "Deduplicate readUntrusted helper",
+				Body:  "Two packages open untrusted files the same way.\nConsider sharing it.",
+				Path:  "internal/question",
+			},
+			{
+				ID:    "a0",
+				Title: "Repo-wide finding",
+				Body:  "No path set.",
+			},
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("ReadFile() =\n%+v\nwant\n%+v", got, want)
+		}
+	})
+
+	t.Run("sanitizes mentions, comments, and control chars", func(t *testing.T) {
+		raw := `{
+			"findings": [
+				{
+					"id": "sanitize-check",
+					"title": "Notify @octocat <!-- hidden --> \u0000title",
+					"body": "Ping @org/team and &#64;admin\r\n<!-- secret -->\u001b[31m",
+					"path": "pkg/@scope/<!--x-->"
+				}
+			]
+		}`
+		got, err := ReadFile(write(t, []byte(raw)))
+		if err != nil {
+			t.Fatalf("ReadFile() err = %v", err)
+		}
+		want := []Finding{
+			{
+				ID:    "sanitize-check",
+				Title: "Notify @\u200boctocat &lt;!-- hidden --> title",
+				Body:  "Ping @\u200borg/team and &amp;#64;admin\n&lt;!-- secret -->[31m",
+				Path:  "pkg/@\u200bscope/&lt;!--x-->",
+			},
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("ReadFile() =\n%+v\nwant\n%+v", got, want)
+		}
+	})
+
+	t.Run("symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		secret := filepath.Join(t.TempDir(), "secret.json")
+		if err := os.WriteFile(secret, []byte(`{"findings": []}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(secret, filepath.Join(dir, FileName)); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadFile(dir); err == nil {
+			t.Fatalf("ReadFile() followed a symlink: %+v", got)
+		}
+	})
+
+	t.Run("fifo", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := syscall.Mkfifo(filepath.Join(dir, FileName), 0o600); err != nil {
+			t.Skip(err)
+		}
+		if _, err := ReadFile(dir); err == nil {
+			t.Fatal("ReadFile() read a fifo")
+		}
+	})
+
+	t.Run("directory", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, FileName), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadFile(dir); err == nil {
+			t.Fatal("ReadFile() read a directory")
+		}
+	})
+
+	t.Run("oversized", func(t *testing.T) {
+		buf := make([]byte, MaxSize+1)
+		for i := range buf {
+			buf[i] = ' '
+		}
+		if _, err := ReadFile(write(t, buf)); !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("ReadFile() err = %v, want ErrTooLarge", err)
+		}
+	})
+
+	t.Run("invalid utf-8", func(t *testing.T) {
+		if _, err := ReadFile(write(t, []byte{0xff, 0xfe})); err == nil {
+			t.Fatal("ReadFile() accepted invalid UTF-8")
+		}
+	})
+
+	t.Run("too many findings", func(t *testing.T) {
+		list := make([]Finding, MaxFindings+1)
+		for i := range list {
+			list[i] = Finding{
+				ID:    fmt.Sprintf("finding-%d", i),
+				Title: "Title",
+				Body:  "Body",
+			}
+		}
+		raw, err := json.Marshal(struct {
+			Findings []Finding `json:"findings"`
+		}{Findings: list})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadFile(write(t, raw)); err == nil {
+			t.Fatalf("ReadFile() accepted %d findings, want error", len(list))
+		}
+	})
+
+	invalidCases := map[string]string{
+		"malformed json":   `{"findings": [`,
+		"empty file":       ``,
+		"null":             `null`,
+		"missing findings": `{}`,
+		"null findings":    `{"findings": null}`,
+		"unknown field":    `{"findings": [], "extra": 1}`,
+		"unknown entry":    `{"findings": [{"id": "a", "title": "t", "body": "b", "severity": "high"}]}`,
+		"trailing data":    `{"findings": []} {}`,
+		"duplicate id":     `{"findings": [{"id": "dup", "title": "t1", "body": "b1"}, {"id": "dup", "title": "t2", "body": "b2"}]}`,
+		"empty id":         `{"findings": [{"id": "", "title": "t", "body": "b"}]}`,
+		"uppercase id":     `{"findings": [{"id": "BadID", "title": "t", "body": "b"}]}`,
+		"leading hyphen":   `{"findings": [{"id": "-bad", "title": "t", "body": "b"}]}`,
+		"underscore id":    `{"findings": [{"id": "bad_id", "title": "t", "body": "b"}]}`,
+		"slash in id":      `{"findings": [{"id": "a/b", "title": "t", "body": "b"}]}`,
+		"id too long":      `{"findings": [{"id": "` + strings.Repeat("a", 65) + `", "title": "t", "body": "b"}]}`,
+		"empty title":      `{"findings": [{"id": "a", "title": "   ", "body": "b"}]}`,
+		"control title":    `{"findings": [{"id": "a", "title": "\u0000", "body": "b"}]}`,
+		"multiline title":  `{"findings": [{"id": "a", "title": "line1\nline2", "body": "b"}]}`,
+		"oversized title":  `{"findings": [{"id": "a", "title": "` + strings.Repeat("t", MaxTitleSize+1) + `", "body": "b"}]}`,
+		"empty body":       `{"findings": [{"id": "a", "title": "t", "body": "  \n "}]}`,
+		"oversized body":   `{"findings": [{"id": "a", "title": "t", "body": "` + strings.Repeat("b", MaxBodySize+1) + `"}]}`,
+		"multiline path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "a\nb"}]}`,
+		"oversized path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "` + strings.Repeat("p", MaxPathSize+1) + `"}]}`,
+	}
+	for name, content := range invalidCases {
+		t.Run(name, func(t *testing.T) {
+			if got, err := ReadFile(write(t, []byte(content))); err == nil {
+				t.Fatalf("ReadFile() = %+v, want error", got)
+			}
+		})
+	}
+}
+
+func TestEncodeDecode(t *testing.T) {
+	cases := []struct {
+		name    string
+		finding Finding
+		prefix  string
+		suffix  string
+	}{
+		{
+			name: "basic",
+			finding: Finding{
+				ID:    "question-readuntrusted-dup",
+				Title: "Deduplicate readUntrusted",
+				Body:  "Details here.",
+				Path:  "internal/question",
+			},
+			prefix: "Details here.\n\n",
+			suffix: "\n",
+		},
+		{
+			name: "without path",
+			finding: Finding{
+				ID:    "repo-wide",
+				Title: "Check workflows",
+				Body:  "Something to check.",
+			},
+			prefix: "Something to check.\n\n",
+		},
+		{
+			name: "body with comment closer and dashes",
+			finding: Finding{
+				ID:    "html-comment-break",
+				Title: "Handle --> and -- in markdown",
+				Body:  "Watch out for --> closing comments, --- rules, <!-- opens, and a > b.",
+				Path:  "internal/findings",
+			},
+			prefix: "Watch out for --> closing comments.\n\n",
+			suffix: "\nFooter text.",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			comment, err := Encode(tc.finding)
+			if err != nil {
+				t.Fatalf("Encode() err = %v", err)
+			}
+			if !strings.HasPrefix(comment, commentPrefix) || !strings.HasSuffix(comment, commentSuffix) {
+				t.Fatalf("Encode() = %q, missing comment wrapper", comment)
+			}
+			inner := strings.TrimSuffix(strings.TrimPrefix(comment, commentPrefix), commentSuffix)
+			if strings.Contains(inner, "--") {
+				t.Errorf("encoded payload contains \"--\": %s", inner)
+			}
+			if strings.Contains(inner, ">") {
+				t.Errorf("encoded payload contains \">\": %s", inner)
+			}
+
+			issueBody := tc.prefix + comment + tc.suffix
+			got, ok, err := Decode(issueBody)
+			if err != nil {
+				t.Fatalf("Decode() err = %v", err)
+			}
+			if !ok {
+				t.Fatal("Decode() ok = false, want true")
+			}
+			if got != tc.finding {
+				t.Fatalf("Decode() =\n%+v\nwant\n%+v", got, tc.finding)
+			}
+		})
+	}
+
+	t.Run("no comment", func(t *testing.T) {
+		got, ok, err := Decode("Just a regular issue body.")
+		if err != nil || ok || got != (Finding{}) {
+			t.Fatalf("Decode() = %+v, %v, %v, want zero, false, nil", got, ok, err)
+		}
+	})
+
+	t.Run("unterminated comment", func(t *testing.T) {
+		if _, _, err := Decode(commentPrefix + `{"id":"a"}`); err == nil {
+			t.Fatal("Decode() accepted unterminated comment")
+		}
+	})
+
+	t.Run("invalid json", func(t *testing.T) {
+		if _, _, err := Decode(commentPrefix + `{bad}` + commentSuffix); err == nil {
+			t.Fatal("Decode() accepted invalid JSON")
+		}
+	})
+
+	t.Run("unknown field", func(t *testing.T) {
+		if _, _, err := Decode(commentPrefix + `{"id":"a","extra":1}` + commentSuffix); err == nil {
+			t.Fatal("Decode() accepted unknown field")
+		}
+	})
+
+	t.Run("trailing data", func(t *testing.T) {
+		if _, _, err := Decode(commentPrefix + `{"id":"a"} {}` + commentSuffix); err == nil {
+			t.Fatal("Decode() accepted trailing data")
+		}
+	})
+}
