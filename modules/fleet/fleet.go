@@ -69,6 +69,12 @@ type UsageLimit struct {
 	MaxPercent int    `json:"maxPercent"`
 }
 
+// Issues mirrors #Issues in fleet.cue.
+type Issues struct {
+	MaxOpenIssues int      `json:"maxOpenIssues,omitempty"`
+	Labels        []string `json:"labels,omitempty"`
+}
+
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
 	Image string `json:"image"`
@@ -90,8 +96,14 @@ type Agent struct {
 	STSIdentity string      `json:"stsIdentity,omitempty"`
 	// QuestionIdentity is the octo-sts identity hl-agentd posts the agent's
 	// questions with. Its token stays on the host. Questions are off without it.
-	QuestionIdentity string   `json:"questionIdentity,omitempty"`
-	AllowHosts       []string `json:"allowHosts,omitempty"`
+	QuestionIdentity string `json:"questionIdentity,omitempty"`
+	// IssuesIdentity is the octo-sts identity hl-agentd lists and reconciles
+	// audit findings issues with. Its token stays on the host. Findings
+	// reconciliation is off without it.
+	IssuesIdentity string `json:"issuesIdentity,omitempty"`
+	// Issues configures how hl-agentd files GitHub issues from audit findings.
+	Issues     *Issues  `json:"issues,omitempty"`
+	AllowHosts []string `json:"allowHosts,omitempty"`
 	Schedule         string   `json:"schedule,omitempty"`
 	Trigger          *Trigger `json:"trigger,omitempty"`
 	Prompt           string   `json:"prompt,omitempty"`
@@ -165,6 +177,28 @@ func (a Agent) CheckQuestionIdentity() error {
 	}
 	if a.Trigger == nil || a.Trigger.GitHubIssues == nil {
 		return fmt.Errorf("questionIdentity needs a githubIssues trigger")
+	}
+	return nil
+}
+
+// CheckIssuesIdentity rejects an issuesIdentity that the microVM would get a
+// token for, or issues settings that have no githubPaths trigger or no
+// issuesIdentity.
+func (a Agent) CheckIssuesIdentity() error {
+	if a.IssuesIdentity == "" {
+		if a.Issues != nil {
+			return fmt.Errorf("issues needs issuesIdentity")
+		}
+		return nil
+	}
+	if a.IssuesIdentity == a.STSIdentity {
+		return fmt.Errorf("issuesIdentity must differ from stsIdentity, whose token the microVM gets")
+	}
+	if a.Trigger == nil || a.Trigger.GitHubPaths == nil {
+		return fmt.Errorf("issuesIdentity needs a githubPaths trigger")
+	}
+	if a.Issues != nil && a.Issues.MaxOpenIssues < 0 {
+		return fmt.Errorf("issues.maxOpenIssues must be positive")
 	}
 	return nil
 }
@@ -246,6 +280,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			}
 		}
 		if err := a.CheckQuestionIdentity(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
+		if err := a.CheckIssuesIdentity(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 		if err := a.CheckTrigger(); err != nil {

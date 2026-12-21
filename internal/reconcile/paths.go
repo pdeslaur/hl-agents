@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/findings"
 )
 
 // ErrTreeTruncated is returned when GitHub reports a recursive git tree
@@ -25,8 +27,9 @@ var ErrTreeTruncated = errors.New("git tree response truncated")
 
 // PathWork is the trigger data exposed as .Data for a githubPaths work item.
 type PathWork struct {
-	Path    string `json:"path"`
-	TreeSHA string `json:"treeSha"`
+	Path    string             `json:"path"`
+	TreeSHA string             `json:"treeSha"`
+	Prior   []findings.Finding `json:"prior,omitempty"`
 }
 
 // PathAudit records the last completed audit of one repository path.

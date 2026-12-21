@@ -38,6 +38,7 @@ func TestRexKrunRunner(t *testing.T) {
 		KeepOpen:    true,
 		UsageDir:    "/var/lib/hl-agents/state/usage/claude",
 		QuestionDir: "/var/lib/hl-agents/state/questions/runs/issue-1-123",
+		FindingsDir: "/var/lib/hl-agents/state/findings/path-internal-123",
 		ToolBinary:  "/var/lib/hl-agents/bin/hl-agentd",
 		OAuth: &OAuthMount{
 			HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
@@ -71,6 +72,8 @@ func TestRexKrunRunner(t *testing.T) {
 		"/var/lib/hl-agents/state/usage/claude:/run/hl-agents/usage:z",
 		"/var/lib/hl-agents/state/questions/runs/issue-1-123:/run/hl-agents/question:Z",
 		"HL_AGENTS_QUESTION_FILE=/run/hl-agents/question/question.md",
+		"/var/lib/hl-agents/state/findings/path-internal-123:/run/hl-agents/findings:Z",
+		"HL_AGENTS_FINDINGS_FILE=/run/hl-agents/findings/findings.json",
 		// Read-only and not relabeled, since every run shares the binary.
 		"/var/lib/hl-agents/bin/hl-agentd:/run/hl-agents/bin/hl-agentd:ro",
 		"ghcr.io/pdeslaur/agent-claude:latest",

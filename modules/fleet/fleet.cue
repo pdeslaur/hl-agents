@@ -62,6 +62,16 @@ import "github.com/pdeslaur/hl/schema"
 	maxPercent: int & >=1 & <=100
 }
 
+// #Issues configures how hl-agentd files and reconciles GitHub issues for an
+// audit agent's findings. Needs issuesIdentity and a githubPaths trigger.
+#Issues: {
+	// Maximum number of open managed issues per audited path.
+	maxOpenIssues: *5 | (int & >=1)
+	// Extra labels applied to filed issues, in addition to the host's managed
+	// label (hl:<agent>:<path>). No labels are added by default.
+	labels?: [...(string & != "")]
+}
+
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
 	image: schema.#Image
@@ -103,6 +113,15 @@ import "github.com/pdeslaur/hl/schema"
 	// on the host. It must differ from stsIdentity and needs a githubIssues
 	// trigger. Questions are off when it's not set.
 	questionIdentity?: string & != ""
+	// Optional octo-sts trust policy identity that hl-agentd uses to list open
+	// managed issues before an audit run and reconcile findings.json into
+	// GitHub issues after a successful exit. Its token stays on the host. It
+	// must differ from stsIdentity and needs a githubPaths trigger. Findings
+	// reconciliation is off when it's not set.
+	issuesIdentity?: string & != ""
+	// Optional settings for GitHub issues filed from an audit agent's findings.
+	// Needs issuesIdentity and a githubPaths trigger.
+	issues?: #Issues
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]

@@ -308,3 +308,48 @@ func TestEncodeDecode(t *testing.T) {
 		}
 	})
 }
+
+func TestWritePrior(t *testing.T) {
+	t.Run("nil writes empty array", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := WritePrior(dir, nil); err != nil {
+			t.Fatalf("WritePrior() err = %v", err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, PriorFileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Findings []Finding `json:"findings"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("unmarshal prior.json: %v", err)
+		}
+		if doc.Findings == nil || len(doc.Findings) != 0 {
+			t.Fatalf("doc.Findings = %#v, want empty non-nil slice", doc.Findings)
+		}
+	})
+
+	t.Run("round trip findings", func(t *testing.T) {
+		dir := t.TempDir()
+		want := []Finding{
+			{ID: "f-1", Title: "First", Body: "Details", Path: "internal/a"},
+		}
+		if err := WritePrior(dir, want); err != nil {
+			t.Fatalf("WritePrior() err = %v", err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, PriorFileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Findings []Finding `json:"findings"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("unmarshal prior.json: %v", err)
+		}
+		if !slices.Equal(doc.Findings, want) {
+			t.Fatalf("doc.Findings = %+v, want %+v", doc.Findings, want)
+		}
+	})
+}

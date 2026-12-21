@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/finish"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -45,6 +46,10 @@ type RunRequest struct {
 	// QuestionDir is mounted at question.GuestDir for the agent to write its
 	// question to, and its path in the guest is set as question.EnvVar.
 	QuestionDir string
+	// FindingsDir is mounted at findings.GuestDir for an audit agent to read
+	// prior.json and write its findings to, and its path in the guest is set
+	// as findings.EnvVar.
+	FindingsDir string
 	// ToolBinary is mounted read-only at question.ToolBinary, to serve the
 	// question tool in the guest.
 	ToolBinary string
@@ -168,6 +173,11 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	if req.QuestionDir != "" {
 		if err := checkMountPath(req.QuestionDir); err != nil {
 			return RunResult{}, notStarted(fmt.Errorf("question folder: %w", err))
+		}
+	}
+	if req.FindingsDir != "" {
+		if err := checkMountPath(req.FindingsDir); err != nil {
+			return RunResult{}, notStarted(fmt.Errorf("findings folder: %w", err))
 		}
 	}
 	if req.ToolBinary != "" {
@@ -382,6 +392,9 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	}
 	if req.QuestionDir != "" {
 		args = append(args, "-v", req.QuestionDir+":"+question.GuestDir+":Z", "-e", question.EnvVar+"="+question.GuestFile)
+	}
+	if req.FindingsDir != "" {
+		args = append(args, "-v", req.FindingsDir+":"+findings.GuestDir+":Z", "-e", findings.EnvVar+"="+findings.GuestFile)
 	}
 	if req.ToolBinary != "" {
 		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
