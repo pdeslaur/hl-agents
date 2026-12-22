@@ -72,11 +72,13 @@ func TestWaitFails(t *testing.T) {
 		name, script string
 		code         int
 		notFound     bool
+		exited       bool
 		want         string
 	}{
-		{"process fails", `echo '{"exit_code":125}'; echo " failed " >&2; exit 125`, 125, false, "rex wait --json block:1: exit status 125: failed"},
-		{"process exits with 3", `echo '{"exit_code":3}'; exit 3`, 3, false, "rex wait --json block:1: exit status 3: "},
-		{"block is gone", `exit 3`, 3, true, "rex wait --json block:1: exit status 3: "},
+		{"process fails", `echo '{"exit_code":125}'; echo " failed " >&2; exit 125`, 125, false, true, "rex wait --json block:1: exit status 125: failed"},
+		{"process exits with 3", `echo '{"exit_code":3}'; exit 3`, 3, false, true, "rex wait --json block:1: exit status 3: "},
+		{"block is gone", `exit 3`, 3, true, false, "rex wait --json block:1: exit status 3: "},
+		{"wait times out", `echo "timed out" >&2; exit 1`, 1, false, false, "rex wait --json block:1: exit status 1: timed out"},
 	} {
 		bin := filepath.Join(t.TempDir(), "rex")
 		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+tt.script+"\n"), 0o755); err != nil {
@@ -91,6 +93,9 @@ func TestWaitFails(t *testing.T) {
 		}
 		if got := errors.Is(err, ErrNotFound); got != tt.notFound {
 			t.Errorf("%s: is ErrNotFound = %t, want %t", tt.name, got, tt.notFound)
+		}
+		if got := Exited(err); got != tt.exited {
+			t.Errorf("%s: Exited = %t, want %t", tt.name, got, tt.exited)
 		}
 	}
 }

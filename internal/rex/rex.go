@@ -40,6 +40,7 @@ type Error struct {
 	Err error
 
 	notFound bool
+	exited   bool
 }
 
 func (e *Error) Error() string { return "rex " + strings.Join(e.Args, " ") + ": " + e.Err.Error() }
@@ -55,6 +56,13 @@ func ExitCode(err error) int {
 		return failed.ExitCode
 	}
 	return 0
+}
+
+// Exited reports whether the process that Wait waited on ended, given Wait's error. It didn't when the wait
+// itself failed or timed out.
+func Exited(err error) bool {
+	var failed *Error
+	return err == nil || errors.As(err, &failed) && failed.exited
 }
 
 // Session is a session that New opened.
@@ -101,7 +109,14 @@ func (c Client) Wait(ctx context.Context, blockID string, limit time.Duration) e
 	if limit > 0 {
 		args = append(args, "--for", limit.String())
 	}
-	_, err := c.run(ctx, append(args, blockID)...)
+	out, err := c.run(ctx, append(args, blockID)...)
+	var failed *Error
+	if errors.As(err, &failed) {
+		var ended struct {
+			ExitCode *int `json:"exit_code"`
+		}
+		failed.exited = json.Unmarshal(out, &ended) == nil && ended.ExitCode != nil
+	}
 	return err
 }
 
@@ -191,7 +206,7 @@ func (c Client) SelectSession(ctx context.Context, appID, sessionID string) erro
 	return err
 }
 
-// run returns an *Error when the command fails.
+// run returns an *Error when the command fails, along with what it printed.
 func (c Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	execFn := c.Exec
 	if execFn == nil {
@@ -202,7 +217,7 @@ func (c Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	if err != nil {
 		// A process that rex wait waits on can exit with the same code, but rex then prints it.
 		notFound := code == exitNotFound && len(out) == 0
-		return nil, &Error{Args: args, ExitCode: code, Err: err, notFound: notFound}
+		return out, &Error{Args: args, ExitCode: code, Err: err, notFound: notFound}
 	}
 	return out, nil
 }

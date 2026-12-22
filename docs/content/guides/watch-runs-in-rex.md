@@ -32,7 +32,7 @@ Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on
 
 ## Close a session
 
-By default, [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) is `true`, so sessions stay open after the agent exits. End one on the host when you don't need it any more:
+By default, [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) is `true`, so sessions stay open after the agent exits by itself. End one on the host when you don't need it any more:
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
@@ -41,4 +41,4 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If several sessions have the same label, pass the session ID from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) instead.
 
-To close sessions automatically when the agent exits or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). To end a hanging agent, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).
+To close sessions automatically when the agent exits, set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its session. To end a hanging agent sooner, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).

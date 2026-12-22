@@ -3,7 +3,7 @@ title: Stop a stuck agent
 weight: 12
 ---
 
-End a hanging agent's Rex session, which also removes its microVM, so it stops using compute, credentials and network access. This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) and [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
+End a hanging agent's Rex session before its `ttl` does, which also removes its microVM, so it stops using compute, credentials and network access. This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) and [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
 
 Run these commands on the host (`3000` is the default [`uid`]({{< relref "/reference/configuration#fleet" >}})):
 
@@ -22,7 +22,7 @@ Run these commands on the host (`3000` is the default [`uid`]({{< relref "/refer
 
    If several sessions share a label, pass the session ID from the `SESSION` column instead.
 
-`hl-agentd` then removes the microVM: at once if it's still waiting on the run, or within a minute if the run already passed its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
+`hl-agentd` then removes the microVM: at once if it's still waiting on the run, or within a minute if you interrupted `hl-agentctl`.
 
 ## If the microVM is still there
 
@@ -38,8 +38,8 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 **Restarting `hl-agentd` doesn't stop agents.** It picks their runs up again. See [Restarts]({{< relref "/learn/how-a-run-works#restarts" >}}).
 
-**Set `keepOpen: false` to clean up on `ttl` automatically.** With [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: false`, `hl-agentd` closes the session and removes the microVM when the agent exits or hits `ttl`.
+**A run you don't stop ends at its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).** `hl-agentd` closes the session and removes the microVM. Set a shorter `ttl` to end hanging agents sooner.
 
-**Interrupting `hl-agentctl` doesn't stop the agent.** Pressing Ctrl+C on [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) or [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) marks the run `failed` and deletes its clone, but the Rex session and microVM keep running until you close the session.
+**Interrupting `hl-agentctl` doesn't stop the agent.** Pressing Ctrl+C on [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) or [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) marks the run `failed` and deletes its clone, but the Rex session and microVM keep running until the agent exits, the run reaches its `ttl` or you close the session.
 
 **Reconcilers retry stopped work.** An issue, pull request or path whose run you stopped is picked again at a later sweep until it reaches [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}), unless you remove its label or stop it matching [`trigger`]({{< relref "/reference/configuration#trigger" >}}).

@@ -83,8 +83,6 @@ The proxy always refuses these addresses, for every agent:
 
 **Read only doesn't mean secret.** An agent can't change the file you mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}), but it can read it and send it somewhere.
 
-**`ttl` does not stop the microVM by default.** With [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: true`, an agent that hangs can outlive its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) and keep its credentials and network access until you [end its session]({{< relref "/guides/stop-a-stuck-agent" >}}). Set `keepOpen: false` to end it when `ttl` is reached.
-
 **The `claude` usage folder is shared.** With [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}) on the `claude` plan, the usage folder is mounted read and write for every agent on that plan, so one agent can change the report that decides whether the others may run.
 
 **Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.

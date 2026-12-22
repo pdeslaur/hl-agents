@@ -351,6 +351,7 @@ func (s *Server) sessionOpened(ctx context.Context, p *preparedRun, sessionID, b
 	if p.saved != nil {
 		p.saved.SessionID = sessionID
 		p.saved.Wait.BlockID, p.saved.Wait.OpenedAt = blockID, time.Now().UTC()
+		p.saved.EndsAt = p.saved.Wait.OpenedAt.Add(p.saved.Wait.TTL)
 		if err := s.saveRun(p.saved); err != nil {
 			clog.FromContext(ctx).Error("save run failed, a restart won't close its session", "label", p.label, "session", sessionID, "err", err)
 		}
