@@ -934,6 +934,8 @@ func TestGitHubPollerNextPRReviewThreadsMaxFindings(t *testing.T) {
 			}`))
 		case "/repos/o/r/pulls/80/commits":
 			_, _ = w.Write([]byte(`[{"parents": [{"sha": "p1"}]}]`))
+		case "/repos/o/r/commits/sha80/check-runs":
+			_, _ = w.Write([]byte(`{"check_runs": []}`))
 		case "/graphql":
 			_, _ = w.Write(graphqlResp)
 		default:
@@ -1165,6 +1167,8 @@ func TestGitHubPollerNextPRComments(t *testing.T) {
 						{"commit": {"committer": {"date": "2026-12-21T08:00:00Z"}}, "parents": [{"sha": "p0"}]},
 						{"commit": {"committer": {"date": "` + lastPush + `"}}, "parents": [{"sha": "p1"}]}
 					]`))
+				case "/repos/o/r/commits/sha90/check-runs":
+					_, _ = w.Write([]byte(`{"check_runs": []}`))
 				case "/repos/o/r/issues/90/comments":
 					if got := r.URL.Query().Get("since"); got != lastPush {
 						t.Errorf("since = %q, want %q", got, lastPush)
@@ -1284,6 +1288,8 @@ func TestGitHubPollerNextPRCommentsMaxFindings(t *testing.T) {
 			}`))
 		case "/repos/o/r/pulls/92/commits":
 			_, _ = w.Write([]byte(`[{"commit": {"committer": {"date": "2026-12-21T10:00:00Z"}}, "parents": [{"sha": "p1"}]}]`))
+		case "/repos/o/r/commits/sha92/check-runs":
+			_, _ = w.Write([]byte(`{"check_runs": []}`))
 		case "/repos/o/r/issues/92/comments":
 			_, _ = w.Write(commentsResp)
 		default:
@@ -1308,5 +1314,128 @@ func TestGitHubPollerNextPRCommentsMaxFindings(t *testing.T) {
 	}
 	if findings[1].Kind != PRFindingComment {
 		t.Errorf("findings[1].Kind = %q, want %q", findings[1].Kind, PRFindingComment)
+	}
+}
+
+func TestGitHubPollerNextPRIncludeCIFalseWaitsForRunningChecks(t *testing.T) {
+	cases := []struct {
+		name           string
+		mergeable      bool
+		mergeableState string
+		checkRunsCode  int
+		checkRunsBody  string
+		wantPR         bool
+		wantErr        bool
+		wantCheckCalls int
+	}{
+		{
+			name:           "conflict with running check waits",
+			mergeable:      false,
+			mergeableState: "dirty",
+			checkRunsCode:  http.StatusOK,
+			checkRunsBody:  `{"check_runs": [{"name": "test", "status": "in_progress", "conclusion": null}]}`,
+			wantPR:         false,
+			wantCheckCalls: 1,
+		},
+		{
+			name:           "conflict with failed check reports only conflict",
+			mergeable:      false,
+			mergeableState: "dirty",
+			checkRunsCode:  http.StatusOK,
+			checkRunsBody:  `{"check_runs": [{"name": "test", "status": "completed", "conclusion": "failure"}]}`,
+			wantPR:         true,
+			wantCheckCalls: 1,
+		},
+		{
+			name:           "conflict with passed check reports only conflict",
+			mergeable:      false,
+			mergeableState: "dirty",
+			checkRunsCode:  http.StatusOK,
+			checkRunsBody:  `{"check_runs": [{"name": "test", "status": "completed", "conclusion": "success"}]}`,
+			wantPR:         true,
+			wantCheckCalls: 1,
+		},
+		{
+			name:           "conflict with check-runs error returns error",
+			mergeable:      false,
+			mergeableState: "dirty",
+			checkRunsCode:  http.StatusForbidden,
+			checkRunsBody:  `{"message": "Resource not accessible by integration"}`,
+			wantErr:        true,
+			wantCheckCalls: 1,
+		},
+		{
+			name:           "nothing to fix makes no check-runs request",
+			mergeable:      true,
+			mergeableState: "clean",
+			wantPR:         false,
+			wantCheckCalls: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checkCalls := 0
+			client := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/repos/o/r/pulls":
+					_, _ = w.Write([]byte(`[{
+						"number": 95,
+						"title": "PR with IncludeCI false",
+						"head": {"ref": "agent/issue-95", "sha": "sha95", "repo": {"full_name": "o/r"}},
+						"base": {"ref": "main", "repo": {"full_name": "o/r"}}
+					}]`))
+				case "/repos/o/r/pulls/95":
+					detail, _ := json.Marshal(map[string]any{
+						"mergeable":       tc.mergeable,
+						"mergeable_state": tc.mergeableState,
+						"head":            map[string]any{"ref": "agent/issue-95", "sha": "sha95", "repo": map[string]any{"full_name": "o/r"}},
+						"base":            map[string]any{"ref": "main", "repo": map[string]any{"full_name": "o/r"}},
+					})
+					_, _ = w.Write(detail)
+				case "/repos/o/r/pulls/95/commits":
+					_, _ = w.Write([]byte(`[{"parents": [{"sha": "p1"}]}]`))
+				case "/repos/o/r/commits/sha95/check-runs":
+					checkCalls++
+					w.WriteHeader(tc.checkRunsCode)
+					_, _ = w.Write([]byte(tc.checkRunsBody))
+				default:
+					t.Errorf("unexpected path: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			})
+
+			p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
+			pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
+				MaxCommits:       5,
+				IncludeCI:        false,
+				IncludeConflicts: true,
+			}, "tok", nil)
+			if checkCalls != tc.wantCheckCalls {
+				t.Errorf("check-runs calls = %d, want %d", checkCalls, tc.wantCheckCalls)
+			}
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("NextPR() error = nil, want error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("NextPR() error = %v", err)
+			}
+			if !tc.wantPR {
+				if pr != nil || len(findings) != 0 {
+					t.Fatalf("NextPR() = (%+v, %+v), want (nil, nil)", pr, findings)
+				}
+				return
+			}
+			if pr == nil || pr.Number != 95 {
+				t.Fatalf("pr = %+v, want #95", pr)
+			}
+			if len(findings) != 1 || findings[0].Kind != PRFindingMergeConflict {
+				t.Fatalf("findings = %+v, want only 1 merge_conflict", findings)
+			}
+		})
 	}
 }

@@ -339,6 +339,17 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 			continue
 		}
 
+		if !filter.IncludeCI {
+			_, pending, err := p.failedCheckRuns(ctx, repo, headSHA, token)
+			if err != nil {
+				return nil, nil, err
+			}
+			if pending {
+				// CI is still running; wait for the next poll.
+				continue
+			}
+		}
+
 		pr := &PullRequest{
 			Number:  item.Number,
 			Title:   item.Title,
