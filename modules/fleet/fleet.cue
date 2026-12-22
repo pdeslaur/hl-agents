@@ -104,7 +104,7 @@ import "github.com/pdeslaur/hl/schema"
 	labels?: [...(string & != "")]
 }
 
-// #CLI is a CLI that an agent runs, and the settings that depend on it.
+// #CLI is a CLI that an agent can run, and the settings that depend on it.
 #CLI: {
 	image: schema.#Image
 	// Program the image runs. It sets how hl-agentd passes the prompt, model,
@@ -113,7 +113,7 @@ import "github.com/pdeslaur/hl/schema"
 	// needs a command that ends with "-p" and runs once with the prompt, and
 	// its usageLimit must use plan "google".
 	cli: *"claude" | "claude" | "agy"
-	// Optional model for every run. For Claude Code, a family name such as
+	// Optional model for every run with this CLI. For Claude Code, a family name such as
 	// "claude-opus" or an alias such as "opus" follows the latest model of its
 	// family, while a full name stays fixed. For agy, a name without its
 	// version, such as "claude-opus-high", runs the latest match that "agy
@@ -133,8 +133,10 @@ import "github.com/pdeslaur/hl/schema"
 
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
-	// The CLI that the agent runs.
-	clis: [#CLI]
+	// The CLIs that the agent can run, in order of preference. Each run uses the
+	// first one whose plan is under its usageLimit, so only the last one can
+	// leave usageLimit out.
+	clis: [#CLI, ...#CLI]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 	// Memory of each run's microVM, at least "256m", as podman run --memory takes it.
 	memory: *"2g" | =~"^[1-9][0-9]*[mg]$"

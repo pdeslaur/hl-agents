@@ -60,8 +60,8 @@ issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed befo
 | Column | Value |
 |---|---|
 | `AGENT` | The agent's name |
-| `CLI` | The `cli` of the agent's [CLI]({{< relref "/reference/configuration#cli" >}}). |
-| `MODEL` | Its `model`, or `-` when the CLI uses its default. |
+| `CLI` | The `cli` of each of the agent's [CLIs]({{< relref "/reference/configuration#cli" >}}), separated by commas |
+| `MODEL` | The `model` of each of those CLIs, separated by commas, with `-` for one that uses its default |
 | `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
 | `PAUSED` | When the agent's [pause]({{< relref "/learn/what-limits-a-run#pause" >}}) ends, in UTC, or `-`. A line after the table says why. |
@@ -77,16 +77,17 @@ hl-agentctl runs
 ```
 
 ```text
-LABEL      AGENT   MODEL   REPO         STATUS     EXIT  SESSION                                       ERROR
-issue-16   issues  sonnet  example/app  running    0
-fix-login  claude  -       example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
+LABEL      AGENT   CLI     MODEL   REPO         STATUS     EXIT  SESSION                                       ERROR
+issue-16   issues  claude  sonnet  example/app  running    0
+fix-login  claude  claude  -       example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
 ```
 
 | Column | Value |
 |---|---|
 | `LABEL` | The name of the run and its Rex session |
 | `AGENT` | The agent's name |
-| `MODEL` | The agent's `model` when the run started, or `-` when it had none. |
+| `CLI` | The `cli` that the run uses, or `-` if the run started before `hl-agentd` recorded it |
+| `MODEL` | The `model` of that CLI when the run started, or `-` when it had none. |
 | `REPO` | The repository, or `-` |
 | `STATUS` | `running`, `succeeded` or `failed` |
 | `EXIT` | The exit code. It's `0` while the run is going. |
@@ -112,7 +113,7 @@ hl-agentctl run claude -repo example/app -label fix-login -async
 | `-repo owner/name` | The agent's repository if it has exactly one, or none | The repository to clone. It must be in the agent's `repos`. |
 | `-label name` | `<agent>-<Unix timestamp>` | The name of the run, its Rex session and its branch, `agent/<label>` |
 | `-async` | `false` | Print the record and return once the run is accepted |
-| `-- command...` | The agent's `command` | The command to run instead. The agent's `model` still applies, so if it has one, the command can't have `--model`. |
+| `-- command...` | The `command` of the CLI that the run uses | The command to run instead, always with the first entry of the agent's `clis`. That entry's `model` still applies, so if it has one, the command can't have `--model`. |
 
 **Put the options after the agent's name, and the command last.**
 
@@ -151,7 +152,7 @@ hl-agentctl reconcile issues -async
 | Code | Meaning |
 |---|---|
 | `0` | `hl-agentd` accepted the request. For `reconcile`, that includes finding no work. |
-| `1` | The request failed, for example because the agent doesn't exist, it reached its `dailyCap`, its plan is over its `usageLimit`, or `hl-agentd` isn't running. A missing agent name or a wrong option after the command also exits with `1`. |
+| `1` | The request failed, for example because the agent doesn't exist, it reached its `dailyCap`, every plan it can use is over its `usageLimit`, or `hl-agentd` isn't running. A missing agent name or a wrong option after the command also exits with `1`. |
 | `2` | The command is missing or unknown, or a global option is wrong |
 
 **A run that fails still exits with `0`.** Read `status` in the output.

@@ -14,7 +14,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude \
   -repo example/app -label fix-login
 ```
 
-1. **Accept the run.** `hl-agentd` checks that the agent may use `example/app`, checks its [`usageLimit`]({{< relref "/reference/configuration#cli" >}}), then counts the run against [`dailyCap`]({{< relref "/reference/configuration#agent" >}}). If any check fails, the run is refused.
+1. **Accept the run.** `hl-agentd` checks that the agent may use `example/app`, picks the first of its [`clis`]({{< relref "/reference/configuration#agent" >}}) that is under its `usageLimit`, then counts the run against [`dailyCap`]({{< relref "/reference/configuration#agent" >}}). If any check fails or no CLI has room, the run is refused.
 2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) for `example/app`.
 3. **Prepare the clone and branch.** `hl-agentd` updates a host-side bare mirror, creates the [clone](#clone) and checks out the [branch](#branch).
 4. **Open the session and microVM.** `hl-agentd` opens a [Rex session](#session) named `fix-login` that starts the [microVM](#microvm) with `/work`, proxy settings and the token, if any.

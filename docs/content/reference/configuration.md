@@ -101,7 +101,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `clis` | list of exactly one [`#CLI`](#cli) | *required* | The CLI that the agent runs |
+| `clis` | list of one or more [`#CLI`](#cli) | *required* | The CLIs that the agent can run, in order of preference. Each run uses the first one whose plan is [under its `usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). `hl check` fails if an entry other than the last has no `usageLimit`, because the ones after it would never be used. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/start-a-run-by-hand#choose-a-repository" >}}). |
 | `memory` | string, a whole number of `m` or `g`, `"256m"` or more | `"2g"` | The memory of each run's microVM, written as for `podman run --memory`. A program that needs more is killed. |
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its session and microVM. See [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}). |
@@ -127,21 +127,21 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 ## `#CLI`
 
-A CLI that an agent runs, and the settings that depend on it. Only `image` is always required.
+A CLI that an agent can run, and the settings that depend on it. Only `image` is always required.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
 | `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, its `command` must not pass `--settings` when `questionIdentity` is set, and its `usageLimit` must use plan `"google"`. |
-| `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. |
+| `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run with this CLI. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
-| `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. |
+| `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop using this CLI for new runs once its model subscription is used beyond a percentage. Required for every entry of `clis` but the last. |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
 | `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/read-a-past-run" >}}). |
 
 ### Models
 
-`hl-agentd` passes `model` to the agent's CLI, after the prompt: `--model <model>` for both Claude Code and `agy`. It applies to every run, scheduled or started with `hl-agentctl run`, even one with its own command.
+`hl-agentd` passes `model` to the agent's CLI, after the prompt: `--model <model>` for both Claude Code and `agy`. It applies to every run with that CLI, scheduled or started with `hl-agentctl run`, even one with its own command.
 
 ```cue
 // Claude Code
@@ -217,12 +217,12 @@ To load skills from files, see [Add skills]({{< relref "/guides/add-skills" >}})
 
 ## `#UsageLimit`
 
-How much of a model subscription can be used before the agent stops starting runs. See [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) for how the limit works, and [Schedules and Quotas]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) for how each plan is measured.
+How much of a model subscription can be used before the agent stops starting runs on it. See [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) for how the limit works, and [Schedules and Quotas]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) for how each plan is measured.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `plan` | `"claude"` or `"google"` | *required* | The subscription the agent runs on. `"claude"` needs `cli: "claude"`, and each run reports the plan's usage. `"google"` needs `cli: "agy"`, and `hl-agentd` checks the plan's usage in a short microVM before each run. |
-| `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
+| `plan` | `"claude"` or `"google"` | *required* | The subscription the CLI runs on. `"claude"` needs `cli: "claude"`, and each run reports the plan's usage. `"google"` needs `cli: "agy"`, and `hl-agentd` checks the plan's usage in a short microVM before each run that gets to this entry of `clis`. |
+| `maxPercent` | int, 1 to 100 | *required* | No run starts on the plan once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
 
 ## `#OAuthMount`
 

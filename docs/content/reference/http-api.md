@@ -73,7 +73,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 
 | Field | Type | Description |
 |---|---|---|
-| `clis` | list of one object | The agent's CLI, with the fields of [`#CLI`]({{< relref "/reference/configuration#cli" >}}). Those that aren't set are left out. |
+| `clis` | list of objects | The agent's CLIs, in order of preference, with the fields of [`#CLI`]({{< relref "/reference/configuration#cli" >}}). Those that aren't set are left out. |
 | `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's settings |
 | `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `usedToday` | int | The runs started this UTC day |
@@ -105,6 +105,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
     "exitCode": 0,
     "startedAt": "2026-12-20T04:44:40.912435983Z",
     "finishedAt": "2026-12-20T04:52:07.927572724Z",
+    "cli": "claude",
     "transcriptDir": "/var/lib/hl-agents/state/transcripts/claude/fix-login_20261220T044440Z-3f2a",
     "containerName": "hl-agents_claude_fix-login_20261220T044440Z-3f2a"
   }
@@ -130,7 +131,8 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `exitCode` | int | The exit code. It's `0` while the run is going. |
 | `error` | string | Why `hl-agentd` couldn't complete the run. Left out otherwise, even if the agent itself exits with an error. |
 | `startedAt` | string, a UTC time | When `hl-agentd` accepted the run |
-| `model` | string | The agent's `model` when the run started. Left out if it had none. |
+| `cli` | string | The `cli` of the entry in the agent's [`clis`]({{< relref "/reference/configuration#agent" >}}) that the run uses. Left out if the run started before `hl-agentd` recorded it. |
+| `model` | string | The `model` of that entry when the run started. Left out if it had none. |
 | `finishedAt` | string, a UTC time | When the run ended. Left out while it's going. |
 | `transcriptDir` | string | The host folder that keeps the run's [transcripts]({{< relref "/guides/read-a-past-run" >}}). |
 | `containerName` | string | The name of the run's container, which its [terminal logs]({{< relref "/guides/read-a-past-run#find-a-runs-terminal-logs" >}}) are tagged with in the journal. |
@@ -154,7 +156,8 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
   "repo": "example/app",
   "status": "running",
   "exitCode": 0,
-  "startedAt": "2026-12-20T04:44:40.912435983Z"
+  "startedAt": "2026-12-20T04:44:40.912435983Z",
+  "cli": "claude"
 }
 ```
 
@@ -163,7 +166,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `agent` | string | *required* | The agent's name |
 | `repo` | string | The agent's repository if it has exactly one, or none | The repository to clone, as `owner/name`. It must be in the agent's `repos`. |
 | `label` | string | `<agent>-<Unix timestamp>` | The name of the run, its Rex session and its branch, `agent/<label>` |
-| `command` | list of strings | The agent's `command` | The command to run instead |
+| `command` | list of strings | The `command` of the CLI that the run uses | The command to run instead, always with the first entry of the agent's `clis` |
 | `async` | bool | `false` | Respond once the run is accepted, instead of when it finishes |
 | `workDir` | string, an absolute path | None | A directory on the host to mount at `/work`, instead of a clone. `hl-agentctl` has no option for it. |
 
@@ -179,7 +182,7 @@ The response is a [run record](#run-record).
 | `202` | The run is accepted, with `async` |
 | `400` | The body isn't valid JSON, the agent can't use this `repo`, or the label belongs to an interactive run |
 | `404` | The agent doesn't exist |
-| `429` | The agent reached its `dailyCap`, or its plan is over its `usageLimit` |
+| `429` | The agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't save the agent's quota |
 
 **With `202`, the run can still fail before the agent starts.** Minting a token and cloning the repository come after the response. Look for the run in [`GET /runs`](#get-runs).
@@ -199,7 +202,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `agent` | string | *required* | The agent's name. It has to run Claude Code without `-p`. |
 | `repo` | string | The agent's repository if it has exactly one | The repository to clone, with or without its owner. Required if the agent has several. |
 | `label` | string | `<agent>-<Unix timestamp>` | The name of the session and its branch, `agent/<label>`. It can only have letters, digits, `.`, `_` and `-`. |
-| `resume` | string | None | The label of the session to resume, instead of `repo` and `label` |
+| `resume` | string | None | The label of the session to resume, instead of `repo` and `label`. It goes on with the `cli` it started with. |
 
 The response is a [run record](#run-record), once the Rex session is open.
 
@@ -214,7 +217,7 @@ The response is a [run record](#run-record), once the Rex session is open.
 | `200` | The session is open, or couldn't start. Read `status`: `failed` comes with an `error`. |
 | `400` | The body isn't valid JSON, or the agent can't start or resume this session |
 | `404` | The agent doesn't exist |
-| `429` | The agent reached its `dailyCap`, or its plan is over its `usageLimit` |
+| `429` | The agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't read its saved session, ask Rex about it, or save the agent's quota |
 
 ## `POST /reconcile`
@@ -231,7 +234,7 @@ sudo -u agents curl -i --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 HTTP/1.1 202 Accepted
 Content-Type: application/json
 
-{"label":"issue-16","agent":"issues","repo":"example/app","status":"running","exitCode":0,"startedAt":"2026-12-20T04:44:40.912435983Z"}
+{"label":"issue-16","agent":"issues","repo":"example/app","status":"running","exitCode":0,"startedAt":"2026-12-20T04:44:40.912435983Z","cli":"claude"}
 ```
 
 | Field | Type | Default | Description |
@@ -248,7 +251,7 @@ The response is a [run record](#run-record), or empty with `204`.
 | `204` | No run started. There's no work, the agent is already running, or `hl-agentd` [couldn't read one of the repositories]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) while another succeeded. |
 | `400` | The body isn't valid JSON |
 | `404` | The agent doesn't exist |
-| `429` | There's work, but the agent reached its `dailyCap`, or its plan is over its `usageLimit` |
+| `429` | There's work, but the agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't fill in the `prompt` or save the agent's quota |
 
 ## Errors

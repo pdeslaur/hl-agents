@@ -139,7 +139,7 @@ import (
 			"one entry":               {`{clis: [` + entry + `]}`, true},
 			"no clis":                 {`{}`, false},
 			"empty clis":              {`{clis: []}`, false},
-			"two entries":             {`{clis: [` + entry + `, ` + entry + `]}`, false},
+			"two entries":             {`{clis: [` + entry + `, ` + entry + `]}`, true},
 			"agent field in an entry": {`{clis: [{image: "ghcr.io/example/agent:latest", ttl: "1h"}]}`, false},
 			"cli on agent":            {`{cli: "claude", clis: [` + entry + `]}`, false},
 			"model on agent":          {`{model: "opus", clis: [` + entry + `]}`, false},

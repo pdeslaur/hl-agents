@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -98,7 +99,7 @@ type CLI struct {
 	Image string `json:"image"`
 	// CLI is the program the image runs, harness.Claude when it's empty.
 	CLI string `json:"cli,omitempty"`
-	// Model is the model every run uses, the CLI's default when it's empty.
+	// Model is the model every run with this CLI uses, the CLI's default when it's empty.
 	Model      string      `json:"model,omitempty"`
 	Command    []string    `json:"command"`
 	UsageLimit *UsageLimit `json:"usageLimit,omitempty"`
@@ -109,7 +110,7 @@ type CLI struct {
 
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
-	// CLIs holds exactly one entry, which CLI returns.
+	// CLIs holds at least one entry. Each run uses the first one whose plan is under its usageLimit.
 	CLIs  []CLI    `json:"clis"`
 	Repos []string `json:"repos"`
 	// Memory is the memory of each run's microVM, such as "4g", the runtime's default when it's empty.
@@ -137,12 +138,12 @@ type Agent struct {
 	Skills skill.Skills `json:"skills,omitempty"`
 }
 
-// CLI returns the only entry in a's clis, and fails when there isn't exactly one.
-func (a Agent) CLI() (CLI, error) {
-	if len(a.CLIs) != 1 {
-		return CLI{}, fmt.Errorf("clis must have exactly one entry, not %d", len(a.CLIs))
+// Name returns the program that c's image runs.
+func (c CLI) Name() string {
+	if c.CLI == "" {
+		return harness.Claude
 	}
-	return a.CLIs[0], nil
+	return c.CLI
 }
 
 // Harness returns the program that c, an entry of a's clis, runs, and the options that c and a ask of every run.
@@ -167,17 +168,25 @@ func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
 	return cli, o, nil
 }
 
-// CheckCLI rejects settings that a's CLI can't honor with its command.
-func (a Agent) CheckCLI() error {
-	c, err := a.CLI()
-	if err != nil {
-		return err
+// CheckCLIs rejects settings that an entry of a's clis can't honor with its command, and entries that no run
+// would get to.
+func (a Agent) CheckCLIs() error {
+	if len(a.CLIs) == 0 {
+		return errors.New("clis must have at least one entry")
 	}
-	cli, o, err := a.Harness(c)
-	if err != nil {
-		return err
+	for i, c := range a.CLIs {
+		cli, o, err := a.Harness(c)
+		if err == nil {
+			err = cli.Check(c.Command, o)
+		}
+		if err != nil {
+			return fmt.Errorf("clis[%d]: %w", i, err)
+		}
+		if c.UsageLimit == nil && i < len(a.CLIs)-1 {
+			return fmt.Errorf("clis[%d] needs a usageLimit, because without one the entries after it are never used", i)
+		}
 	}
-	return cli.Check(c.Command, o)
+	return nil
 }
 
 // MemoryMiB returns a's memory in MiB, or zero when it isn't set.
@@ -203,21 +212,19 @@ func (a Agent) MemoryMiB() (int, error) {
 	return n, nil
 }
 
-// CheckSkills rejects skills that skill.Check rejects, and skills for a CLI that can't be given any.
+// CheckSkills rejects skills that skill.Check rejects, and skills for an entry of a's clis that can't be given any.
 func (a Agent) CheckSkills() error {
 	if len(a.Skills) == 0 {
 		return nil
 	}
-	c, err := a.CLI()
-	if err != nil {
-		return err
-	}
-	cli, err := harness.Lookup(c.CLI)
-	if err != nil {
-		return err
-	}
-	if cli.SkillsPath() == "" {
-		return fmt.Errorf("cli %q can't be given skills", c.CLI)
+	for _, c := range a.CLIs {
+		cli, err := harness.Lookup(c.CLI)
+		if err != nil {
+			return err
+		}
+		if cli.SkillsPath() == "" {
+			return fmt.Errorf("cli %q can't be given skills", c.CLI)
+		}
 	}
 	return skill.Check(a.Skills)
 }
@@ -331,8 +338,8 @@ type Config struct {
 	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.
 	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
 
-	// Outdated holds the agents that LoadConfig found without exactly one entry in clis, as configs written before
-	// clis are. They must not start a run, but one that's still going needs their allowHosts.
+	// Outdated holds the agents that LoadConfig found without an entry in clis, as configs written before clis are.
+	// They must not start a run, but one that's still going needs their allowHosts.
 	Outdated map[string]Agent `json:"-"`
 
 	// Skipped holds the agents that LoadConfig couldn't read, by name. They must not run.
@@ -366,7 +373,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		if err := a.CheckTrigger(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
-		if err := a.CheckCLI(); err != nil {
+		if err := a.CheckCLIs(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 		if err := a.CheckSkills(); err != nil {

@@ -65,7 +65,7 @@ func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, 
 	s.mu.Unlock()
 
 	log.Warn("agent paused: run failed before the agent started", "agent", p.record.Agent, "label", p.label,
-		"until", pause.Until.Format(time.RFC3339), "failures", pause.Failures, "err", err)
+		"until", pause.Until.Format(time.RFC3339), "failures", pause.Failures, "err", err, "cli", p.record.CLI)
 }
 
 // started clears agent's pause, since one of its runs got to start.

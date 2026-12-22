@@ -72,8 +72,10 @@ type RunRecord struct {
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 
-	// Model is the agent's model when the run started, empty when it had
-	// none.
+	// CLI is the program the run uses, empty for a run started before
+	// hl-agentd saved it.
+	CLI string `json:"cli,omitempty"`
+	// Model is the CLI's model when the run started, empty when it had none.
 	Model string `json:"model,omitempty"`
 
 	// TranscriptDir is the host folder holding the run's session transcripts.
@@ -323,7 +325,7 @@ func (s *Server) runScheduled(ctx context.Context, agentName string) {
 		if rec.Error != "" {
 			attrs = append(attrs, "err", rec.Error)
 		}
-		log.Info("scheduled run completed", attrs...)
+		log.Info("scheduled run completed", append(attrs, "cli", rec.CLI)...)
 	}
 }
 
@@ -655,21 +657,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		return nil, fmt.Errorf("%w: repo %q not allowed for agent %q", errInvalidRequest, repo, req.Agent)
 	}
 
-	cliConfig, err := agent.CLI()
-	if err != nil {
-		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
-	}
-	cmd := cliConfig.Command
-	if len(req.Command) > 0 {
-		cmd = req.Command
-	}
-	cli, opts, err := agent.Harness(cliConfig)
-	if err == nil {
-		err = cli.Check(cmd, opts)
-	}
-	if err == nil {
-		err = agent.CheckSkills()
-	}
+	err := agent.CheckSkills()
 	if err == nil {
 		err = agent.CheckIssuesIdentity()
 	}
@@ -701,9 +689,12 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		agent.KeepOpen = false
 	}
 
-	opts.Model, err = s.checkUsage(ctx, req.Agent, cliConfig, cmd)
+	chosen, err := s.chooseCLI(ctx, req, agent)
 	if err != nil {
-		return nil, fmt.Errorf("agent %q: %w", req.Agent, err)
+		return nil, err
+	}
+	if req.interactive != nil {
+		req.interactive.CLI = chosen.config.Name()
 	}
 
 	var attemptDay string
@@ -740,7 +731,8 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		Repo:      repo,
 		Status:    "running",
 		StartedAt: time.Now().UTC(),
-		Model:     cliConfig.Model,
+		CLI:       chosen.config.Name(),
+		Model:     chosen.config.Model,
 	}
 	var tr *transcript.Run
 	if s.Config.StateDir != "" {
@@ -759,12 +751,12 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 
 	return &preparedRun{
 		agent:            agent,
-		cliConfig:        cliConfig,
+		cliConfig:        chosen.config,
 		repo:             repo,
 		label:            label,
-		cli:              cli,
-		opts:             opts,
-		command:          cmd,
+		cli:              chosen.cli,
+		opts:             chosen.opts,
+		command:          chosen.command,
 		prompt:           req.prompt,
 		workDir:          req.WorkDir,
 		memoryMiB:        memoryMiB,
@@ -1110,6 +1102,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			TTL:           p.ttl,
 			KeepOpen:      p.agent.KeepOpen,
 			CloseAfter:    p.closeAfter,
+			CLI:           p.record.CLI,
 			Model:         p.record.Model,
 			TranscriptDir: p.record.TranscriptDir,
 			QuestionDir:   questionDir,

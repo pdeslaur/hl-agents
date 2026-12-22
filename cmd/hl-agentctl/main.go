@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
-	"github.com/pdeslaur/hl-agents/internal/harness"
 )
 
 func main() {
@@ -100,20 +99,17 @@ func cmdAgents(c *http.Client) error {
 	var paused []string
 	for _, name := range names {
 		a := agents[name]
-		entry, err := a.CLI()
-		if err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
-		}
-		cli := entry.CLI
-		if cli == "" {
-			cli = harness.Claude
+		var clis, models []string
+		for _, c := range a.CLIs {
+			clis = append(clis, c.Name())
+			models = append(models, orDash(c.Model))
 		}
 		pausedUntil := "-"
 		if p := a.Paused; p != nil {
 			pausedUntil = "until " + p.Until.UTC().Format("15:04Z")
 			paused = append(paused, fmt.Sprintf("%s is paused until %s, after %d run(s) in a row failed before it started. Last: %s", name, p.Until.UTC().Format(time.RFC3339), p.Failures, p.Reason))
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%v\t%s\t%s\t%s\n", name, cli, orDash(entry.Model), a.UsedToday, a.DailyCap, a.Running, pausedUntil, orDash(a.Schedule), strings.Join(a.Repos, ","))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%v\t%s\t%s\t%s\n", name, strings.Join(clis, ","), strings.Join(models, ","), a.UsedToday, a.DailyCap, a.Running, pausedUntil, orDash(a.Schedule), strings.Join(a.Repos, ","))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -142,9 +138,9 @@ func cmdRuns(c *http.Client) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "LABEL\tAGENT\tMODEL\tREPO\tSTATUS\tEXIT\tSESSION\tERROR")
+	fmt.Fprintln(tw, "LABEL\tAGENT\tCLI\tMODEL\tREPO\tSTATUS\tEXIT\tSESSION\tERROR")
 	for _, r := range runs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Label, r.Agent, orDash(r.Model), orDash(r.Repo), r.Status, r.ExitCode, r.SessionID, r.Error)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Label, r.Agent, orDash(r.CLI), orDash(r.Model), orDash(r.Repo), r.Status, r.ExitCode, r.SessionID, r.Error)
 	}
 	return tw.Flush()
 }

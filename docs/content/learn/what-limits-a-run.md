@@ -44,7 +44,11 @@ By default, a reconciler tries the same issue, pull request or path at most twic
 
 ## Usage limit
 
-By default, there is no [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}). Set one to keep part of your model subscription for yourself: once your plan reaches `maxPercent` of any rate-limit window, `hl-agentd` refuses runs until that window resets, including runs you start by hand.
+By default, there is no [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}). Set one to keep part of your model subscription for yourself: once your plan reaches `maxPercent` of any rate-limit window, `hl-agentd` starts no run on it until that window resets, including runs you start by hand.
+
+**An agent with several [`clis`]({{< relref "/reference/configuration#agent" >}}) runs on the first one under its limit.** `hl-agentd` checks them in order before each run, so the agent goes back to the first once it has room. If none has, the run is refused. Only a usage limit makes it try the next CLI: a run that fails for another reason doesn't.
+
+**Two kinds of run don't switch to another `cli`.** A run with its own command only tries the first entry. A resumed [interactive run]({{< relref "/guides/interactive-runs" >}}) keeps the `cli` it started with, because another can't read its conversation.
 
 **The limit rises as each reset gets closer.** What you keep (`100 - maxPercent`) shrinks evenly across each window, because anything left at the reset is lost. With `maxPercent: 60`, agents can use 60% of a 5-hour limit right after it resets, 80% halfway through and up to 95% near the end (unless `maxPercent` is higher). A run already in progress isn't stopped.
 

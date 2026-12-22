@@ -55,7 +55,7 @@ func (a *Agent) Render(h modules.Host, b *modules.Builder) error {
 	if err := a.CheckTrigger(); err != nil {
 		return fmt.Errorf("agent %q: %w", a.Name, err)
 	}
-	if err := a.CheckCLI(); err != nil {
+	if err := a.CheckCLIs(); err != nil {
 		return fmt.Errorf("agent %q: %w", a.Name, err)
 	}
 	if err := a.CheckSkills(); err != nil {
