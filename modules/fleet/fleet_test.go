@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"cuelang.org/go/cue"
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
@@ -44,10 +46,11 @@ func TestRender(t *testing.T) {
 						GuestPath: "/root/.claude/.credentials.json",
 					},
 				}},
-				Repos:    []string{"pdeslaur/homelab"},
-				TTL:      "30m",
-				DailyCap: 5,
-				KeepOpen: "2m",
+				Repos:         []string{"pdeslaur/homelab"},
+				TTL:           "30m",
+				DailyCap:      5,
+				DailyAttempts: 2,
+				KeepOpen:      "2m",
 			},
 		},
 	}
@@ -339,6 +342,7 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 			}
 			tc.agent.CLIs[0].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			tc.agent.Prompt = "Fix it"
+			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
@@ -369,6 +373,7 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tc.agent.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}
 			tc.agent.Prompt = "Audit {{.Data.Path}}"
+			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
@@ -411,6 +416,7 @@ func TestRenderChecksCLI(t *testing.T) {
 			for i := range tc.agent.CLIs {
 				tc.agent.CLIs[i].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			}
+			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
@@ -433,7 +439,7 @@ func TestRenderChecksSkills(t *testing.T) {
 		"path name":   {map[string]map[string]string{"../issue": {"SKILL.md": "x"}}, `"../issue" is not a plain name`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, Skills: tc.skills}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Skills: tc.skills}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
@@ -458,7 +464,7 @@ func TestRenderChecksMemory(t *testing.T) {
 		t.Run(memory, func(t *testing.T) {
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, Memory: memory}}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Memory: memory}}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Errorf("Render() err = %v, want %q", err, want)
@@ -487,7 +493,7 @@ func TestRenderChecksKeepOpen(t *testing.T) {
 		t.Run(keepOpen, func(t *testing.T) {
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, KeepOpen: keepOpen}}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, KeepOpen: keepOpen}}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Errorf("Render() err = %v, want %q", err, want)
@@ -523,7 +529,7 @@ func TestRenderChecksTrigger(t *testing.T) {
 		"bad maxCommits": {&Trigger{GitHubPRs: &GitHubPRsTrigger{MaxCommits: -1}}, "maxCommits must be positive"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
@@ -611,5 +617,127 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 	bad := def.Unify(def.Context().CompileString(`{reviewers: [""]}`))
 	if err := bad.Validate(); err == nil {
 		t.Fatal("expected CUE validation error for empty reviewer login")
+	}
+}
+
+// TestCheckMatchesCUESchema keeps the limits in Agent.Check the same as those in fleet.cue.
+func TestCheckMatchesCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#Agent")
+	for name, tc := range map[string]struct {
+		// path is the setting that value replaces in a valid agent.
+		path  string
+		value string
+		// want is in the error of Agent.Check, empty when value is valid.
+		want string
+	}{
+		"dailyCap 1":                {"dailyCap", `1`, ""},
+		"dailyCap 0":                {"dailyCap", `0`, "dailyCap 0 "},
+		"dailyCap negative":         {"dailyCap", `-1`, "dailyCap -1 "},
+		"dailyAttempts 1":           {"dailyAttempts", `1`, ""},
+		"dailyAttempts 0":           {"dailyAttempts", `0`, "dailyAttempts 0 "},
+		"dailyAttempts negative":    {"dailyAttempts", `-1`, "dailyAttempts -1 "},
+		"no repos":                  {"repos", `[]`, ""},
+		"repo":                      {"repos", `["my-org/my_app.go"]`, ""},
+		"repo without owner":        {"repos", `["example/app", "app"]`, `repos: "app" `},
+		"repo URL":                  {"repos", `["https://github.com/example/app"]`, "repos: "},
+		"memory":                    {"memory", `"512m"`, ""},
+		"memory with a sign":        {"memory", `"+512m"`, `memory "+512m" `},
+		"memory with a zero":        {"memory", `"0512m"`, `memory "0512m" `},
+		"image without registry":    {"clis.0.image", `"agent-claude:latest"`, "clis[0]: image "},
+		"image with owner only":     {"clis.0.image", `"example/agent-claude"`, "clis[0]: image "},
+		"empty image":               {"clis.0.image", `""`, "clis[0]: image "},
+		"second image":              {"clis.1.image", `"img"`, "clis[1]: image "},
+		"maxPercent 1":              {"clis.0.usageLimit.maxPercent", `1`, ""},
+		"maxPercent 100":            {"clis.0.usageLimit.maxPercent", `100`, ""},
+		"maxPercent 0":              {"clis.0.usageLimit.maxPercent", `0`, "clis[0]: usageLimit.maxPercent 0 "},
+		"maxPercent 101":            {"clis.0.usageLimit.maxPercent", `101`, "clis[0]: usageLimit.maxPercent 101 "},
+		"empty plan":                {"clis.0.usageLimit.plan", `""`, "clis[0]: usageLimit needs a plan"},
+		"relative hostPath":         {"clis.0.oauth.hostPath", `"token"`, "clis[0]: oauth.hostPath "},
+		"empty hostPath":            {"clis.0.oauth.hostPath", `""`, "clis[0]: oauth.hostPath "},
+		"relative guestPath":        {"clis.0.oauth.guestPath", `"token"`, "clis[0]: oauth.guestPath "},
+		"transcriptPath":            {"clis.0.transcriptPath", `"/transcripts"`, ""},
+		"relative transcriptPath":   {"clis.0.transcriptPath", `"rel"`, "clis[0]: transcriptPath "},
+		"transcriptPath with :":     {"clis.0.transcriptPath", `"/a:b"`, "clis[0]: transcriptPath "},
+		"transcriptPath with ,":     {"clis.0.transcriptPath", `"/a,b"`, "clis[0]: transcriptPath "},
+		"trigger with empty prompt": {"prompt", `""`, "trigger needs a prompt"},
+		"issues filters":            {"trigger", `{githubIssues: {excludeLabels: ["a"], authors: ["b"], any: [{label: "c"}, {authors: ["d"]}]}}`, ""},
+		"issues excludeLabels":      {"trigger", `{githubIssues: {excludeLabels: ["a", ""]}}`, "githubIssues trigger excludeLabels "},
+		"issues authors":            {"trigger", `{githubIssues: {authors: [""]}}`, "githubIssues trigger authors "},
+		"issues any authors":        {"trigger", `{githubIssues: {any: [{label: "a"}, {authors: [""]}]}}`, "githubIssues trigger any[1].authors "},
+		"PRs excludeLabels":         {"trigger", `{githubPRs: {excludeLabels: [""]}}`, "githubPRs trigger excludeLabels "},
+		"PRs authors":               {"trigger", `{githubPRs: {authors: [""]}}`, "githubPRs trigger authors "},
+		"PRs reviewers":             {"trigger", `{githubPRs: {reviewers: [""]}}`, "githubPRs trigger reviewers "},
+		"issues.labels":             {"issues.labels", `["a"]`, ""},
+		"empty issues.labels":       {"issues.labels", `["a", ""]`, "issues.labels "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := map[string]any{}
+			decodeJSON(t, `{
+				"clis": [
+					{
+						"image": "ghcr.io/example/agent-claude:latest",
+						"command": ["claude"],
+						"usageLimit": {"plan": "claude", "maxPercent": 60},
+						"oauth": {"hostPath": "/host/token", "guestPath": "/guest/token"}
+					},
+					{"image": "ghcr.io/example/agent-claude:latest", "command": ["claude"]}
+				],
+				"repos": ["example/app"],
+				"ttl": "30m",
+				"dailyCap": 10,
+				"dailyAttempts": 2,
+				"issuesIdentity": "audit-issues",
+				"issues": {},
+				"trigger": {"githubPaths": {"paths": ["internal/*"]}},
+				"prompt": "Audit it"
+			}`, &settings)
+			var value any
+			if err := def.Context().CompileString(tc.value).Decode(&value); err != nil {
+				t.Fatalf("decode %s: %v", tc.value, err)
+			}
+			if tc.path == "trigger" {
+				// They need the githubPaths trigger.
+				delete(settings, "issuesIdentity")
+				delete(settings, "issues")
+			}
+			setPath(settings, strings.Split(tc.path, "."), value)
+			raw, err := json.Marshal(settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			schemaErr := def.Unify(def.Context().CompileBytes(raw)).Validate(cue.Concrete(true))
+			if (schemaErr == nil) != (tc.want == "") {
+				t.Errorf("schema err = %v, want valid = %t", schemaErr, tc.want == "")
+			}
+			var a Agent
+			decodeJSON(t, string(raw), &a)
+			err = a.Check("a")
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), `agent "a": `+tc.want)) {
+				t.Errorf("Check() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func decodeJSON(t *testing.T, raw string, v any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(raw), v); err != nil {
+		t.Fatalf("unmarshal %s: %v", raw, err)
+	}
+}
+
+// setPath sets the value at path, whose numbers are list indexes.
+func setPath(v any, path []string, value any) {
+	switch v := v.(type) {
+	case map[string]any:
+		if len(path) == 1 {
+			v[path[0]] = value
+			return
+		}
+		setPath(v[path[0]], path[1:], value)
+	case []any:
+		i, _ := strconv.Atoi(path[0])
+		setPath(v[i], path[1:], value)
 	}
 }

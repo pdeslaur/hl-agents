@@ -167,14 +167,14 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 		{
 			name: "change schedule",
 			updated: map[string]fleet.Agent{
-				"a": {CLIs: []fleet.CLI{{Image: "v2"}}, TTL: "10m", Schedule: "5m"},
+				"a": {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}}, TTL: "10m", DailyCap: 10, DailyAttempts: 2, Schedule: "5m"},
 			},
 			expectSecond: true,
 		},
 		{
 			name: "remove schedule",
 			updated: map[string]fleet.Agent{
-				"a": {CLIs: []fleet.CLI{{Image: "v2"}}, TTL: "10m"},
+				"a": {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}}, TTL: "10m", DailyCap: 10, DailyAttempts: 2},
 			},
 		},
 		{
@@ -191,7 +191,7 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 
 				br := newBlockingRunner()
 				agent := testAgent()
-				agent.CLIs[0].Image = "v1"
+				agent.CLIs[0].Image = "ghcr.io/example/agent:v1"
 				agent.Schedule = "10m"
 				srv := newTestServer(t, t.TempDir(), "a", agent)
 				srv.Runner = br
@@ -247,7 +247,7 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 					if maxC != 1 {
 						t.Fatalf("maxConcurrent = %d, want 1", maxC)
 					}
-					if calls < 2 || images[0] != "v1" || images[1] != "v2" {
+					if calls < 2 || images[0] != "ghcr.io/example/agent:v1" || images[1] != "ghcr.io/example/agent:v2" {
 						t.Fatalf("images = %v, want [v1 v2 ...]", images)
 					}
 				} else {
@@ -255,7 +255,7 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 					time.Sleep(30 * time.Minute)
 					synctest.Wait()
 					cancel()
-					if calls, maxC, images := br.stats(); calls != 1 || maxC != 1 || images[0] != "v1" {
+					if calls, maxC, images := br.stats(); calls != 1 || maxC != 1 || images[0] != "ghcr.io/example/agent:v1" {
 						t.Fatalf("after removal: calls=%d maxConcurrent=%d images=%v, want 1, 1, [v1]", calls, maxC, images)
 					}
 				}
@@ -277,7 +277,7 @@ func TestSchedulerShutdownCancelsRunningScheduledRun(t *testing.T) {
 
 		br := newBlockingRunner()
 		agent := testAgent()
-		agent.CLIs[0].Image = "v1"
+		agent.CLIs[0].Image = "ghcr.io/example/agent:v1"
 		agent.Schedule = "10m"
 		srv := newTestServer(t, t.TempDir(), "a", agent)
 		srv.Runner = br
@@ -320,7 +320,7 @@ func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
 			release: make(chan struct{}),
 		}
 		agent := testAgent()
-		agent.CLIs[0].Image = "v1"
+		agent.CLIs[0].Image = "ghcr.io/example/agent:v1"
 		agent.Schedule = "10m"
 		agent.Prompt = "do work"
 		agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}}
@@ -340,11 +340,13 @@ func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
 		// Change schedule while the first sweep is still polling its trigger.
 		srv.UpdateAgents(ctx, map[string]fleet.Agent{
 			"a": {
-				CLIs:     []fleet.CLI{{Image: "v2"}},
-				TTL:      "10m",
-				Schedule: "5m",
-				Prompt:   "do work",
-				Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
+				CLIs:          []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}},
+				TTL:           "10m",
+				DailyCap:      10,
+				DailyAttempts: 2,
+				Schedule:      "5m",
+				Prompt:        "do work",
+				Trigger:       &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
 			},
 		})
 

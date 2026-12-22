@@ -1,8 +1,20 @@
 package fleet
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 	"text/template"
+)
+
+// The same patterns as in fleet.cue, and as #Image in hl's schema.
+var (
+	repoPattern           = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	memoryPattern         = regexp.MustCompile(`^[1-9][0-9]*[mg]$`)
+	imagePattern          = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]+/`)
+	transcriptPathPattern = regexp.MustCompile(`^/[^:,]*$`)
 )
 
 // Check returns an error that names the agent when one of a's settings is invalid.
@@ -20,9 +32,105 @@ func (a Agent) Check(name string) error {
 		a.checkSkills,
 		func() error { _, err := a.MemoryMiB(); return err },
 		func() error { _, err := a.KeepOpenTime(); return err },
+		a.checkLimits,
+		a.checkCLILimits,
+		a.checkTriggerLimits,
 	} {
 		if err := check(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// checkLimits rejects settings of a itself that are outside the limits in fleet.cue.
+func (a Agent) checkLimits() error {
+	if a.DailyCap < 1 {
+		return fmt.Errorf("dailyCap %d must be 1 or more", a.DailyCap)
+	}
+	if a.DailyAttempts < 1 {
+		return fmt.Errorf("dailyAttempts %d must be 1 or more", a.DailyAttempts)
+	}
+	for _, repo := range a.Repos {
+		if !repoPattern.MatchString(repo) {
+			return fmt.Errorf("repos: %q isn't an owner/name", repo)
+		}
+	}
+	if a.Memory != "" && !memoryPattern.MatchString(a.Memory) {
+		return fmt.Errorf("memory %q must not start with a sign or a zero", a.Memory)
+	}
+	if a.Issues != nil && slices.Contains(a.Issues.Labels, "") {
+		return errors.New("issues.labels has an empty string")
+	}
+	return nil
+}
+
+// checkCLILimits rejects settings in a's clis that are outside the limits in fleet.cue.
+func (a Agent) checkCLILimits() error {
+	for i, c := range a.CLIs {
+		if err := c.checkLimits(); err != nil {
+			return fmt.Errorf("clis[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func (c CLI) checkLimits() error {
+	if !imagePattern.MatchString(c.Image) {
+		return fmt.Errorf("image %q must start with its registry, such as ghcr.io/", c.Image)
+	}
+	if l := c.UsageLimit; l != nil {
+		if l.Plan == "" {
+			return errors.New("usageLimit needs a plan")
+		}
+		if l.MaxPercent < 1 || l.MaxPercent > 100 {
+			return fmt.Errorf("usageLimit.maxPercent %d must be from 1 to 100", l.MaxPercent)
+		}
+	}
+	if o := c.OAuth; o != nil {
+		if !strings.HasPrefix(o.HostPath, "/") {
+			return fmt.Errorf("oauth.hostPath %q must start with /", o.HostPath)
+		}
+		if !strings.HasPrefix(o.GuestPath, "/") {
+			return fmt.Errorf("oauth.guestPath %q must start with /", o.GuestPath)
+		}
+	}
+	if c.TranscriptPath != "" && !transcriptPathPattern.MatchString(c.TranscriptPath) {
+		return fmt.Errorf("transcriptPath %q must start with / and have no : or ,", c.TranscriptPath)
+	}
+	return nil
+}
+
+// checkTriggerLimits rejects a trigger without a prompt, or with settings outside the limits in fleet.cue.
+func (a Agent) checkTriggerLimits() error {
+	if a.Trigger == nil {
+		return nil
+	}
+	if a.Prompt == "" {
+		return errors.New("trigger needs a prompt")
+	}
+	if t := a.Trigger.GitHubIssues; t != nil {
+		if slices.Contains(t.ExcludeLabels, "") {
+			return errors.New("githubIssues trigger excludeLabels has an empty string")
+		}
+		if slices.Contains(t.Authors, "") {
+			return errors.New("githubIssues trigger authors has an empty string")
+		}
+		for i, rule := range t.Any {
+			if slices.Contains(rule.Authors, "") {
+				return fmt.Errorf("githubIssues trigger any[%d].authors has an empty string", i)
+			}
+		}
+	}
+	if t := a.Trigger.GitHubPRs; t != nil {
+		if slices.Contains(t.ExcludeLabels, "") {
+			return errors.New("githubPRs trigger excludeLabels has an empty string")
+		}
+		if slices.Contains(t.Authors, "") {
+			return errors.New("githubPRs trigger authors has an empty string")
+		}
+		if slices.Contains(t.Reviewers, "") {
+			return errors.New("githubPRs trigger reviewers has an empty string")
 		}
 	}
 	return nil

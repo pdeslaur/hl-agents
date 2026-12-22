@@ -48,9 +48,10 @@ func testAgent() fleet.Agent {
 			Image:   "ghcr.io/example/agent-claude:latest",
 			Command: []string{"claude", "-p"},
 		}},
-		Repos:    []string{"example/app"},
-		TTL:      "10m",
-		DailyCap: 10,
+		Repos:         []string{"example/app"},
+		TTL:           "10m",
+		DailyCap:      10,
+		DailyAttempts: 2,
 	}
 }
 
@@ -468,7 +469,7 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 		"unused clis entry": {
 			edit: func(a *fleet.Agent) {
 				a.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
-				a.CLIs = append(a.CLIs, fleet.CLI{Image: "agy-image", CLI: "agy", Command: []string{"agy"}})
+				a.CLIs = append(a.CLIs, fleet.CLI{Image: "ghcr.io/example/agy", CLI: "agy", Command: []string{"agy"}})
 			},
 			want: "clis[1]: ",
 		},
@@ -487,6 +488,26 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 		"prompt": {
 			edit: func(a *fleet.Agent) { a.Prompt = "{{" },
 			want: "invalid prompt template",
+		},
+		"dailyCap": {
+			edit: func(a *fleet.Agent) { a.DailyCap = -1 },
+			want: "dailyCap -1 ",
+		},
+		"maxPercent": {
+			edit: func(a *fleet.Agent) {
+				a.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 500}
+			},
+			want: "clis[0]: usageLimit.maxPercent 500 ",
+		},
+		"transcriptPath": {
+			edit: func(a *fleet.Agent) { a.CLIs[0].TranscriptPath = "rel" },
+			want: "clis[0]: transcriptPath ",
+		},
+		"trigger without prompt": {
+			edit: func(a *fleet.Agent) {
+				a.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+			},
+			want: "trigger needs a prompt",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
