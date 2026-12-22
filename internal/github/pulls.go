@@ -39,6 +39,7 @@ type PullRequest struct {
 	Assignees int
 	Draft     bool
 	Merged    bool
+	UpdatedAt time.Time
 	Head      BranchRef
 	Base      BranchRef
 	// Mergeable is nil while GitHub computes it, and in lists.
@@ -62,6 +63,7 @@ func newPullRequest(p *gogithub.PullRequest) PullRequest {
 		Draft:     p.GetDraft(),
 		// Lists have merged_at, but not merged.
 		Merged:         p.MergedAt != nil,
+		UpdatedAt:      p.GetUpdatedAt().Time,
 		Head:           newBranchRef(p.Head),
 		Base:           newBranchRef(p.Base),
 		Mergeable:      p.Mergeable,

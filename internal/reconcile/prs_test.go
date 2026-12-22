@@ -123,11 +123,7 @@ func TestGitHubPollerNextPRFiltersAndForks(t *testing.T) {
 
 	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
-		BranchPrefix:     "agent/",
-		Label:            "AutoFix",
-		ExcludeLabels:    []string{"needs-human"},
-		Authors:          []string{"octo-sts[bot]"},
-		SkipAssigned:     true,
+		PRSelector:       PRSelector{BranchPrefix: "agent/", Label: "AutoFix", ExcludeLabels: []string{"needs-human"}, Authors: []string{"octo-sts[bot]"}, SkipAssigned: true},
 		MaxCommits:       5,
 		IncludeCI:        true,
 		IncludeConflicts: true,
@@ -209,7 +205,7 @@ func TestGitHubPollerNextPRWaitsOnPendingCIAndUnknownMergeable(t *testing.T) {
 
 	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
-		SkipAssigned:     true,
+		PRSelector:       PRSelector{SkipAssigned: true},
 		MaxCommits:       5,
 		IncludeCI:        true,
 		IncludeConflicts: true,
@@ -248,7 +244,7 @@ func TestGitHubPollerNextPRConflictAndFailedCheck(t *testing.T) {
 
 	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
-		SkipAssigned:     true,
+		PRSelector:       PRSelector{SkipAssigned: true},
 		MaxCommits:       5,
 		IncludeCI:        true,
 		IncludeConflicts: true,
@@ -311,7 +307,7 @@ func TestGitHubPollerNextPRMaxCommitsIgnoresMergeCommits(t *testing.T) {
 
 	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
-		SkipAssigned:     true,
+		PRSelector:       PRSelector{SkipAssigned: true},
 		MaxCommits:       3,
 		IncludeCI:        true,
 		IncludeConflicts: true,
@@ -370,8 +366,7 @@ func TestGitHubPRsSourceNextAndPromptRender(t *testing.T) {
 
 	src := &GitHubPRsSource{
 		Filter: PRFilter{
-			BranchPrefix:     "agent/",
-			SkipAssigned:     true,
+			PRSelector:       PRSelector{BranchPrefix: "agent/", SkipAssigned: true},
 			MaxCommits:       5,
 			IncludeCI:        true,
 			IncludeConflicts: true,

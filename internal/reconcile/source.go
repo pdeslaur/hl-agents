@@ -120,11 +120,13 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 		}
 		return &GitHubPRsSource{
 			Filter: PRFilter{
-				BranchPrefix:     t.GitHubPRs.BranchPrefix,
-				Label:            t.GitHubPRs.Label,
-				ExcludeLabels:    t.GitHubPRs.ExcludeLabels,
-				Authors:          t.GitHubPRs.Authors,
-				SkipAssigned:     boolDefault(t.GitHubPRs.SkipAssigned, true),
+				PRSelector: PRSelector{
+					BranchPrefix:  t.GitHubPRs.BranchPrefix,
+					Label:         t.GitHubPRs.Label,
+					ExcludeLabels: t.GitHubPRs.ExcludeLabels,
+					Authors:       t.GitHubPRs.Authors,
+					SkipAssigned:  boolDefault(t.GitHubPRs.SkipAssigned, true),
+				},
 				MaxCommits:       maxCommits,
 				IncludeCI:        boolDefault(t.GitHubPRs.IncludeCI, true),
 				IncludeConflicts: boolDefault(t.GitHubPRs.IncludeConflicts, true),
