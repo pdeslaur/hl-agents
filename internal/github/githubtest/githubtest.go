@@ -31,6 +31,9 @@ func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
+// BotLogin is the author of the comments that requests create.
+const BotLogin = "hl-agents[bot]"
+
 // defaultBranch is the name of the repository's default branch.
 const defaultBranch = "main"
 
@@ -141,6 +144,19 @@ type Request struct {
 	Method string
 	Path   string
 	Query  url.Values
+	// Token is empty for a request without one.
+	Token string
+}
+
+// Failure makes requests fail with a 502.
+type Failure struct {
+	// Method and Path are those of the Request.
+	Method string
+	Path   string
+	// Times is how many requests fail.
+	Times int
+	// AfterEffect has a request do its work before it fails, as after a timeout.
+	AfterEffect bool
 }
 
 // GitHub is a fake GitHub with one repository. It fails the test on a request
@@ -158,8 +174,15 @@ type GitHub struct {
 	commit        string                 // that the default branch points to
 	trees         map[string][]TreeEntry // by commit
 	requests      []Request
+	failures      []*Failure
+	waiters       []waiter
 	lastIssue     int
 	lastCommentID int64
+}
+
+type waiter struct {
+	method, path string
+	done         chan struct{}
 }
 
 // New returns a fake GitHub with an empty repo, in "owner/name" form. When
@@ -205,7 +228,8 @@ func (g *GitHub) HTTPClient() *http.Client {
 }
 
 // AddIssue adds an issue and returns its number. It picks the next number and
-// the state open when they aren't set.
+// the state open when they aren't set. It replaces an issue that has
+// the same number.
 func (g *GitHub) AddIssue(issue Issue) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -218,6 +242,42 @@ func (g *GitHub) AddComment(number int, c Comment) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.addComment(number, c)
+}
+
+// EditComment replaces the body of a comment, and stops the test if there is none with this ID.
+func (g *GitHub) EditComment(id int64, body string) {
+	g.t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	number, i := g.findComment(id)
+	c := &g.comments[number][i]
+	c.Body, c.UpdatedAt = body, now()
+}
+
+// DeleteComment deletes a comment, and stops the test if there is none with this ID.
+func (g *GitHub) DeleteComment(id int64) {
+	g.t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	number, i := g.findComment(id)
+	g.comments[number] = slices.Delete(g.comments[number], i, i+1)
+}
+
+// Fail makes the next requests that match f fail.
+func (g *GitHub) Fail(f Failure) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.failures = append(g.failures, &f)
+}
+
+// Handled returns a channel that closes after the next request with this
+// method and path that doesn't fail because of Fail.
+func (g *GitHub) Handled(method, path string) <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	done := make(chan struct{})
+	g.waiters = append(g.waiters, waiter{method, path, done})
+	return done
 }
 
 // Push points the default branch, main, to a commit with these files and
@@ -283,12 +343,38 @@ func (g *GitHub) Writes() []Request {
 func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.token != "" && r.Header.Get("Authorization") != "Bearer "+g.token {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if g.token != "" && token != g.token {
 		reply(w, http.StatusUnauthorized, object{"message": "Bad credentials"})
 		return
 	}
-	g.requests = append(g.requests, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query()})
+	g.requests = append(g.requests, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Token: token})
+	if f := g.nextFailure(r); f != nil {
+		if f.AfterEffect {
+			g.mux.ServeHTTP(httptest.NewRecorder(), r)
+		}
+		reply(w, http.StatusBadGateway, object{"message": "Bad Gateway"})
+		return
+	}
 	g.mux.ServeHTTP(w, r)
+	g.waiters = slices.DeleteFunc(g.waiters, func(wait waiter) bool {
+		if wait.method != r.Method || wait.path != r.URL.Path {
+			return false
+		}
+		close(wait.done)
+		return true
+	})
+}
+
+// nextFailure returns the failure for r and counts it, or nil when r doesn't fail.
+func (g *GitHub) nextFailure(r *http.Request) *Failure {
+	for _, f := range g.failures {
+		if f.Times > 0 && f.Method == r.Method && f.Path == r.URL.Path {
+			f.Times--
+			return f
+		}
+	}
+	return nil
 }
 
 func (g *GitHub) unknown(w http.ResponseWriter, r *http.Request) {
@@ -521,8 +607,13 @@ func (g *GitHub) createComment(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	// GitHub's times are in whole seconds.
-	c := g.addComment(issue.Number, Comment{Body: in.Body, CreatedAt: time.Now().UTC().Truncate(time.Second)})
+	c := g.addComment(issue.Number, Comment{
+		Body:              in.Body,
+		Author:            BotLogin,
+		AuthorType:        "Bot",
+		AuthorAssociation: "NONE",
+		CreatedAt:         now(),
+	})
 	reply(w, http.StatusCreated, g.commentJSON(issue, c))
 }
 
@@ -584,6 +675,20 @@ func (g *GitHub) addComment(number int, c Comment) Comment {
 	g.comments[number] = append(g.comments[number], c)
 	return c
 }
+
+func (g *GitHub) findComment(id int64) (number, index int) {
+	g.t.Helper()
+	for number, comments := range g.comments {
+		if i := slices.IndexFunc(comments, func(c Comment) bool { return c.ID == id }); i >= 0 {
+			return number, i
+		}
+	}
+	g.t.Fatalf("fake GitHub: %s has no comment %d", g.repo, id)
+	return 0, 0
+}
+
+// now is the current time in whole seconds, as GitHub's times are.
+func now() time.Time { return time.Now().UTC().Truncate(time.Second) }
 
 // addLabels adds labels to the repository, as GitHub does for an issue's new labels.
 func (g *GitHub) addLabels(names []string) {

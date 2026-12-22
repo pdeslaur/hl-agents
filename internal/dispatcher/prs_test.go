@@ -2,57 +2,29 @@ package dispatcher
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
-	ciStatus := "in_progress"
-	ciConclusion := ""
-	ghClient := &http.Client{
-		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			rec := httptest.NewRecorder()
-			rec.Header().Set("Content-Type", "application/json")
-			switch r.URL.Path {
-			case "/repos/pdeslaur/hl-agents/pulls":
-				_, _ = rec.WriteString(`[{
-					"number": 107,
-					"title": "Add githubPRs trigger",
-					"html_url": "https://github.com/pdeslaur/hl-agents/pull/107",
-					"head": {"ref": "agent/issue-107", "sha": "deadbeef", "repo": {"full_name": "pdeslaur/hl-agents"}},
-					"base": {"ref": "main", "repo": {"full_name": "pdeslaur/hl-agents"}}
-				}]`)
-			case "/repos/pdeslaur/hl-agents/pulls/107":
-				_, _ = rec.WriteString(`{
-					"mergeable": true,
-					"mergeable_state": "unstable",
-					"head": {"ref": "agent/issue-107", "sha": "deadbeef", "repo": {"full_name": "pdeslaur/hl-agents"}},
-					"base": {"ref": "main", "repo": {"full_name": "pdeslaur/hl-agents"}}
-				}`)
-			case "/repos/pdeslaur/hl-agents/pulls/107/commits":
-				_, _ = rec.WriteString(`[{"parents": [{"sha": "p1"}]}]`)
-			case "/repos/pdeslaur/hl-agents/commits/deadbeef/check-runs":
-				_, _ = rec.WriteString(`{"check_runs": [{
-					"name": "test",
-					"status": "` + ciStatus + `",
-					"conclusion": "` + ciConclusion + `",
-					"output": {"title": "Test failed", "summary": "boom"}
-				}]}`)
-			case "/graphql":
-				_, _ = rec.WriteString(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
-			default:
-				http.NotFound(rec, r)
-			}
-			return rec.Result(), nil
-		}),
+	gh := githubtest.New(t, "pdeslaur/hl-agents", "")
+	pr := githubtest.Issue{
+		Number:         107,
+		Title:          "Add githubPRs trigger",
+		IsPullRequest:  true,
+		Branch:         "agent/issue-107",
+		HeadSHA:        "deadbeef",
+		Mergeable:      new(true),
+		MergeableState: "unstable",
+		Commits:        []githubtest.Commit{{Parents: 1}},
+		CheckRuns:      []githubtest.CheckRun{{Name: "test", Status: "in_progress", Title: "Test failed", Summary: "boom"}},
 	}
+	gh.AddIssue(pr)
 
 	var prompts []string
 	var labels []string
@@ -72,14 +44,7 @@ func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
 	agent.Prompt = "Fix PR #{{.PR.Number}} on {{.Branch}}: {{range .Findings}}{{.Kind}} {{.Name}} {{.Summary}}{{end}}"
 	srv := newTestServer(t, t.TempDir(), "pr-fixer", agent)
 	srv.Runner = fr
-	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-		src, err := reconcile.SourceFor(tr, ghClient)
-		if err != nil {
-			return nil, err
-		}
-		src.(*reconcile.GitHubPRsSource).Poller.Client.APIURL = "https://api.github.example"
-		return src, nil
-	}
+	useGitHub(srv, gh)
 	srv.now = func() time.Time { return now }
 
 	// Poll 1: CI is in_progress -> zero microVMs boot.
@@ -92,8 +57,9 @@ func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
 	}
 
 	// Poll 2: CI failed -> boots microVM with label pr-107 and rendered .PR/.Findings.
-	ciStatus = "completed"
-	ciConclusion = "failure"
+	pr.CheckRuns[0].Status = "completed"
+	pr.CheckRuns[0].Conclusion = "failure"
+	gh.AddIssue(pr)
 	rec, err = srv.Reconcile(context.Background(), "pr-fixer", false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {
 		t.Fatalf("poll 2 (failed CI): rec=%+v err=%v", rec, err)

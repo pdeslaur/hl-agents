@@ -288,3 +288,84 @@ func TestCommentsSinceUsesTheLastUpdate(t *testing.T) {
 		t.Errorf("ListComments() = %+v, %v, want %+v", got, err, want)
 	}
 }
+
+func TestEditAndDeleteComment(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	number := gh.AddIssue(githubtest.Issue{})
+	old := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	gh.AddComment(number, githubtest.Comment{ID: 7, Body: "first", CreatedAt: old})
+	gh.AddComment(number, githubtest.Comment{ID: 8, Body: "second", CreatedAt: old})
+
+	gh.EditComment(7, "edited")
+	got, err := c.ListComments(t.Context(), "", "o/r", number, old.Add(time.Second))
+	if err != nil || len(got) != 1 || got[0].Body != "edited" || !got[0].CreatedAt.Equal(old) {
+		t.Errorf("ListComments() since the edit = %+v, %v, want the edited comment", got, err)
+	}
+	gh.DeleteComment(7)
+	if _, err := c.GetComment(t.Context(), "", "o/r", 7); !errors.Is(err, github.ErrNotFound) {
+		t.Errorf("GetComment() of a deleted comment: err = %v, want ErrNotFound", err)
+	}
+	if got := gh.Comments(number); len(got) != 1 || got[0].ID != 8 {
+		t.Errorf("Comments() = %+v, want only comment 8", got)
+	}
+}
+
+func TestFail(t *testing.T) {
+	for _, afterEffect := range []bool{false, true} {
+		t.Run(fmt.Sprintf("afterEffect=%t", afterEffect), func(t *testing.T) {
+			gh := githubtest.New(t, "o/r", "")
+			c := &github.Client{HTTPClient: gh.HTTPClient()}
+			number := gh.AddIssue(githubtest.Issue{})
+			const path = "/repos/o/r/issues/1/comments"
+			gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: path, Times: 1, AfterEffect: afterEffect})
+			handled := gh.Handled(http.MethodPost, path)
+
+			if _, err := c.ListComments(t.Context(), "", "o/r", number, time.Time{}); err != nil {
+				t.Errorf("ListComments() err = %v, want only posts to fail", err)
+			}
+			var statusErr *github.StatusError
+			if _, err := c.CreateComment(t.Context(), "", "o/r", number, "one"); !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusBadGateway {
+				t.Errorf("CreateComment() err = %v, want a 502", err)
+			}
+			want := 0
+			if afterEffect {
+				want = 1
+			}
+			if got := gh.Comments(number); len(got) != want {
+				t.Errorf("comments after the failure = %+v, want %d", got, want)
+			}
+			select {
+			case <-handled:
+				t.Error("Handled() closed after a failed request")
+			default:
+			}
+
+			if _, err := c.CreateComment(t.Context(), "", "o/r", number, "two"); err != nil {
+				t.Errorf("CreateComment() after the failure: err = %v", err)
+			}
+			select {
+			case <-handled:
+			default:
+				t.Error("Handled() still open after a request that succeeded")
+			}
+			if got := len(gh.Writes()); got != 2 {
+				t.Errorf("writes = %d, want 2 with the failed one", got)
+			}
+		})
+	}
+}
+
+func TestRequestToken(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	number := gh.AddIssue(githubtest.Issue{})
+	for _, token := range []string{"tok-1", ""} {
+		if _, err := c.GetIssue(t.Context(), token, "o/r", number); err != nil {
+			t.Fatalf("GetIssue() err = %v", err)
+		}
+	}
+	if got := gh.Requests(); len(got) != 2 || got[0].Token != "tok-1" || got[1].Token != "" {
+		t.Errorf("Requests() = %+v, want one with tok-1 and one without a token", got)
+	}
+}

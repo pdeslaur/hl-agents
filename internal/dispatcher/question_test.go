@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,11 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -25,158 +25,59 @@ import (
 const (
 	qRepo  = "example/app"
 	qIssue = 42
+
+	qIssuesPath   = "/repos/" + qRepo + "/issues/"
+	qIssuePath    = qIssuesPath + "42"
+	qCommentsPath = qIssuePath + "/comments"
 )
 
-// fakeIssues is GitHub with one issue, qRepo#qIssue.
-type fakeIssues struct {
-	mu       sync.Mutex
-	state    string
-	body     string
-	comments []github.Comment
-	nextID   int64
-	tokens   map[string]bool
-	posts    []string
-	// failCreate fails that many comment posts. With postAnyway, the
-	// comment is posted before the call fails, as after a timeout.
-	failCreate int
-	postAnyway bool
-	// posted is closed at the first post.
-	posted chan struct{}
+// newQuestionGitHub returns a fake GitHub with the open issue qRepo#qIssue.
+// The test fails if anything asks for another issue.
+func newQuestionGitHub(t *testing.T) *githubtest.GitHub {
+	t.Helper()
+	gh := githubtest.New(t, qRepo, "")
+	gh.AddIssue(githubtest.Issue{
+		Number: qIssue,
+		Title:  "Add a flag",
+		Body:   "Add a flag.\n\n<details>\n<summary>Notes</summary>\n\nhidden\n</details>\n",
+		Labels: []string{"agent"},
+	})
+	t.Cleanup(func() {
+		for _, r := range questionRequests(gh) {
+			if r.Path != qIssuePath && r.Path != qCommentsPath && !strings.HasPrefix(r.Path, qIssuesPath+"comments/") {
+				t.Errorf("request for another issue: %s %s", r.Method, r.Path)
+			}
+		}
+	})
+	return gh
 }
 
-func newFakeIssues() *fakeIssues {
-	return &fakeIssues{
-		state:  "open",
-		body:   "Add a flag.\n\n<details>\n<summary>Notes</summary>\n\nhidden\n</details>\n",
-		nextID: 100,
-		tokens: map[string]bool{},
-		posted: make(chan struct{}),
+// questionRequests returns the requests for a single issue or comment, which
+// only questions send. The trigger sends lists.
+func questionRequests(gh *githubtest.GitHub) []githubtest.Request {
+	return slices.DeleteFunc(gh.Requests(), func(r githubtest.Request) bool { return !strings.HasPrefix(r.Path, qIssuesPath) })
+}
+
+// questionPosts returns the comments that hl-agentd posted on qIssue.
+func questionPosts(gh *githubtest.GitHub) []string {
+	var posts []string
+	for _, c := range gh.Comments(qIssue) {
+		if c.Author == githubtest.BotLogin {
+			posts = append(posts, c.Body)
+		}
 	}
+	return posts
 }
 
-func (f *fakeIssues) check(token, repo string, issue int) error {
-	f.tokens[token] = true
-	if repo != qRepo || issue != qIssue {
-		return fmt.Errorf("unexpected issue %s#%d", repo, issue)
-	}
-	return nil
-}
-
-func (f *fakeIssues) GetIssue(_ context.Context, token, repo string, issue int) (github.Issue, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.check(token, repo, issue); err != nil {
-		return github.Issue{}, err
-	}
-	return github.Issue{State: f.state, Body: f.body}, nil
-}
-
-func (f *fakeIssues) UpdateIssueBody(_ context.Context, token, repo string, issue int, body string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.check(token, repo, issue); err != nil {
-		return err
-	}
-	f.body = body
-	return nil
-}
-
-func (f *fakeIssues) add(author, assoc, body string) github.Comment {
-	f.nextID++
-	c := github.Comment{
-		ID:                f.nextID,
-		Body:              body,
-		HTMLURL:           fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%d", qRepo, qIssue, f.nextID),
+// comment has someone comment on qIssue now.
+func comment(gh *githubtest.GitHub, author, assoc, body string) {
+	gh.AddComment(qIssue, githubtest.Comment{
 		Author:            author,
+		AuthorType:        "User",
 		AuthorAssociation: assoc,
-		CreatedAt:         time.Now().UTC(),
-	}
-	f.comments = append(f.comments, c)
-	return c
-}
-
-func (f *fakeIssues) comment(author, assoc, body string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	time.Sleep(time.Millisecond)
-	f.add(author, assoc, body)
-}
-
-func (f *fakeIssues) CreateComment(_ context.Context, token, repo string, issue int, body string) (github.Comment, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.check(token, repo, issue); err != nil {
-		f.posts = append(f.posts, "WRONG ISSUE")
-		return github.Comment{}, err
-	}
-	if f.failCreate > 0 {
-		f.failCreate--
-		if f.postAnyway {
-			f.add("hl-agents[bot]", "NONE", body)
-			f.posts = append(f.posts, body)
-		}
-		return github.Comment{}, errors.New("github api 502 Bad Gateway")
-	}
-	c := f.add("hl-agents[bot]", "NONE", body)
-	f.posts = append(f.posts, body)
-	if len(f.posts) == 1 {
-		close(f.posted)
-	}
-	return c, nil
-}
-
-func (f *fakeIssues) GetComment(_ context.Context, token, repo string, id int64) (github.Comment, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens[token] = true
-	for _, c := range f.comments {
-		if c.ID == id {
-			return c, nil
-		}
-	}
-	return github.Comment{}, question.ErrNotFound
-}
-
-func (f *fakeIssues) ListComments(_ context.Context, token, repo string, issue int, since time.Time) ([]github.Comment, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.check(token, repo, issue); err != nil {
-		return nil, err
-	}
-	var out []github.Comment
-	for _, c := range f.comments {
-		if !c.CreatedAt.Before(since) {
-			out = append(out, c)
-		}
-	}
-	return out, nil
-}
-
-func (f *fakeIssues) edit(id int64, body string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for i := range f.comments {
-		if f.comments[i].ID == id {
-			f.comments[i].Body = body
-		}
-	}
-}
-
-func (f *fakeIssues) remove(id int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for i := range f.comments {
-		if f.comments[i].ID == id {
-			f.comments = append(f.comments[:i], f.comments[i+1:]...)
-			return
-		}
-	}
-}
-
-func (f *fakeIssues) snapshot() (posts []string, body string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.posts...), f.body
+		Body:              body,
+		CreatedAt:         time.Now().UTC().Truncate(time.Second),
+	})
 }
 
 // identMinter mints "tok-<identity>".
@@ -248,19 +149,6 @@ func (r *askRunner) runs() []runner.RunRequest {
 	return append([]runner.RunRequest(nil), r.reqs...)
 }
 
-// issueSource yields qRepo#qIssue with the body the fake GitHub has now.
-type issueSource struct{ gh *fakeIssues }
-
-func (s issueSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
-	label := reconcile.RunLabel(qIssue)
-	if skip(qRepo, label) {
-		return nil, nil
-	}
-	_, body := s.gh.snapshot()
-	iss := &reconcile.Issue{Number: qIssue, Title: "Add a flag", Body: body}
-	return &reconcile.WorkItem{Repo: qRepo, Label: label, Branch: "agent/" + label, Issue: iss, Data: iss}, nil
-}
-
 func questionAgent() fleet.Agent {
 	return fleet.Agent{
 		CLIs:             []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}},
@@ -276,7 +164,7 @@ func questionAgent() fleet.Agent {
 
 // newQuestionServer returns a server whose state is in stateDir, as if
 // hl-agentd started again on it.
-func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *fakeIssues, r runner.Runner) *Server {
+func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *githubtest.GitHub, r runner.Runner) *Server {
 	t.Helper()
 	store, err := question.Open(QuestionsFile(stateDir))
 	if err != nil {
@@ -287,11 +175,8 @@ func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *fak
 	s.GitHubAuth = identMinter{}
 	s.Questions = store
 	s.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
-	s.IssueAPI = gh
+	useGitHub(s, gh)
 	s.questionPoll = time.Hour
-	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
-		return issueSource{gh}, nil
-	}
 	return s
 }
 
@@ -306,7 +191,7 @@ func reconcileOnce(t *testing.T, s *Server) *RunRecord {
 
 func TestQuestionAskedAndAnswered(t *testing.T) {
 	stateDir := t.TempDir()
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	r := &askRunner{ask: "Should the flag be --foo or --bar? cc @admin <!-- hidden -->\n"}
 	srv := newQuestionServer(t, stateDir, questionAgent(), gh, r)
 
@@ -316,15 +201,20 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 
 	// The question is posted on the run's issue, sanitized, with the
 	// questionIdentity token, which the microVM never gets.
-	posts, _ := gh.snapshot()
+	posts := questionPosts(gh)
 	if len(posts) != 1 {
 		t.Fatalf("posts = %q, want one", posts)
 	}
 	if !strings.Contains(posts[0], "--foo or --bar? cc @\u200badmin &lt;!-- hidden -->") {
 		t.Errorf("question not sanitized:\n%s", posts[0])
 	}
-	if !gh.tokens["tok-asker"] || gh.tokens["tok-runner"] {
-		t.Errorf("GitHub tokens used = %v, want only tok-asker", gh.tokens)
+	if len(questionRequests(gh)) == 0 {
+		t.Error("no GitHub requests for the question")
+	}
+	for _, r := range questionRequests(gh) {
+		if r.Token != "tok-asker" {
+			t.Errorf("%s %s used token %q, want tok-asker", r.Method, r.Path, r.Token)
+		}
 	}
 	req := r.runs()[0]
 	if req.ExtraEnv["GH_TOKEN"] != "tok-runner" {
@@ -365,26 +255,26 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if rec := reconcileOnce(t, srv); rec != nil {
 		t.Fatalf("sweep after restart started %+v", rec)
 	}
-	if posts, _ := gh.snapshot(); len(posts) != 1 {
+	if posts := questionPosts(gh); len(posts) != 1 {
 		t.Fatalf("posts after restart = %d, want 1", len(posts))
 	}
 
 	// Answers that don't count.
-	gh.comment("stranger", "NONE", "/answer use --evil")
-	gh.comment("contrib", "CONTRIBUTOR", "/answer use --evil")
-	gh.comment("owner", "OWNER", "I'd say /answer --evil")
+	comment(gh, "stranger", "NONE", "/answer use --evil")
+	comment(gh, "contrib", "CONTRIBUTOR", "/answer use --evil")
+	comment(gh, "owner", "OWNER", "I'd say /answer --evil")
 	if rec := reconcileOnce(t, srv); rec != nil {
 		t.Fatalf("an answer that doesn't count started %+v", rec)
 	}
 
 	// An answer from a collaborator is recorded in the visible part of the
 	// body and starts a fresh run that sees it.
-	gh.comment("octocat", "COLLABORATOR", "/answer option 1: --foo")
+	comment(gh, "octocat", "COLLABORATOR", "/answer option 1: --foo")
 	rec := reconcileOnce(t, srv)
 	if rec == nil {
 		t.Fatal("the answer started no run")
 	}
-	_, body := gh.snapshot()
+	body := gh.Issue(qIssue).Body
 	decisions := strings.Index(body, "## Decisions")
 	details := strings.Index(body, "<details>")
 	if decisions < 0 || decisions > details || !strings.HasPrefix(body, "Add a flag.\n\n") ||
@@ -412,14 +302,14 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 
 func TestQuestionAnswerStillObeysDailyCap(t *testing.T) {
 	stateDir := t.TempDir()
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	agent := questionAgent()
 	agent.DailyCap = 1
 	r := &askRunner{ask: "Which flag?"}
 	srv := newQuestionServer(t, stateDir, agent, gh, r)
 	reconcileOnce(t, srv)
 
-	gh.comment("octocat", "OWNER", "/answer --foo")
+	comment(gh, "octocat", "OWNER", "/answer --foo")
 	_, err := srv.Reconcile(context.Background(), "worker", false)
 	if !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("Reconcile() err = %v, want ErrQuotaExceeded", err)
@@ -431,7 +321,7 @@ func TestQuestionAnswerStillObeysDailyCap(t *testing.T) {
 	if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
 		t.Error("question still open")
 	}
-	_, body := gh.snapshot()
+	body := gh.Issue(qIssue).Body
 	if strings.Count(body, "> --foo") != 1 {
 		t.Errorf("issue body =\n%s", body)
 	}
@@ -441,12 +331,12 @@ func TestQuestionAnswerRecordedOnce(t *testing.T) {
 	// A sweep that updated the body and stopped before it dropped the
 	// question doesn't record the answer twice.
 	stateDir := t.TempDir()
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	r := &askRunner{ask: "Which flag?"}
 	srv := newQuestionServer(t, stateDir, questionAgent(), gh, r)
 	reconcileOnce(t, srv)
 	q, _ := srv.Questions.Get(qRepo, qIssue)
-	gh.comment("octocat", "OWNER", "/answer --foo")
+	comment(gh, "octocat", "OWNER", "/answer --foo")
 
 	r.ask = ""
 	reconcileOnce(t, srv)
@@ -454,15 +344,15 @@ func TestQuestionAnswerRecordedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, srv)
-	if _, body := gh.snapshot(); strings.Count(body, "> --foo") != 1 {
+	if body := gh.Issue(qIssue).Body; strings.Count(body, "> --foo") != 1 {
 		t.Errorf("issue body =\n%s", body)
 	}
 }
 
 func TestQuestionFailedPost(t *testing.T) {
 	t.Run("retried at the next sweep", func(t *testing.T) {
-		gh := newFakeIssues()
-		gh.failCreate = 1
+		gh := newQuestionGitHub(t)
+		gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: qCommentsPath, Times: 1})
 		r := &askRunner{ask: "Which flag?"}
 		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 		reconcileOnce(t, srv)
@@ -474,7 +364,7 @@ func TestQuestionFailedPost(t *testing.T) {
 		if rec := reconcileOnce(t, srv); rec != nil {
 			t.Fatalf("issue retried while its question is pending: %+v", rec)
 		}
-		if posts, _ := gh.snapshot(); len(posts) != 1 {
+		if posts := questionPosts(gh); len(posts) != 1 {
 			t.Fatalf("posts = %d, want 1", len(posts))
 		}
 		if q, _ := srv.Questions.Get(qRepo, qIssue); !q.Posted() || q.Text != "" {
@@ -483,14 +373,14 @@ func TestQuestionFailedPost(t *testing.T) {
 	})
 
 	t.Run("posted despite the error", func(t *testing.T) {
-		gh := newFakeIssues()
-		gh.failCreate, gh.postAnyway = 1, true
+		gh := newQuestionGitHub(t)
+		gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: qCommentsPath, Times: 1, AfterEffect: true})
 		r := &askRunner{ask: "Which flag?"}
 		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 		reconcileOnce(t, srv)
 		r.ask = ""
 		reconcileOnce(t, srv)
-		if posts, _ := gh.snapshot(); len(posts) != 1 {
+		if posts := questionPosts(gh); len(posts) != 1 {
 			t.Fatalf("posts = %d, want 1: the comment was posted twice", len(posts))
 		}
 		if q, _ := srv.Questions.Get(qRepo, qIssue); !q.Posted() {
@@ -499,8 +389,8 @@ func TestQuestionFailedPost(t *testing.T) {
 	})
 
 	t.Run("dropped after repeated failures", func(t *testing.T) {
-		gh := newFakeIssues()
-		gh.failCreate = maxFailedPosts
+		gh := newQuestionGitHub(t)
+		gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: qCommentsPath, Times: maxFailedPosts})
 		r := &askRunner{ask: "Which flag?"}
 		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 		reconcileOnce(t, srv)
@@ -517,12 +407,16 @@ func TestQuestionFailedPost(t *testing.T) {
 }
 
 func TestQuestionDropped(t *testing.T) {
-	for name, change := range map[string]func(gh *fakeIssues, id int64){
-		"issue closed":    func(gh *fakeIssues, _ int64) { gh.mu.Lock(); gh.state = "closed"; gh.mu.Unlock() },
-		"comment deleted": func(gh *fakeIssues, id int64) { gh.remove(id) },
+	for name, change := range map[string]func(gh *githubtest.GitHub, id int64){
+		"issue closed": func(gh *githubtest.GitHub, _ int64) {
+			issue := gh.Issue(qIssue)
+			issue.State = "closed"
+			gh.AddIssue(issue)
+		},
+		"comment deleted": func(gh *githubtest.GitHub, id int64) { gh.DeleteComment(id) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			gh := newFakeIssues()
+			gh := newQuestionGitHub(t)
 			r := &askRunner{ask: "Which flag?"}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 			reconcileOnce(t, srv)
@@ -533,7 +427,7 @@ func TestQuestionDropped(t *testing.T) {
 			if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
 				t.Fatal("question still open")
 			}
-			if _, body := gh.snapshot(); strings.Contains(body, "Decisions") {
+			if body := gh.Issue(qIssue).Body; strings.Contains(body, "Decisions") {
 				t.Errorf("body changed:\n%s", body)
 			}
 		})
@@ -543,41 +437,42 @@ func TestQuestionDropped(t *testing.T) {
 func TestQuestionEdited(t *testing.T) {
 	// Someone removed a private detail from the question: the decision
 	// copies the question as it reads now.
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	r := &askRunner{ask: "Use the key sk-secret or a new one?"}
 	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 	reconcileOnce(t, srv)
 	q, _ := srv.Questions.Get(qRepo, qIssue)
-	posts, _ := gh.snapshot()
-	gh.edit(q.CommentID, strings.Replace(posts[0], "sk-secret", "[redacted]", 1))
-	gh.comment("octocat", "OWNER", "/answer a new one")
+	posts := questionPosts(gh)
+	gh.EditComment(q.CommentID, strings.Replace(posts[0], "sk-secret", "[redacted]", 1))
+	comment(gh, "octocat", "OWNER", "/answer a new one")
 	r.ask = ""
 	reconcileOnce(t, srv)
-	_, body := gh.snapshot()
+	body := gh.Issue(qIssue).Body
 	if strings.Contains(body, "sk-secret") || !strings.Contains(body, "> Use the key [redacted] or a new one?") {
 		t.Errorf("issue body =\n%s", body)
 	}
 }
 
 func TestQuestionAskedWhileRunning(t *testing.T) {
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	wait := make(chan struct{})
 	r := &askRunner{ask: "Which flag?", wait: wait}
 	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 	srv.questionPoll = 5 * time.Millisecond
+	posted := gh.Handled(http.MethodPost, qCommentsPath)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		reconcileOnce(t, srv)
 	}()
 	select {
-	case <-gh.posted:
+	case <-posted:
 	case <-time.After(5 * time.Second):
 		t.Fatal("question not posted while the run was going")
 	}
 	close(wait)
 	<-done
-	if posts, _ := gh.snapshot(); len(posts) != 1 {
+	if posts := questionPosts(gh); len(posts) != 1 {
 		t.Fatalf("posts = %d, want 1", len(posts))
 	}
 }
@@ -587,7 +482,7 @@ func TestQuestionAskedWhileRunning(t *testing.T) {
 // waiting for its time limit, and an exit code doesn't make it fail.
 func TestQuestionEndsRun(t *testing.T) {
 	t.Run("interactive", func(t *testing.T) {
-		gh := newFakeIssues()
+		gh := newQuestionGitHub(t)
 		r := &askRunner{ask: "Which flag?", interactive: true}
 		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 		srv.questionPoll = 5 * time.Millisecond
@@ -595,13 +490,13 @@ func TestQuestionEndsRun(t *testing.T) {
 		if rec == nil || rec.Status != "succeeded" || rec.Error != "" {
 			t.Fatalf("run = %+v, want succeeded", rec)
 		}
-		if posts, _ := gh.snapshot(); len(posts) != 1 {
+		if posts := questionPosts(gh); len(posts) != 1 {
 			t.Fatalf("posts = %d, want 1", len(posts))
 		}
 	})
 
 	t.Run("exit code", func(t *testing.T) {
-		gh := newFakeIssues()
+		gh := newQuestionGitHub(t)
 		r := &askRunner{ask: "Which flag?", exitCode: 1}
 		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "succeeded" {
@@ -611,7 +506,7 @@ func TestQuestionEndsRun(t *testing.T) {
 
 	t.Run("no question", func(t *testing.T) {
 		r := &askRunner{exitCode: 1}
-		srv := newQuestionServer(t, t.TempDir(), questionAgent(), newFakeIssues(), r)
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), newQuestionGitHub(t), r)
 		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "failed" {
 			t.Fatalf("run = %+v, want failed", rec)
 		}
@@ -619,7 +514,7 @@ func TestQuestionEndsRun(t *testing.T) {
 
 	t.Run("question refused", func(t *testing.T) {
 		r := &askRunner{ask: "Is tok-runner the right token?", exitCode: 1}
-		srv := newQuestionServer(t, t.TempDir(), questionAgent(), newFakeIssues(), r)
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), newQuestionGitHub(t), r)
 		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "failed" {
 			t.Fatalf("run = %+v, want failed", rec)
 		}
@@ -634,11 +529,11 @@ func TestQuestionRefused(t *testing.T) {
 		"only control": "\x00\x01",
 	} {
 		t.Run(name, func(t *testing.T) {
-			gh := newFakeIssues()
+			gh := newQuestionGitHub(t)
 			r := &askRunner{ask: ask}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 			reconcileOnce(t, srv)
-			if posts, _ := gh.snapshot(); len(posts) != 0 {
+			if posts := questionPosts(gh); len(posts) != 0 {
 				t.Fatalf("posted %q", posts)
 			}
 			if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
@@ -659,7 +554,7 @@ func TestQuestionsOff(t *testing.T) {
 			if edit != nil {
 				edit(&agent)
 			}
-			gh := newFakeIssues()
+			gh := newQuestionGitHub(t)
 			r := &askRunner{ask: "Which flag?"}
 			srv := newQuestionServer(t, t.TempDir(), agent, gh, r)
 			if edit == nil {
@@ -673,14 +568,14 @@ func TestQuestionsOff(t *testing.T) {
 				slices.Contains(runs[0].Command, "--append-system-prompt") || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
 				t.Fatalf("runs = %+v, want one without a question folder, tool or instructions", runs)
 			}
-			if posts, _ := gh.snapshot(); len(posts) != 0 || len(gh.tokens) != 0 {
-				t.Fatalf("GitHub used: posts %q, tokens %v", posts, gh.tokens)
+			if posts := questionPosts(gh); len(posts) != 0 || len(questionRequests(gh)) != 0 {
+				t.Fatalf("GitHub used: posts %q, requests %v", posts, questionRequests(gh))
 			}
 		})
 	}
 
 	t.Run("runs started by hand", func(t *testing.T) {
-		gh := newFakeIssues()
+		gh := newQuestionGitHub(t)
 		r := &askRunner{ask: "Which flag?"}
 		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 		if _, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "worker", Label: "issue-42"}); err != nil {
@@ -713,12 +608,12 @@ const optionsJSON = `{
 
 func TestQuestionWithOptions(t *testing.T) {
 	stateDir := t.TempDir()
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	r := &askRunner{write: writeJSON(optionsJSON)}
 	srv := newQuestionServer(t, stateDir, questionAgent(), gh, r)
 	reconcileOnce(t, srv)
 
-	posts, _ := gh.snapshot()
+	posts := questionPosts(gh)
 	if len(posts) != 1 {
 		t.Fatalf("posts = %q, want one", posts)
 	}
@@ -735,11 +630,11 @@ func TestQuestionWithOptions(t *testing.T) {
 	// The options outlive a restart, to read the answer by number.
 	r.write = nil
 	srv = newQuestionServer(t, stateDir, questionAgent(), gh, r)
-	gh.comment("octocat", "OWNER", "/answer 2 keep it small")
+	comment(gh, "octocat", "OWNER", "/answer 2 keep it small")
 	if rec := reconcileOnce(t, srv); rec == nil {
 		t.Fatal("the answer started no run")
 	}
-	_, body := gh.snapshot()
+	body := gh.Issue(qIssue).Body
 	if !strings.Contains(body, "> Option 2: Bake it into the images\n>\n> keep it small\n") {
 		t.Errorf("decision not recorded as the option:\n%s", body)
 	}
@@ -752,14 +647,14 @@ func TestQuestionWithOptionsAnsweredFreely(t *testing.T) {
 		"/answer 1":                  "> Option 1: Mount the config folder read-only\n",
 	} {
 		t.Run(answer, func(t *testing.T) {
-			gh := newFakeIssues()
+			gh := newQuestionGitHub(t)
 			r := &askRunner{write: writeJSON(optionsJSON)}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 			reconcileOnce(t, srv)
 			r.write = nil
-			gh.comment("octocat", "OWNER", answer)
+			comment(gh, "octocat", "OWNER", answer)
 			reconcileOnce(t, srv)
-			if _, body := gh.snapshot(); !strings.Contains(body, want) {
+			if body := gh.Issue(qIssue).Body; !strings.Contains(body, want) {
 				t.Errorf("issue body doesn't have %q:\n%s", want, body)
 			}
 		})
@@ -767,7 +662,7 @@ func TestQuestionWithOptionsAnsweredFreely(t *testing.T) {
 }
 
 func TestQuestionPostedAtFirstValidRead(t *testing.T) {
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, &askRunner{})
 	q := &questionRun{s: srv, agentName: "worker", agent: questionAgent(), repo: qRepo, issue: qIssue, dir: t.TempDir()}
 	for _, step := range []struct {
@@ -781,20 +676,20 @@ func TestQuestionPostedAtFirstValidRead(t *testing.T) {
 			t.Fatal(err)
 		}
 		q.check(context.Background())
-		if posts, _ := gh.snapshot(); len(posts) != step.posts {
+		if posts := questionPosts(gh); len(posts) != step.posts {
 			t.Fatalf("posts after reading %q = %d, want %d", step.content, len(posts), step.posts)
 		}
 	}
 }
 
 func TestQuestionMarkdownFileIgnored(t *testing.T) {
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	r := &askRunner{write: func(dir string) error {
 		return os.WriteFile(filepath.Join(dir, "question.md"), []byte("Which flag?"), 0o644)
 	}}
 	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 	reconcileOnce(t, srv)
-	if posts, _ := gh.snapshot(); len(posts) != 0 {
+	if posts := questionPosts(gh); len(posts) != 0 {
 		t.Errorf("posts = %q, want none", posts)
 	}
 	if q, ok := srv.Questions.Get(qRepo, qIssue); ok {
@@ -809,7 +704,7 @@ func TestQuestionMarkdownFileIgnored(t *testing.T) {
 // hl-agentd that let agents ask without options.
 func TestSavedQuestionWithoutOptions(t *testing.T) {
 	const saved = `[{"agent": "worker", "repo": "example/app", "issue": 42, "nonce": "n1", "createdAt": "2026-12-19T10:00:00Z", %s}]`
-	start := func(t *testing.T, gh *fakeIssues, fields string) *Server {
+	start := func(t *testing.T, gh *githubtest.GitHub, fields string) *Server {
 		t.Helper()
 		stateDir := t.TempDir()
 		path := QuestionsFile(stateDir)
@@ -821,13 +716,13 @@ func TestSavedQuestionWithoutOptions(t *testing.T) {
 		}
 		return newQuestionServer(t, stateDir, questionAgent(), gh, &askRunner{})
 	}
-	answer := func(t *testing.T, gh *fakeIssues, srv *Server) {
+	answer := func(t *testing.T, gh *githubtest.GitHub, srv *Server) {
 		t.Helper()
-		gh.comment("octocat", "OWNER", "/answer 2 flags")
+		comment(gh, "octocat", "OWNER", "/answer 2 flags")
 		if rec := reconcileOnce(t, srv); rec == nil {
 			t.Fatal("the answer started no run")
 		}
-		_, body := gh.snapshot()
+		body := gh.Issue(qIssue).Body
 		for _, want := range []string{"> Which flag?\n", "> 2 flags\n"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("issue body doesn't have %q:\n%s", want, body)
@@ -836,12 +731,12 @@ func TestSavedQuestionWithoutOptions(t *testing.T) {
 	}
 
 	t.Run("not posted", func(t *testing.T) {
-		gh := newFakeIssues()
+		gh := newQuestionGitHub(t)
 		srv := start(t, gh, `"text": "Which flag?"`)
 		if rec := reconcileOnce(t, srv); rec != nil {
 			t.Fatalf("sweep with an open question started %+v", rec)
 		}
-		posts, _ := gh.snapshot()
+		posts := questionPosts(gh)
 		if len(posts) != 1 || !strings.Contains(posts[0], "\n\nWhich flag?\n\n") || strings.Contains(posts[0], "/answer <number>") {
 			t.Fatalf("posts = %q, want one with the question and no options", posts)
 		}
@@ -849,12 +744,20 @@ func TestSavedQuestionWithoutOptions(t *testing.T) {
 	})
 
 	t.Run("posted", func(t *testing.T) {
-		gh := newFakeIssues()
-		c := gh.add("hl-agents[bot]", "NONE", question.CommentBody(question.Question{Agent: "worker", Nonce: "n1", Text: "Which flag?"}))
-		srv := start(t, gh, fmt.Sprintf(`"commentId": %d, "commentUrl": %q, "postedAt": %q`, c.ID, c.HTMLURL, c.CreatedAt.Format(time.RFC3339Nano)))
+		gh := newQuestionGitHub(t)
+		gh.AddComment(qIssue, githubtest.Comment{
+			Author:            githubtest.BotLogin,
+			AuthorType:        "Bot",
+			AuthorAssociation: "NONE",
+			Body:              question.CommentBody(question.Question{Agent: "worker", Nonce: "n1", Text: "Which flag?"}),
+			CreatedAt:         time.Now().UTC().Truncate(time.Second),
+		})
+		c := gh.Comments(qIssue)[0]
+		url := fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%d", qRepo, qIssue, c.ID)
+		srv := start(t, gh, fmt.Sprintf(`"commentId": %d, "commentUrl": %q, "postedAt": %q`, c.ID, url, c.CreatedAt.Format(time.RFC3339Nano)))
 		answer(t, gh, srv)
-		if posts, _ := gh.snapshot(); len(posts) != 0 {
-			t.Errorf("posts = %q, want none: the question was posted already", posts)
+		if posts := questionPosts(gh); len(posts) != 1 {
+			t.Errorf("posts = %q, want only the first: the question was posted already", posts)
 		}
 	})
 }
@@ -875,11 +778,11 @@ func TestQuestionWithOptionsRefused(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			gh := newFakeIssues()
+			gh := newQuestionGitHub(t)
 			r := &askRunner{write: write}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 			reconcileOnce(t, srv)
-			if posts, _ := gh.snapshot(); len(posts) != 0 {
+			if posts := questionPosts(gh); len(posts) != 0 {
 				t.Fatalf("posted %q", posts)
 			}
 			if _, ok := srv.Questions.Get(qRepo, qIssue); ok {
@@ -891,7 +794,7 @@ func TestQuestionWithOptionsRefused(t *testing.T) {
 
 func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	stateDir := t.TempDir()
-	gh := newFakeIssues()
+	gh := newQuestionGitHub(t)
 	agent := questionAgent()
 	agent.CLIs[0].CLI = "agy"
 	agent.CLIs[0].Command = []string{"agy", "-p"}
@@ -933,18 +836,18 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 		req.Command[4] != "--settings" || !strings.Contains(req.Command[5], "mcp(hl-agents/ask_question)") {
 		t.Errorf("command = %q", req.Command)
 	}
-	posts, _ := gh.snapshot()
+	posts := questionPosts(gh)
 	if len(posts) != 1 || !strings.Contains(posts[0], "1. Mount the config folder read-only") {
 		t.Fatalf("posts = %q", posts)
 	}
 
 	// Replying with /answer records the decision and resumes on the next sweep.
 	r.write = nil
-	gh.comment("octocat", "OWNER", "/answer 2")
+	comment(gh, "octocat", "OWNER", "/answer 2")
 	if rec := reconcileOnce(t, srv); rec == nil {
 		t.Fatal("sweep after /answer started no run")
 	}
-	if _, body := gh.snapshot(); !strings.Contains(body, "Option 2: Bake it into the images") {
+	if body := gh.Issue(qIssue).Body; !strings.Contains(body, "Option 2: Bake it into the images") {
 		t.Errorf("issue body missing recorded decision:\n%s", body)
 	}
 }

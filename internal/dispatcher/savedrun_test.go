@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -171,9 +173,8 @@ type restartFixture struct {
 	// outdated has the agent's config be in Outdated.
 	outdated bool
 	// poll is how often hl-agentd checks its runs, an hour when zero.
-	poll     time.Duration
-	issues   *fakeIssues
-	findings *fakeFindingsAPI
+	poll time.Duration
+	gh   *githubtest.GitHub
 	// crash ends the last hl-agentd without letting it clean up.
 	crash func()
 }
@@ -205,7 +206,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	}
 	git(t, repo, "init", "-q", "-b", "main")
 	git(t, repo, "commit", "-q", "--allow-empty", "-m", "first")
-	return &restartFixture{t: t, dir: dir, host: newFakeHost(), issues: newFakeIssues(), findings: newFakeFindingsAPI(), crash: func() {}}
+	return &restartFixture{t: t, dir: dir, host: newFakeHost(), gh: newQuestionGitHub(t), crash: func() {}}
 }
 
 // ctx logs to f.log.
@@ -271,8 +272,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	s.GitHubAuth = identMinter{}
 	s.Questions = questions
 	s.ToolBinary = "/usr/bin/hl-agentd"
-	s.IssueAPI = f.issues
-	s.FindingsAPI = f.findings
+	useGitHub(s, f.gh)
 	s.questionPoll = poll
 	if f.noAgents {
 		s.Config.Agents = nil
@@ -706,7 +706,7 @@ func TestExitedRunThatAskedCloses(t *testing.T) {
 		waitEnded(t, s, "claude")
 		f.host.check(t, 0, 0)
 		f.checkFiles(0)
-		if posts, _ := f.issues.snapshot(); len(posts) != 1 {
+		if posts := questionPosts(f.gh); len(posts) != 1 {
 			t.Errorf("posts = %q, want the question", posts)
 		}
 	})
@@ -1125,7 +1125,7 @@ func TestPickUpPostsQuestion(t *testing.T) {
 	if got := f.record(s); got.Status != "succeeded" {
 		t.Errorf("record = %+v, want succeeded", got)
 	}
-	if posts, _ := f.issues.snapshot(); len(posts) != 1 || !strings.Contains(posts[0], "Which one?") {
+	if posts := questionPosts(f.gh); len(posts) != 1 || !strings.Contains(posts[0], "Which one?") {
 		t.Errorf("posts = %q, want the question", posts)
 	}
 }
@@ -1134,11 +1134,12 @@ func TestPickUpPostsQuestion(t *testing.T) {
 // closed.
 func TestPickUpRunThatAsked(t *testing.T) {
 	f := newRestartFixture(t)
+	posted := f.gh.Handled(http.MethodPost, qCommentsPath)
 	s, ctx, stop := f.start()
 	s.questionPoll = time.Millisecond // the runner's stays an hour
 	f.run(ctx, s, qIssue)
 	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
-	<-f.issues.posted
+	<-posted
 	for range 1000 {
 		if qs := s.Questions.List("claude"); len(qs) == 1 && qs[0].Posted() {
 			break
@@ -1155,7 +1156,7 @@ func TestPickUpRunThatAsked(t *testing.T) {
 	if got := f.record(s); got.Status != "succeeded" {
 		t.Errorf("record = %+v, want succeeded", got)
 	}
-	if posts, _ := f.issues.snapshot(); len(posts) != 1 {
+	if posts := questionPosts(f.gh); len(posts) != 1 {
 		t.Errorf("%d posts, want 1: %q", len(posts), posts)
 	}
 }
@@ -1171,7 +1172,7 @@ func TestPickUpNeverPostsToken(t *testing.T) {
 
 	s, _, _ = f.start()
 	waitEnded(t, s, "claude")
-	if posts, _ := f.issues.snapshot(); len(posts) != 0 {
+	if posts := questionPosts(f.gh); len(posts) != 0 {
 		t.Errorf("posts = %q, want none", posts)
 	}
 	if log := f.log.String(); !strings.Contains(log, "contains the run's GitHub token") {

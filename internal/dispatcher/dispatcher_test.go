@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -70,6 +72,16 @@ func newTestServer(t *testing.T, stateDir, agentName string, agent fleet.Agent) 
 		},
 		Runner: &fakeRunner{},
 		Quotas: qs,
+	}
+}
+
+// useGitHub sends every GitHub request of s to gh, through the real client.
+func useGitHub(s *Server, gh *githubtest.GitHub) {
+	client := &github.Client{HTTPClient: gh.HTTPClient()}
+	s.IssueAPI = client
+	s.FindingsAPI = client
+	s.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+		return reconcile.SourceFor(tr, gh.HTTPClient())
 	}
 }
 
