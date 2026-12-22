@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -124,22 +125,24 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 
 	var gotAuth string
 	poller := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				gotAuth = r.Header.Get("Authorization")
-				switch r.URL.Path {
-				case "/repos/pdeslaur/hl-agents":
-					return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
-				case "/repos/pdeslaur/hl-agents/git/trees/main":
-					if r.URL.Query().Get("recursive") != "1" {
-						t.Errorf("recursive = %q, want 1", r.URL.Query().Get("recursive"))
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					gotAuth = r.Header.Get("Authorization")
+					switch r.URL.Path {
+					case "/repos/pdeslaur/hl-agents":
+						return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
+					case "/repos/pdeslaur/hl-agents/git/trees/main":
+						if r.URL.Query().Get("recursive") != "1" {
+							t.Errorf("recursive = %q, want 1", r.URL.Query().Get("recursive"))
+						}
+						return jsonResp(http.StatusOK, treeJSON), nil
+					default:
+						return jsonResp(http.StatusNotFound, `not found`), nil
 					}
-					return jsonResp(http.StatusOK, treeJSON), nil
-				default:
-					return jsonResp(http.StatusNotFound, `not found`), nil
-				}
-			}),
+				}),
+			},
 		},
 	}
 
@@ -256,18 +259,20 @@ func TestGitHubPathsSourceTruncatedTree(t *testing.T) {
 	src := &GitHubPathsSource{
 		Paths: []string{"internal/*"},
 		Poller: &GitHubPoller{
-			APIURL: "https://api.github.example",
-			HTTPClient: &http.Client{
-				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					switch r.URL.Path {
-					case "/repos/o/big":
-						return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
-					case "/repos/o/big/git/trees/main":
-						return jsonResp(http.StatusOK, `{"sha": "root", "truncated": true, "tree": []}`), nil
-					default:
-						return jsonResp(http.StatusNotFound, ``), nil
-					}
-				}),
+			Client: &github.Client{
+				APIURL: "https://api.github.example",
+				HTTPClient: &http.Client{
+					Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						switch r.URL.Path {
+						case "/repos/o/big":
+							return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
+						case "/repos/o/big/git/trees/main":
+							return jsonResp(http.StatusOK, `{"sha": "root", "truncated": true, "tree": []}`), nil
+						default:
+							return jsonResp(http.StatusNotFound, ``), nil
+						}
+					}),
+				},
 			},
 		},
 	}

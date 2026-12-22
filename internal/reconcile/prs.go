@@ -373,7 +373,7 @@ func isSameRepoPR(repo string, head, base prRef) bool {
 }
 
 func (p *GitHubPoller) listOpenPRs(ctx context.Context, repo, token string) ([]prListItem, error) {
-	u := p.apiURL() + "/repos/" + repo + "/pulls?" + url.Values{
+	path := "/repos/" + repo + "/pulls?" + url.Values{
 		"state":     {"open"},
 		"sort":      {"created"},
 		"direction": {"asc"},
@@ -381,23 +381,23 @@ func (p *GitHubPoller) listOpenPRs(ctx context.Context, repo, token string) ([]p
 	}.Encode()
 
 	var raw []prListItem
-	if err := p.getJSON(ctx, u, token, &raw); err != nil {
+	if err := p.getJSON(ctx, path, token, &raw); err != nil {
 		return nil, fmt.Errorf("list open PRs %s: %w", repo, err)
 	}
 	return raw, nil
 }
 
 func (p *GitHubPoller) getPR(ctx context.Context, repo string, number int, token string) (*prDetail, error) {
-	u := fmt.Sprintf("%s/repos/%s/pulls/%d", p.apiURL(), repo, number)
+	path := fmt.Sprintf("/repos/%s/pulls/%d", repo, number)
 	var detail prDetail
-	if err := p.getJSON(ctx, u, token, &detail); err != nil {
+	if err := p.getJSON(ctx, path, token, &detail); err != nil {
 		return nil, fmt.Errorf("get PR %s#%d: %w", repo, number, err)
 	}
 	return &detail, nil
 }
 
 func (p *GitHubPoller) inspectPRCommits(ctx context.Context, repo string, number int, token string) (int, time.Time, error) {
-	u := fmt.Sprintf("%s/repos/%s/pulls/%d/commits?per_page=100", p.apiURL(), repo, number)
+	path := fmt.Sprintf("/repos/%s/pulls/%d/commits?per_page=100", repo, number)
 	var commits []struct {
 		Commit struct {
 			Committer struct {
@@ -408,7 +408,7 @@ func (p *GitHubPoller) inspectPRCommits(ctx context.Context, repo string, number
 			SHA string `json:"sha"`
 		} `json:"parents"`
 	}
-	if err := p.getJSON(ctx, u, token, &commits); err != nil {
+	if err := p.getJSON(ctx, path, token, &commits); err != nil {
 		return 0, time.Time{}, fmt.Errorf("list PR commits %s#%d: %w", repo, number, err)
 	}
 	count := 0
@@ -429,7 +429,7 @@ func (p *GitHubPoller) inspectPRCommits(ctx context.Context, repo string, number
 }
 
 func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token string) ([]PRFinding, bool, error) {
-	u := fmt.Sprintf("%s/repos/%s/commits/%s/check-runs?%s", p.apiURL(), repo, url.PathEscape(sha), url.Values{
+	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?%s", repo, url.PathEscape(sha), url.Values{
 		"filter":   {"latest"},
 		"per_page": {"100"},
 	}.Encode())
@@ -448,7 +448,7 @@ func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token str
 			} `json:"output"`
 		} `json:"check_runs"`
 	}
-	if err := p.getJSON(ctx, u, token, &resp); err != nil {
+	if err := p.getJSON(ctx, path, token, &resp); err != nil {
 		return nil, false, fmt.Errorf("list check runs %s@%s: %w", repo, sha, err)
 	}
 
@@ -558,7 +558,7 @@ func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string,
 			} `json:"pullRequest"`
 		} `json:"repository"`
 	}
-	err := p.postGraphQL(ctx, token, reviewThreadsQuery, map[string]any{
+	err := p.client().GraphQL(ctx, token, reviewThreadsQuery, map[string]any{
 		"owner":  owner,
 		"name":   name,
 		"number": number,
@@ -661,13 +661,13 @@ func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number
 	if limit <= 0 || since.IsZero() {
 		return nil, nil
 	}
-	u := fmt.Sprintf("%s/repos/%s/issues/%d/comments?%s", p.apiURL(), repo, number, url.Values{
+	path := fmt.Sprintf("/repos/%s/issues/%d/comments?%s", repo, number, url.Values{
 		"since":    {since.UTC().Format(time.RFC3339)},
 		"per_page": {"100"},
 	}.Encode())
 
 	var comments []issueComment
-	if err := p.getJSON(ctx, u, token, &comments); err != nil {
+	if err := p.getJSON(ctx, path, token, &comments); err != nil {
 		return nil, fmt.Errorf("list PR comments %s#%d: %w", repo, number, err)
 	}
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -93,8 +94,10 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 				return &reconcile.GitHubPathsSource{
 					Paths: tr.GitHubPaths.Paths,
 					Poller: &reconcile.GitHubPoller{
-						APIURL:     "https://api.github.example",
-						HTTPClient: httpClient,
+						Client: &github.Client{
+							APIURL:     "https://api.github.example",
+							HTTPClient: httpClient,
+						},
 					},
 				}, nil
 			},
@@ -228,8 +231,10 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 			return &reconcile.GitHubPathsSource{
 				Paths: tr.GitHubPaths.Paths,
 				Poller: &reconcile.GitHubPoller{
-					APIURL:     "https://api.github.example",
-					HTTPClient: httpClient,
+					Client: &github.Client{
+						APIURL:     "https://api.github.example",
+						HTTPClient: httpClient,
+					},
 				},
 			}, nil
 		},

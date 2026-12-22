@@ -10,6 +10,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -120,7 +121,7 @@ func TestGitHubPollerNextPRFiltersAndForks(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		BranchPrefix:     "agent/",
 		Label:            "AutoFix",
@@ -207,7 +208,7 @@ func TestGitHubPollerNextPRWaitsOnPendingCIAndUnknownMergeable(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		SkipAssigned:     true,
 		MaxCommits:       5,
@@ -246,7 +247,7 @@ func TestGitHubPollerNextPRConflictAndFailedCheck(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		SkipAssigned:     true,
 		MaxCommits:       5,
@@ -309,7 +310,7 @@ func TestGitHubPollerNextPRMaxCommitsIgnoresMergeCommits(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		SkipAssigned:     true,
 		MaxCommits:       3,
@@ -409,7 +410,7 @@ func TestGitHubPRsSourceNextAndPromptRender(t *testing.T) {
 			IncludeCI:        true,
 			IncludeConflicts: true,
 		},
-		Poller: &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client},
+		Poller: &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}},
 	}
 	tokenFor := func(_ context.Context, repo string) (string, error) {
 		if repo == "o/notoken" {
@@ -785,7 +786,7 @@ func TestGitHubPollerNextPRReviewThreads(t *testing.T) {
 				}
 			})
 
-			p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+			p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 			pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 				MaxCommits:       5,
 				IncludeCI:        true,
@@ -846,7 +847,7 @@ func TestGitHubPollerNextPRIncludeReviewsFalse(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		MaxCommits:       5,
 		IncludeCI:        true,
@@ -909,7 +910,7 @@ func TestGitHubPollerNextPRReviewThreadsErrors(t *testing.T) {
 				}
 			})
 
-			p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+			p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 			_, _, err := p.NextPR(context.Background(), "o/r", PRFilter{
 				MaxCommits:     5,
 				IncludeReviews: true,
@@ -974,7 +975,7 @@ func TestGitHubPollerNextPRReviewThreadsMaxFindings(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	_, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		MaxCommits:       5,
 		IncludeConflicts: true,
@@ -1212,7 +1213,7 @@ func TestGitHubPollerNextPRComments(t *testing.T) {
 				}
 			})
 
-			p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+			p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 			pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 				MaxCommits:      5,
 				IncludeComments: true,
@@ -1269,7 +1270,7 @@ func TestGitHubPollerNextPRIncludeCommentsFalse(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	pr, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		MaxCommits:      5,
 		IncludeComments: false,
@@ -1324,7 +1325,7 @@ func TestGitHubPollerNextPRCommentsMaxFindings(t *testing.T) {
 		}
 	})
 
-	p := &GitHubPoller{APIURL: "https://api.github.example", HTTPClient: client}
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: client}}
 	_, findings, err := p.NextPR(context.Background(), "o/r", PRFilter{
 		MaxCommits:       5,
 		IncludeConflicts: true,

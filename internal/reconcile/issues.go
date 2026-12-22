@@ -1,23 +1,19 @@
 package reconcile
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/chainguard-dev/clog"
-)
 
-// DefaultGitHubAPI is the GitHub REST API base URL.
-const DefaultGitHubAPI = "https://api.github.com"
+	"github.com/pdeslaur/hl-agents/internal/github"
+)
 
 const (
 	// githubPerPage is the page size requested from the GitHub REST API.
@@ -112,8 +108,14 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 // GitHubPoller queries the GitHub REST API for open issues with a label that
 // do not yet have an open or merged PR from their corresponding agent branch.
 type GitHubPoller struct {
-	APIURL     string
-	HTTPClient *http.Client
+	Client *github.Client
+}
+
+func (p *GitHubPoller) client() *github.Client {
+	if p != nil && p.Client != nil {
+		return p.Client
+	}
+	return &github.Client{}
 }
 
 // RunLabel returns the worktree/session label used for an issue number.
@@ -193,7 +195,7 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		if filter.Label != "" {
 			q.Set("labels", filter.Label)
 		}
-		u := p.apiURL() + "/repos/" + repo + "/issues?" + q.Encode()
+		path := "/repos/" + repo + "/issues?" + q.Encode()
 
 		var raw []struct {
 			Number      int             `json:"number"`
@@ -215,7 +217,7 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 				BlockedBy int `json:"blocked_by"`
 			} `json:"issue_dependencies_summary"`
 		}
-		if err := p.getJSON(ctx, u, token, &raw); err != nil {
+		if err := p.getJSON(ctx, path, token, &raw); err != nil {
 			return nil, fmt.Errorf("list issues %s: %w", repo, err)
 		}
 
@@ -310,7 +312,7 @@ func matchesRule(iss Issue, r IssueRule) bool {
 func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token string) (map[string]bool, error) {
 	branches := make(map[string]bool)
 	for page := 1; page <= maxIssuePages; page++ {
-		u := p.apiURL() + "/repos/" + repo + "/pulls?" + url.Values{
+		path := "/repos/" + repo + "/pulls?" + url.Values{
 			"state":    {"open"},
 			"per_page": {strconv.Itoa(githubPerPage)},
 			"page":     {strconv.Itoa(page)},
@@ -321,7 +323,7 @@ func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token strin
 				Ref string `json:"ref"`
 			} `json:"head"`
 		}
-		if err := p.getJSON(ctx, u, token, &raw); err != nil {
+		if err := p.getJSON(ctx, path, token, &raw); err != nil {
 			return nil, fmt.Errorf("list open PRs %s: %w", repo, err)
 		}
 
@@ -346,7 +348,7 @@ func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token strin
 // cost is one small request per candidate issue.
 func (p *GitHubPoller) mergedPR(ctx context.Context, repo, branch, token string) (int, error) {
 	owner, _, _ := strings.Cut(repo, "/")
-	u := p.apiURL() + "/repos/" + repo + "/pulls?" + url.Values{
+	path := "/repos/" + repo + "/pulls?" + url.Values{
 		"state":    {"closed"},
 		"head":     {owner + ":" + branch},
 		"per_page": {"100"},
@@ -356,7 +358,7 @@ func (p *GitHubPoller) mergedPR(ctx context.Context, repo, branch, token string)
 		Number   int     `json:"number"`
 		MergedAt *string `json:"merged_at"`
 	}
-	if err := p.getJSON(ctx, u, token, &raw); err != nil {
+	if err := p.getJSON(ctx, path, token, &raw); err != nil {
 		return 0, fmt.Errorf("list closed PRs %s %s: %w", repo, branch, err)
 	}
 	for _, pr := range raw {
@@ -367,100 +369,14 @@ func (p *GitHubPoller) mergedPR(ctx context.Context, repo, branch, token string)
 	return 0, nil
 }
 
-func (p *GitHubPoller) getJSON(ctx context.Context, u, token string, dst any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+func (p *GitHubPoller) getJSON(ctx context.Context, path, token string, dst any) error {
+	err := p.client().Do(ctx, http.MethodGet, path, token, nil, dst)
 	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "hl-agents")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	client := p.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("github api %s: %s", resp.Status, strings.TrimSpace(string(body)))
-	}
-	return json.NewDecoder(resp.Body).Decode(dst)
-}
-
-func (p *GitHubPoller) postGraphQL(ctx context.Context, token, query string, variables map[string]any, dst any) error {
-	payload, err := json.Marshal(struct {
-		Query     string         `json:"query"`
-		Variables map[string]any `json:"variables,omitempty"`
-	}{
-		Query:     query,
-		Variables: variables,
-	})
-	if err != nil {
-		return err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiURL()+"/graphql", bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "hl-agents")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	client := p.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("github graphql %s: %s", resp.Status, strings.TrimSpace(string(body)))
-	}
-
-	var envelope struct {
-		Data   json.RawMessage `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
-		return err
-	}
-	if len(envelope.Errors) > 0 {
-		msgs := make([]string, len(envelope.Errors))
-		for i, e := range envelope.Errors {
-			msgs[i] = e.Message
+		var statusErr *github.StatusError
+		if errors.As(err, &statusErr) {
+			return fmt.Errorf("github api %s: %s", statusErr.Status, statusErr.Body)
 		}
-		return fmt.Errorf("github graphql errors: %s", strings.Join(msgs, "; "))
-	}
-	if dst != nil && len(envelope.Data) > 0 && string(envelope.Data) != "null" {
-		if err := json.Unmarshal(envelope.Data, dst); err != nil {
-			return err
-		}
+		return err
 	}
 	return nil
-}
-
-func (p *GitHubPoller) apiURL() string {
-	base := strings.TrimRight(p.APIURL, "/")
-	if base == "" {
-		return DefaultGitHubAPI
-	}
-	return base
 }
