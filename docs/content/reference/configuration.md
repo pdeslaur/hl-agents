@@ -164,7 +164,7 @@ How `hl-agentd` files and reconciles GitHub issues for an audit agent's findings
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `maxOpenIssues` | int, 1 or more | `5` | Maximum number of open managed issues per audited path |
-| `labels` | list of non-empty strings | None | Extra labels applied to filed issues, in addition to the host's managed label (`hl:<agent>:<path>`). No default labels are added. |
+| `labels` | list of non-empty strings | None | Extra labels applied when an issue is created, in addition to the host's managed label (`hl:<agent>:<path>`). Later updates leave non-managed labels alone. No default labels are added. |
 
 ## `#UsageLimit`
 

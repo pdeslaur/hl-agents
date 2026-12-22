@@ -63,10 +63,10 @@ agents: "code-audit": {
 **Findings reconcile into GitHub issues by `id`.** Before the run, `hl-agentd` passes open managed issues for that folder in `.Data.Prior` and `prior.json` so the agent can reuse their `id`s. After a successful run, `hl-agentd`:
 
 1. Closes open managed issues whose `id` isn't in `findings.json`, with a comment.
-2. Updates open managed issues whose `id` is still reported when the title or body changed. Labels added by people stay; configured `issues.labels` are re-applied on update.
+2. Updates open managed issues whose `id` is still reported when the title or body changed. Only the managed label is updated, so labels you added stay and labels you removed stay removed.
 3. Opens issues for newly reported findings, up to `issues.maxOpenIssues` (default `5` per folder). Findings over the limit aren't filed, and the audit is still recorded.
 
-Filed issues carry the managed label `hl:<agent>:<path>` (shortened with a hash suffix if over 50 characters) plus any `issues.labels`; `hl-agentd` adds no default labels.
+Filed issues carry the managed label `hl:<agent>:<path>` (shortened with a hash suffix if over 50 characters) plus any `issues.labels` set when the issue is created; `hl-agentd` adds no default labels.
 
 **Add `skip:<agent>` and leave the issue open to opt it out.** `hl-agentd` won't update or close a skipped issue. It still counts toward `maxOpenIssues` and is still passed to the agent as an earlier finding. Closed issues aren't read, so if you close one and a later audit reports the same finding, `hl-agentd` opens another issue.
 
