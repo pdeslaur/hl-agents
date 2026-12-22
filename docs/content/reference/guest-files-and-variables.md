@@ -95,3 +95,64 @@ Once a question is posted, `hl-agentd` closes the session right away without wai
 `hl-agentd` stores open questions in `<stateDir>/questions/questions.json` (with the comment ID, URL, nonce and options) so they survive restarts. `hl-agentd` identifies each question's comment by its stored ID rather than the bot account, because other agents can share the same bot account.
 
 If posting a question comment fails, `hl-agentd` keeps the question and retries at the next sweep while the issue stays paused. Before creating a new comment, it lists comments since the question was created and looks for the hidden nonce marker so a post that succeeded despite an error is not duplicated. After 3 failed posts, the question is dropped and the issue is worked on again.
+
+## `HL_AGENTS_FINDINGS_FILE`
+
+Set on `githubPaths` runs when [`issuesIdentity`]({{< relref "/reference/configuration#agent" >}}) is configured. Its value is `/run/hl-agents/findings/findings.json`. See [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) for how audit findings are reconciled into GitHub issues.
+
+Without `issuesIdentity`, `hl-agentd` does not mount `/run/hl-agents/findings` and does not set `HL_AGENTS_FINDINGS_FILE`. The `issuesIdentity` token is never passed to the microVM.
+
+## Findings files and checks
+
+When `issuesIdentity` is configured on a `githubPaths` agent, `hl-agentd` mounts a fresh per-run folder read-write at `/run/hl-agents/findings` and removes it after the run ends.
+
+### `prior.json`
+
+Before booting the microVM, `hl-agentd` writes `/run/hl-agents/findings/prior.json` with the open managed findings for the audited folder, using the same `{"findings": [...]}` envelope as `findings.json` (or `{"findings": []}` when there are none). Issues labeled `skip:<agent>` are included so the agent sees them as earlier findings.
+
+### `findings.json` format
+
+After a successful run, `hl-agentd` reads `/run/hl-agents/findings/findings.json`. `hl-agentd` does not inject format instructions into the prompt, so the agent's `prompt` must describe the JSON shape.
+
+`findings.json` must be a single JSON object with a required `findings` array and no additional fields or trailing data. Write `{"findings": []}` when there are no findings:
+
+```json
+{
+  "findings": [
+    {
+      "id": "unchecked-close-error",
+      "title": "Ignore error from file.Close in Save",
+      "body": "Explain the issue and how to fix it.",
+      "path": "internal/store/save.go"
+    }
+  ]
+}
+```
+
+| Field | Type | Rules |
+|---|---|---|
+| `id` | string | Required. 1 to 64 lowercase ASCII letters, digits and hyphens (`[a-z0-9][a-z0-9-]{0,63}`); cannot start with a hyphen; unique within the file |
+| `title` | string | Required. Non-empty after sanitizing, single line (no `\n`), at most 256 bytes |
+| `body` | string | Required. Non-empty after sanitizing, Markdown, at most 32 KiB (`32768` bytes) |
+| `path` | string | Optional. Single line (no `\n`), at most 512 bytes |
+
+### Host-side checks
+
+Because the microVM writes `findings.json`, `hl-agentd` treats it as untrusted. One bad entry refuses the whole file. `hl-agentd` refuses `findings.json` if:
+
+- the file does not exist
+- the path is a symlink or anything other than a regular file
+- the file is larger than 256 KiB (`262144` bytes) or is not valid UTF-8
+- the file is not a single JSON object with only `findings` (a non-null array) and no trailing data, or contains more than 50 findings
+- any entry has an unknown field, fails a field rule above, or duplicates an `id`
+- any finding's `title`, `body` or `path` contains the run's GitHub token
+
+Before filing or updating issues, `hl-agentd` sanitizes `title`, `body` and `path` with the same [sanitizing rules](#sanitizing) as questions.
+
+If `findings.json` is missing or refused after a successful run, `hl-agentd` logs a warning, leaves existing issues untouched and does not record the path audit so a later sweep tries the folder again. The run itself still shows as `succeeded`.
+
+### Host state and managed labels
+
+`hl-agentd` stores each agent's last completed folder tree SHA and timestamp in `<stateDir>/paths/<agent>.json`.
+
+Filed issues carry the managed label `hl:<agent>:<path>` (`.` for the repository root); labels longer than 50 characters are shortened and suffixed with a 12-character hex hash. Each managed issue body ends with a hidden JSON comment (`<!-- hl-agents finding {...} -->`) that `hl-agentd` uses to match findings by `id`.

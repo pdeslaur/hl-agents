@@ -117,7 +117,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. `hl-agentd` gives the agent an [`ask_question`]({{< relref "/reference/guest-files-and-variables#ask_question" >}}) tool, served in the microVM from its own binary, and adds when to ask to its prompt. |
-| `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns issue reconciliation off | The name of the octo-sts trust policy that `hl-agentd` uses to list open managed issues and reconcile an audit agent's [findings]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}) into GitHub issues after exit. Its token stays on the host. It needs a `githubPaths` trigger. |
+| `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns issue reconciliation off | The name of the octo-sts trust policy that `hl-agentd` uses to list open managed issues and reconcile an audit agent's [findings]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) into GitHub issues after exit. Its token stays on the host. It needs a `githubPaths` trigger. |
 | `issues` | [`#Issues`](#issues) | None | Settings for GitHub issues filed from audit findings. Needs `issuesIdentity` and a `githubPaths` trigger. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
@@ -222,7 +222,7 @@ Which open pull requests in the agent's `repos` to watch for failed CI checks, m
 
 ## `#GitHubPathsTrigger`
 
-Which directories in the agent's `repos` to walk in rotation. [Walking Repository Paths]({{< relref "/guides/github-paths" >}}) explains how `hl-agentd` expands patterns and skips unchanged paths.
+Which directories in the agent's `repos` to walk in rotation. [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) explains how `hl-agentd` expands patterns and skips unchanged paths.
 
 | Field | Type | Default | Description |
 |---|---|---|---|

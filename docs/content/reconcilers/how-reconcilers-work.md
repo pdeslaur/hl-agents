@@ -11,7 +11,7 @@ A **reconciler** is the loop that lets an agent pick up work on its own: find wo
 |---|---|---|---|
 | [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) | Open issues that match your filters | A new `agent/issue-<n>` branch | Can ask you a question, then start again with your answer |
 | [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}) | Failed CI, conflicts, review feedback | The pull request's branch | Looks at it again at the next sweep |
-| [Repository paths]({{< relref "/guides/github-paths" >}}) | Folders that changed since the last audit | A fresh copy of the default branch | Can open, update and close issues for its findings |
+| [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) | Folders that changed since the last audit | A fresh copy of the default branch | Can open, update and close issues for its findings |
 
 ## How the loop runs
 

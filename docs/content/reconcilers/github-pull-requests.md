@@ -65,7 +65,7 @@ agents: "pr-fixer": {
 
 **Reply to review threads so they stop triggering.** Pushing a fix alone doesn't clear an unresolved review thread — it only stops counting once it's resolved or a bot replies last. Tell the agent in `prompt` to reply to each thread it addresses.
 
-**Questions don't apply.** [`questionIdentity`]({{< relref "/guides/questions" >}}) only works with a `githubIssues` trigger.
+**Questions don't apply.** [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) only works with a `githubIssues` trigger.
 
 ## Reference
 

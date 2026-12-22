@@ -16,7 +16,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | The usage folder, with [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}) on the `claude` plan | Read and write. Shared by every agent on that plan. |
 | Its own question folder, with [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) on an issue run | Read and write. What it writes there can be posted on its issue. Deleted after the run. |
 | The `questionIdentity` token | Not given. `hl-agentd` keeps it on the host. |
-| Its own findings folder, with [`issuesIdentity`]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}) on a `githubPaths` run | Read and write. What it writes there can be filed, updated or closed as GitHub issues. Deleted after the run. |
+| Its own findings folder, with [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) on a `githubPaths` run | Read and write. What it writes there can be filed, updated or closed as GitHub issues. Deleted after the run. |
 | The `issuesIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own finish folder, with [`closeAfter`]({{< relref "/reference/configuration#agent" >}}) | Read and write. Signals a finished turn. Deleted after the run. |
 | [Skills]({{< relref "/guides/skills" >}}), CLI config files and the `ask_question` tool | Read only |
@@ -89,7 +89,7 @@ The proxy always refuses these addresses, for every agent:
 
 **Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/transcripts#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
 
-**Questions and findings are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}), an audit agent's findings are filed as GitHub issues. `hl-agentd` neutralizes mentions and HTML comments and refuses a question or findings that contain the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
+**Questions and findings are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}), an audit agent's findings are filed as GitHub issues. `hl-agentd` neutralizes mentions and HTML comments and refuses a question or findings that contain the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
 
 **The fleet user holds everything.** Anyone who can act as `agents` (the fleet user) on the host can start runs, read the mounted credentials, read the GitHub tokens of active runs and use the host's SPIRE identity for the fleet. Code that escapes a microVM would have that user's access.
 
