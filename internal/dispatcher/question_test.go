@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
@@ -136,7 +137,7 @@ func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRes
 		select {
 		case <-req.Close:
 			return runner.RunResult{SessionID: "s", BlockID: "b", ExitCode: 1, Closed: true}, nil
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Hour):
 			return runner.RunResult{SessionID: "s", BlockID: "b", ExitCode: 1}, errors.New("session reached its time limit")
 		}
 	}
@@ -454,27 +455,27 @@ func TestQuestionEdited(t *testing.T) {
 }
 
 func TestQuestionAskedWhileRunning(t *testing.T) {
-	gh := newQuestionGitHub(t)
-	wait := make(chan struct{})
-	r := &askRunner{ask: "Which flag?", wait: wait}
-	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
-	srv.questionPoll = 5 * time.Millisecond
-	posted := gh.Handled(http.MethodPost, qCommentsPath)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		reconcileOnce(t, srv)
-	}()
-	select {
-	case <-posted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("question not posted while the run was going")
-	}
-	close(wait)
-	<-done
-	if posts := questionPosts(gh); len(posts) != 1 {
-		t.Fatalf("posts = %d, want 1", len(posts))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		gh := newQuestionGitHub(t)
+		wait := make(chan struct{})
+		r := &askRunner{ask: "Which flag?", wait: wait}
+		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			reconcileOnce(t, srv)
+		}()
+		time.Sleep(srv.questionPoll)
+		synctest.Wait()
+		if len(questionPosts(gh)) == 0 {
+			t.Error("question not posted while the run was going")
+		}
+		close(wait)
+		<-done
+		if posts := questionPosts(gh); len(posts) != 1 {
+			t.Fatalf("posts = %d, want 1", len(posts))
+		}
+	})
 }
 
 // TestQuestionEndsRun checks that a run that asked its question succeeds:
@@ -482,17 +483,19 @@ func TestQuestionAskedWhileRunning(t *testing.T) {
 // waiting for its time limit, and an exit code doesn't make it fail.
 func TestQuestionEndsRun(t *testing.T) {
 	t.Run("interactive", func(t *testing.T) {
-		gh := newQuestionGitHub(t)
-		r := &askRunner{ask: "Which flag?", interactive: true}
-		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
-		srv.questionPoll = 5 * time.Millisecond
-		rec := reconcileOnce(t, srv)
-		if rec == nil || rec.Status != "succeeded" || rec.Error != "" {
-			t.Fatalf("run = %+v, want succeeded", rec)
-		}
-		if posts := questionPosts(gh); len(posts) != 1 {
-			t.Fatalf("posts = %d, want 1", len(posts))
-		}
+		synctest.Test(t, func(t *testing.T) {
+			gh := newQuestionGitHub(t)
+			r := &askRunner{ask: "Which flag?", interactive: true}
+			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+			srv.questionPoll = defaultQuestionPoll
+			rec := reconcileOnce(t, srv)
+			if rec == nil || rec.Status != "succeeded" || rec.Error != "" {
+				t.Fatalf("run = %+v, want succeeded", rec)
+			}
+			if posts := questionPosts(gh); len(posts) != 1 {
+				t.Fatalf("posts = %d, want 1", len(posts))
+			}
+		})
 	})
 
 	t.Run("exit code", func(t *testing.T) {

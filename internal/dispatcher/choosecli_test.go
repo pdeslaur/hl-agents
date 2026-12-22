@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/chainguard-dev/clog"
@@ -226,80 +227,84 @@ func TestInteractiveUsesNextCLI(t *testing.T) {
 		"saved without one, at limit": {clis: []fleet.CLI{limited, unlimited}, resume: "none", want: ErrUsageLimitReached},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := &terminalRunner{}
-			s := newInteractiveServer(t, r)
-			req := InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"}
-			if tc.resume != "" {
-				if _, err := s.DispatchInteractive(t.Context(), req); err != nil {
-					t.Fatal(err)
-				}
-				r.exit("session:1")
-				waitEnded(t, s, "claude")
-				is, err := s.loadInteractive("claude", "fix")
-				if err != nil || is.CLI != "claude" {
-					t.Fatalf("saved session = %+v, %v, want its CLI", is, err)
-				}
-				if tc.resume == "none" {
-					is.CLI = ""
-					if err := s.saveInteractive(is); err != nil {
+			synctest.Test(t, func(t *testing.T) {
+				r := &terminalRunner{}
+				s := newInteractiveServer(t, r)
+				req := InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"}
+				if tc.resume != "" {
+					if _, err := s.DispatchInteractive(t.Context(), req); err != nil {
 						t.Fatal(err)
 					}
+					r.exit("session:1")
+					waitEnded(t, s, "claude")
+					is, err := s.loadInteractive("claude", "fix")
+					if err != nil || is.CLI != "claude" {
+						t.Fatalf("saved session = %+v, %v, want its CLI", is, err)
+					}
+					if tc.resume == "none" {
+						is.CLI = ""
+						if err := s.saveInteractive(is); err != nil {
+							t.Fatal(err)
+						}
+					}
+					req = InteractiveRequest{Agent: "claude", Resume: "fix"}
 				}
-				req = InteractiveRequest{Agent: "claude", Resume: "fix"}
-			}
-			before := len(r.reqs)
-			agent := s.Config.Agents["claude"]
-			agent.CLIs = tc.clis
-			s.Config.Agents["claude"] = agent
-			reportClaude(t, s, 61)
+				before := len(r.reqs)
+				agent := s.Config.Agents["claude"]
+				agent.CLIs = tc.clis
+				s.Config.Agents["claude"] = agent
+				reportClaude(t, s, 61)
 
-			rec, err := s.DispatchInteractive(t.Context(), req)
-			if tc.want != nil {
-				if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.text) || len(r.reqs) != before {
-					t.Errorf("DispatchInteractive() = %v after %d new runs, want %v with %q and none", err, len(r.reqs)-before, tc.want, tc.text)
+				rec, err := s.DispatchInteractive(t.Context(), req)
+				if tc.want != nil {
+					if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.text) || len(r.reqs) != before {
+						t.Errorf("DispatchInteractive() = %v after %d new runs, want %v with %q and none", err, len(r.reqs)-before, tc.want, tc.text)
+					}
+					if tc.want == errInvalidRequest && errors.Is(err, ErrUsageLimitReached) {
+						t.Errorf("DispatchInteractive() = %v, want no ErrUsageLimitReached", err)
+					}
+					return
 				}
-				if tc.want == errInvalidRequest && errors.Is(err, ErrUsageLimitReached) {
-					t.Errorf("DispatchInteractive() = %v, want no ErrUsageLimitReached", err)
+				if err != nil {
+					t.Fatal(err)
 				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := r.last().Image; got != tc.image || rec.CLI != "claude" {
-				t.Errorf("image = %q, cli = %q, want %q on claude", got, rec.CLI, tc.image)
-			}
-			r.exit(rec.SessionID)
-			waitEnded(t, s, "claude")
+				if got := r.last().Image; got != tc.image || rec.CLI != "claude" {
+					t.Errorf("image = %q, cli = %q, want %q on claude", got, rec.CLI, tc.image)
+				}
+				r.exit(rec.SessionID)
+				waitEnded(t, s, "claude")
+			})
 		})
 	}
 }
 
 func TestPickedUpRunKeepsCLI(t *testing.T) {
-	f := newRestartFixture(t)
-	f.change = func(a *fleet.Agent) {
-		a.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
-		a.CLIs = append(a.CLIs, fleet.CLI{Image: "agy-image", CLI: "agy", Command: []string{"agy", "-p"}})
-	}
-	s, ctx, _ := f.start()
-	reportClaude(t, s, 61)
-	f.run(ctx, s, 7)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.change = func(a *fleet.Agent) {
+			a.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
+			a.CLIs = append(a.CLIs, fleet.CLI{Image: "agy-image", CLI: "agy", Command: []string{"agy", "-p"}})
+		}
+		s, ctx, _ := f.start()
+		reportClaude(t, s, 61)
+		f.run(ctx, s, 7)
 
-	reportClaude(t, s, 10)
-	s, _, _ = f.start()
-	if got := f.record(s).CLI; got != "agy" {
-		t.Errorf("picked-up run's cli = %q, want agy", got)
-	}
-	f.host.set(func() { clear(f.host.containers) })
-	f.host.ended["block:session:1"] <- 0
-	waitEnded(t, s, "claude")
-	for _, msg := range []string{"picked up run after a restart", "picked-up run completed"} {
-		var logged bool
-		for line := range strings.Lines(f.log.String()) {
-			logged = logged || strings.Contains(line, msg) && strings.Contains(line, "cli=agy")
+		reportClaude(t, s, 10)
+		s, _, _ = f.start()
+		if got := f.record(s).CLI; got != "agy" {
+			t.Errorf("picked-up run's cli = %q, want agy", got)
 		}
-		if !logged {
-			t.Errorf("log = %s, want %q with cli=agy", f.log.String(), msg)
+		f.host.set(func() { clear(f.host.containers) })
+		f.host.ended["block:session:1"] <- 0
+		waitEnded(t, s, "claude")
+		for _, msg := range []string{"picked up run after a restart", "picked-up run completed"} {
+			var logged bool
+			for line := range strings.Lines(f.log.String()) {
+				logged = logged || strings.Contains(line, msg) && strings.Contains(line, "cli=agy")
+			}
+			if !logged {
+				t.Errorf("log = %s, want %q with cli=agy", f.log.String(), msg)
+			}
 		}
-	}
+	})
 }

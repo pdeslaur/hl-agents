@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -167,64 +168,70 @@ func TestStepsAfterRestart(t *testing.T) {
 		{name: "agent gone", change: func(f *restartFixture) { f.noAgents = true }, want: reconcile.Failed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newStepsFixture(t)
-			s, ctx, stop := f.start()
-			f.run(ctx, s, 7)
-			stop()
-			waitEnded(t, s, "claude")
-			f.steps.checkEnds(t) // hl-agentd is stopping
-
-			tt.change(f)
-			s, ctx, _ = f.start()
-			if tt.exit {
-				f.steps.checkEnds(t)
-				f.host.ended["block:session:1"] <- 0
+			synctest.Test(t, func(t *testing.T) {
+				f := newStepsFixture(t)
+				s, ctx, stop := f.start()
+				f.run(ctx, s, 7)
+				stop()
 				waitEnded(t, s, "claude")
-			}
-			s.checkRuns(ctx)
-			f.steps.checkEnds(t, reconcile.End{Result: tt.want})
-			if f.steps.folderGone {
-				t.Error("the folder was deleted before After")
-			}
-			if _, err := os.Stat(f.steps.folder); !os.IsNotExist(err) {
-				t.Errorf("folder is still there after the run: %v", err)
-			}
+				f.steps.checkEnds(t) // hl-agentd is stopping
+
+				tt.change(f)
+				s, ctx, _ = f.start()
+				if tt.exit {
+					f.steps.checkEnds(t)
+					f.host.ended["block:session:1"] <- 0
+					waitEnded(t, s, "claude")
+				}
+				s.checkRuns(ctx)
+				f.steps.checkEnds(t, reconcile.End{Result: tt.want})
+				if f.steps.folderGone {
+					t.Error("the folder was deleted before After")
+				}
+				if _, err := os.Stat(f.steps.folder); !os.IsNotExist(err) {
+					t.Errorf("folder is still there after the run: %v", err)
+				}
+			})
 		})
 	}
 }
 
 // A run that can't be cleaned up at first has only ended once it is.
 func TestStepsAfterCleanUpFails(t *testing.T) {
-	f := newStepsFixture(t)
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	f.host.set(func() { f.host.failKill = true })
-	f.host.restartRex()
-	s, ctx, _ = f.start()
-	f.steps.checkEnds(t)
+	synctest.Test(t, func(t *testing.T) {
+		f := newStepsFixture(t)
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.host.set(func() { f.host.failKill = true })
+		f.host.restartRex()
+		s, ctx, _ = f.start()
+		f.steps.checkEnds(t)
 
-	f.host.set(func() { f.host.failKill = false })
-	s.checkRuns(ctx)
-	s.checkRuns(ctx)
-	f.steps.checkEnds(t, reconcile.End{Result: reconcile.Failed})
+		f.host.set(func() { f.host.failKill = false })
+		s.checkRuns(ctx)
+		s.checkRuns(ctx)
+		f.steps.checkEnds(t, reconcile.End{Result: reconcile.Failed})
+	})
 }
 
 // hl-agentd stops while a run is being set up, and only its next start knows
 // that it's over.
 func TestStepsStopDuringSetup(t *testing.T) {
-	f := newStepsFixture(t)
-	s, ctx, stop := f.start()
-	s.GitHubAuth = minterFunc(func() (string, error) {
-		stop()
-		return "", context.Canceled
-	})
-	if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Repo: "example/app", Label: "issue-7", steps: f.steps}); err != nil {
-		t.Fatal(err)
-	}
-	f.steps.checkEnds(t)
+	synctest.Test(t, func(t *testing.T) {
+		f := newStepsFixture(t)
+		s, ctx, stop := f.start()
+		s.GitHubAuth = minterFunc(func() (string, error) {
+			stop()
+			return "", context.Canceled
+		})
+		if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Repo: "example/app", Label: "issue-7", steps: f.steps}); err != nil {
+			t.Fatal(err)
+		}
+		f.steps.checkEnds(t)
 
-	f.start()
-	f.steps.checkEnds(t, reconcile.End{Result: reconcile.Failed})
+		f.start()
+		f.steps.checkEnds(t, reconcile.End{Result: reconcile.Failed})
+	})
 }
 
 type minterFunc func() (string, error)
@@ -234,61 +241,63 @@ func (f minterFunc) Token(context.Context, string, string) (string, error) { ret
 // The saved run is one that hl-agentd wrote before triggers saved their own
 // state. Its agent has another trigger now.
 func TestPickUpAuditSavedBeforeSteps(t *testing.T) {
-	f := newRestartFixture(t)
-	f.paths = true
-	s, ctx, stop := f.start()
-	f.run(ctx, s, 7)
-	stop()
-	waitEnded(t, s, "claude")
-	f.write("findings", githubpaths.FindingsFileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
-	f.host.ended["block:session:1"] <- 0
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.paths = true
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
+		f.write("findings", githubpaths.FindingsFileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
+		f.host.ended["block:session:1"] <- 0
 
-	file := f.savedRun()
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var run struct {
-		Wait struct {
-			OpenedAt    json.RawMessage `json:"openedAt"`
-			BlockID     string          `json:"blockId"`
-			FindingsDir string          `json:"findingsDir"`
-			PathWork    map[string]any  `json:"pathWork"`
-		} `json:"wait"`
-	}
-	if err := json.Unmarshal(raw, &run); err != nil {
-		t.Fatal(err)
-	}
-	if run.Wait.PathWork["treeSha"] != "abc" || !strings.HasPrefix(run.Wait.FindingsDir, filepath.Join(f.stateDir(), "findings")) {
-		t.Fatalf("saved run = %s, want pathWork and findingsDir in wait", raw)
-	}
-	var all map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &all); err != nil {
-		t.Fatal(err)
-	}
-	all["wait"] = json.RawMessage(`{"blockId":"` + run.Wait.BlockID + `","openedAt":` + string(run.Wait.OpenedAt) + `,"ttl":3600000000000,` +
-		`"cli":"claude","findingsDir":"` + run.Wait.FindingsDir + `",` +
-		`"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"},"attemptKey":"claude example/app issue-7"}`)
-	if raw, err = json.Marshal(all); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+		file := f.savedRun()
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var run struct {
+			Wait struct {
+				OpenedAt    json.RawMessage `json:"openedAt"`
+				BlockID     string          `json:"blockId"`
+				FindingsDir string          `json:"findingsDir"`
+				PathWork    map[string]any  `json:"pathWork"`
+			} `json:"wait"`
+		}
+		if err := json.Unmarshal(raw, &run); err != nil {
+			t.Fatal(err)
+		}
+		if run.Wait.PathWork["treeSha"] != "abc" || !strings.HasPrefix(run.Wait.FindingsDir, filepath.Join(f.stateDir(), "findings")) {
+			t.Fatalf("saved run = %s, want pathWork and findingsDir in wait", raw)
+		}
+		var all map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &all); err != nil {
+			t.Fatal(err)
+		}
+		all["wait"] = json.RawMessage(`{"blockId":"` + run.Wait.BlockID + `","openedAt":` + string(run.Wait.OpenedAt) + `,"ttl":3600000000000,` +
+			`"cli":"claude","findingsDir":"` + run.Wait.FindingsDir + `",` +
+			`"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"},"attemptKey":"claude example/app issue-7"}`)
+		if raw, err = json.Marshal(all); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
 
-	f.change = func(a *fleet.Agent) {
-		a.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
-	}
-	s, _, _ = f.start()
-	waitEnded(t, s, "claude")
-	if issues := f.gh.Issues(); !slices.ContainsFunc(issues, func(i githubtest.Issue) bool { return i.Title == "Bug" }) {
-		t.Errorf("issues = %+v, want one with title Bug: %s", issues, f.log.String())
-	}
-	st, err := githubpaths.OpenStore(githubpaths.PathsFile(f.stateDir(), "claude"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" || got.Commit != "commit-1" {
-		t.Errorf("audit = %+v, %t, want tree abc from commit-1: %s", got, ok, f.log.String())
-	}
+		f.change = func(a *fleet.Agent) {
+			a.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+		}
+		s, _, _ = f.start()
+		waitEnded(t, s, "claude")
+		if issues := f.gh.Issues(); !slices.ContainsFunc(issues, func(i githubtest.Issue) bool { return i.Title == "Bug" }) {
+			t.Errorf("issues = %+v, want one with title Bug: %s", issues, f.log.String())
+		}
+		st, err := githubpaths.OpenStore(githubpaths.PathsFile(f.stateDir(), "claude"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" || got.Commit != "commit-1" {
+			t.Errorf("audit = %+v, %t, want tree abc from commit-1: %s", got, ok, f.log.String())
+		}
+	})
 }

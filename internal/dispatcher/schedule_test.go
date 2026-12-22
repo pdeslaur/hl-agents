@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -36,34 +37,30 @@ func (r *slowRunner) snapshot() (starts, ends []time.Time) {
 }
 
 func TestScheduleLoopWaitsFullIntervalAfterSlowRun(t *testing.T) {
-	const interval = 50 * time.Millisecond
-	fr := &slowRunner{delay: 3 * interval}
-	srv := newTestServer(t, t.TempDir(), "slow", testAgent())
-	srv.Runner = fr
+	synctest.Test(t, func(t *testing.T) {
+		const interval = 5 * time.Minute
+		fr := &slowRunner{delay: 3 * interval}
+		srv := newTestServer(t, t.TempDir(), "slow", testAgent())
+		srv.Runner = fr
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		srv.runScheduleLoop(ctx, ctx, "slow", interval)
-		close(done)
-	}()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			srv.runScheduleLoop(ctx, ctx, "slow", interval)
+			close(done)
+		}()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if starts, _ := fr.snapshot(); len(starts) >= 2 {
-			break
+		time.Sleep(interval + fr.delay + interval)
+		synctest.Wait()
+		cancel()
+		<-done
+
+		starts, ends := fr.snapshot()
+		if len(starts) != 2 {
+			t.Fatalf("%d scheduled runs started, want 2", len(starts))
 		}
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("second scheduled run never started")
+		if gap := starts[1].Sub(ends[0]); gap != interval {
+			t.Fatalf("second run started %v after the first finished, want %v", gap, interval)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	cancel()
-	<-done
-
-	starts, ends := fr.snapshot()
-	if gap := starts[1].Sub(ends[0]); gap < interval*8/10 {
-		t.Fatalf("second run started %v after the first finished, want about %v", gap, interval)
-	}
+	})
 }
