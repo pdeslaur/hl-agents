@@ -77,7 +77,6 @@ func TestRexKrunRunner(t *testing.T) {
 			},
 		},
 		ExtraEnv: map[string]string{
-			"HL_AGENTS_QUESTION_FILE": "/run/hl-agents/question/question.md",
 			"HL_AGENTS_FINDINGS_FILE": "/run/hl-agents/findings/findings.json",
 		},
 	})
@@ -117,13 +116,8 @@ func TestRexKrunRunner(t *testing.T) {
 			t.Errorf("rex new args missing %q: %v", want, newCall)
 		}
 	}
-	for _, want := range []string{
-		"HL_AGENTS_QUESTION_FILE=/run/hl-agents/question/question.md\n",
-		"HL_AGENTS_FINDINGS_FILE=/run/hl-agents/findings/findings.json\n",
-	} {
-		if !strings.Contains(envContent, want) {
-			t.Errorf("env file missing %q: %q", want, envContent)
-		}
+	if want := "HL_AGENTS_FINDINGS_FILE=/run/hl-agents/findings/findings.json\n"; !strings.Contains(envContent, want) {
+		t.Errorf("env file missing %q: %q", want, envContent)
 	}
 
 	if slices.Contains(newCall, "--entrypoint") {
@@ -337,14 +331,14 @@ func TestRexKrunRunnerCloseSession(t *testing.T) {
 
 func TestRexKrunRunnerNoEnvFileWhenEmpty(t *testing.T) {
 	r := &RexKrunRunner{}
-	if args := r.buildNewArgs(RunRequest{Label: "x", Image: "img"}, ""); slices.Contains(args, "--env-file") {
+	if args := r.podmanCommand(RunRequest{Label: "x", Image: "img"}, ""); slices.Contains(args, "--env-file") {
 		t.Errorf("unexpected --env-file: %v", args)
 	}
 }
 
 func TestRexKrunRunnerTranscriptsAndName(t *testing.T) {
 	r := &RexKrunRunner{}
-	args := r.buildNewArgs(RunRequest{
+	args := r.podmanCommand(RunRequest{
 		Label:         "issue-18",
 		Image:         "img",
 		ContainerName: "hl-agents_issue-worker_issue-18_20261220T100000Z-00ab",
@@ -369,20 +363,20 @@ func TestRexKrunRunnerTranscriptsAndName(t *testing.T) {
 }
 
 func TestRexKrunRunnerMemory(t *testing.T) {
-	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img", MemoryMiB: 4096}, "")
+	args := (&RexKrunRunner{}).podmanCommand(RunRequest{Label: "x", Image: "img", MemoryMiB: 4096}, "")
 	i := slices.Index(args, "--annotation")
 	if i < 0 || args[i+1] != "krun.ram_mib=4096" || i > slices.Index(args, "img") {
 		t.Errorf("args = %v, want --annotation krun.ram_mib=4096 before the image", args)
 	}
 
-	args = (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "")
+	args = (&RexKrunRunner{}).podmanCommand(RunRequest{Label: "x", Image: "img"}, "")
 	if slices.Contains(args, "--annotation") {
 		t.Errorf("args = %v, want no --annotation without MemoryMiB", args)
 	}
 }
 
 func TestRexKrunRunnerNoNameOrMountsByDefault(t *testing.T) {
-	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "")
+	args := (&RexKrunRunner{}).podmanCommand(RunRequest{Label: "x", Image: "img"}, "")
 	if slices.Contains(args, "--name") {
 		t.Errorf("unexpected --name: %v", args)
 	}
@@ -675,7 +669,7 @@ func TestRexKrunRunnerCanceledRexNewMayHaveStarted(t *testing.T) {
 }
 
 func TestRexKrunRunnerMounts(t *testing.T) {
-	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{
+	args := (&RexKrunRunner{}).podmanCommand(RunRequest{
 		Label: "x",
 		Image: "img",
 		Mounts: []Mount{
@@ -866,5 +860,38 @@ func TestRexKrunRunnerRemovesContainerOfFinishedAgent(t *testing.T) {
 	}
 	if n := f.count("rm"); n != 1 {
 		t.Errorf("container removals = %d, want 1: %v", n, f.calls)
+	}
+}
+
+func TestRexKrunRunnerErrors(t *testing.T) {
+	fails := func(context.Context, string, ...string) ([]byte, int, error) {
+		return nil, 7, errors.New("exit status 7: boom\n")
+	}
+	prints := func(out string) ExecFunc {
+		return func(context.Context, string, ...string) ([]byte, int, error) { return []byte(out), 0, nil }
+	}
+	run := func(r *RexKrunRunner) error {
+		_, err := r.Run(t.Context(), RunRequest{Label: "x", Image: "img"})
+		return err
+	}
+	open := func(r *RexKrunRunner) error {
+		_, err := r.SessionOpen(t.Context(), "s")
+		return err
+	}
+	for _, tt := range []struct {
+		name string
+		exec ExecFunc
+		call func(*RexKrunRunner) error
+		want string
+	}{
+		{"new fails", fails, run, "rex new failed (exit 7): exit status 7: boom\n"},
+		{"new prints no JSON", prints("oops"), run, "parse rex new output: invalid character 'o' looking for beginning of value"},
+		{"new prints no block", prints(`{"session_id":"s"}`), run, `rex new returned incomplete response: {"session_id":"s"}`},
+		{"ls fails", fails, open, "rex ls failed: exit status 7: boom\n"},
+		{"ls prints no JSON", prints("oops"), open, "parse rex ls output: invalid character 'o' looking for beginning of value"},
+	} {
+		if err := tt.call(&RexKrunRunner{Exec: tt.exec}); err == nil || err.Error() != tt.want {
+			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.want)
+		}
 	}
 }

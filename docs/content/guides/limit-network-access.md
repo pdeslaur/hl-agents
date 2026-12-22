@@ -38,15 +38,17 @@ This guide assumes [What an agent can reach]({{< relref "/learn/what-an-agent-ca
    	ssh: host: "srv01.example.com"
    	modules: "fleet": fleet.#Fleet & {
    		agents: "test-runner": {
-   			cli:     "claude"
-   			image:   "ghcr.io/example/agent-claude:latest"
-   			command: ["claude", "--dangerously-skip-permissions", "-p"]
-   			prompt:  "Run `npm ci` and `npm test`. Print a summary of the failures."
-   			repos:   ["example/app"]
-   			oauth: {
-   				hostPath:  "/var/lib/hl-agents/oauth/claude.json"
-   				guestPath: "/root/.claude/.credentials.json"
-   			}
+   			clis: [{
+   				cli:     "claude"
+   				image:   "ghcr.io/example/agent-claude:latest"
+   				command: ["claude", "--dangerously-skip-permissions", "-p"]
+   				oauth: {
+   					hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+   					guestPath: "/root/.claude/.credentials.json"
+   				}
+   			}]
+   			prompt: "Run `npm ci` and `npm test`. Print a summary of the failures."
+   			repos:  ["example/app"]
    			allowHosts: [
    				"api.anthropic.com",
    				"registry.npmjs.org",
@@ -94,4 +96,4 @@ An entry is an exact name, or `*.` and a suffix. `*.example.com` matches `api.ex
 
 The proxy answers `403 Forbidden` both when a host isn't listed and when it can't connect to one that is. To see the reason, search the log for `denied` instead of `not in allowlist`, and read `err`. Listing a private address [doesn't unblock it]({{< relref "/reference/security-limits#blocked-addresses" >}}).
 
-**A change applies to new connections, without a restart.** The proxy checks for changes every 5 seconds. An open tunnel keeps working until it closes. If the proxy can't read a changed file, it keeps the last list that worked and logs `reload proxy policy failed`.
+**A change applies to new connections, without a restart.** The proxy checks for changes every 5 seconds. An open tunnel keeps working until it closes. If a changed file isn't valid JSON or its `allowHosts` has the wrong type, the proxy keeps the last lists that worked and logs `reload proxy policy failed`. If another setting has the wrong type, the proxy still applies the agent's `allowHosts`.

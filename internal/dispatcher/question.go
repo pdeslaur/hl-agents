@@ -12,6 +12,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -77,7 +78,6 @@ type questionRun struct {
 
 	mu      sync.Mutex
 	handled bool
-	last    string
 	// badJSON is set once an invalid question.json was logged.
 	badJSON bool
 }
@@ -166,10 +166,7 @@ func questionsOffReason(s *Server, agent fleet.Agent) string {
 	}
 }
 
-// watch reads the question files every interval until stop is closed. A
-// question.md is posted while the run is going once it reads the same twice in
-// a row, so a file that's still being written isn't posted. A valid
-// question.json is posted at once: it can't be valid JSON half-written.
+// watch checks for a question every interval until stop is closed.
 func (q *questionRun) watch(ctx context.Context, interval time.Duration, stop <-chan struct{}) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -180,40 +177,27 @@ func (q *questionRun) watch(ctx context.Context, interval time.Duration, stop <-
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			q.check(ctx, false)
+			q.check(ctx)
 		}
 	}
 }
 
 // check posts the run's question if it wrote one. Only the first question of
-// a run is posted. final is set once the run is over.
-func (q *questionRun) check(ctx context.Context, final bool) {
+// a run is posted.
+func (q *questionRun) check(ctx context.Context) {
 	log := clog.FromContext(ctx)
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.handled {
 		return
 	}
-	d, err := question.ReadJSON(q.dir)
+	d, err := askquestion.ReadJSON(q.dir)
 	if err != nil && !q.badJSON {
-		log.Warn("ignoring "+question.JSONFileName, "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
+		log.Warn("ignoring "+askquestion.JSONFileName, "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
 		q.badJSON = true
 	}
 	if d == nil {
-		text, err := question.ReadFile(q.dir)
-		if err != nil {
-			log.Warn("ignoring question", "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
-			q.handled = true
-			return
-		}
-		if text == "" {
-			return
-		}
-		if !final && text != q.last {
-			q.last = text
-			return
-		}
-		d = &question.Draft{Question: text}
+		return
 	}
 	q.handled = true
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), questionTimeout)
@@ -253,7 +237,7 @@ func (q *questionRun) start(ctx context.Context, interval time.Duration) (stop f
 		close(stopped)
 		<-watched
 		if last {
-			q.check(ctx, true)
+			q.check(ctx)
 		}
 	}
 }
@@ -265,7 +249,7 @@ func (q *questionRun) close(ctx context.Context) {
 
 // ask saves the question on repo's issue and posts it. The issue is the one
 // the run was started for: nothing the agent writes chooses it.
-func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw question.Draft, guestToken string) error {
+func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw askquestion.Draft, guestToken string) error {
 	if raw.ContainsFunc(func(text string) bool { return hasGuestToken(text, guestToken) }) {
 		return errors.New("the question contains the run's GitHub token")
 	}

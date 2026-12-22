@@ -27,7 +27,7 @@ func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner
 			return nil, nil, err
 		}
 	}
-	guestPath := p.agent.TranscriptPath
+	guestPath := p.cliConfig.TranscriptPath
 	if guestPath == "" {
 		guestPath = p.cli.TranscriptPath()
 	}

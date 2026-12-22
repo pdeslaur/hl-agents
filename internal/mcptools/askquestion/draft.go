@@ -1,4 +1,4 @@
-package question
+package askquestion
 
 import (
 	"bytes"
@@ -12,8 +12,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
-// JSONFileName is the file the agent writes a question with options to, in
-// GuestDir. It's read before FileName.
+// JSONFileName is the file the ask_question tool writes the question to, in
+// GuestDir.
 const JSONFileName = "question.json"
 
 // Limits on the options of a question in JSONFileName.
@@ -24,8 +24,27 @@ const (
 	MaxOptionSize = 300
 )
 
-// Draft is a question as an agent wrote it, before it's sanitized. A question
-// from FileName has no options.
+// MaxSize is the largest question file that's posted, in bytes.
+const MaxSize = 8 << 10
+
+// ErrTooLarge is returned for a question file over MaxSize.
+var ErrTooLarge = fmt.Errorf("question is larger than %d bytes", MaxSize)
+
+// readUntrusted returns the content of the file an agent wrote at path, or
+// nil when there's none. It refuses a symlink or anything else that isn't a
+// regular file, a file over MaxSize and one that isn't UTF-8.
+func readUntrusted(path string) ([]byte, error) {
+	raw, err := untrusted.ReadFile(path, MaxSize)
+	if errors.Is(err, untrusted.ErrTooLarge) {
+		return nil, ErrTooLarge
+	}
+	if errors.Is(err, untrusted.ErrInvalidUTF8) {
+		return nil, errors.New("question is not valid UTF-8")
+	}
+	return raw, err
+}
+
+// Draft is a question as an agent wrote it, before it's sanitized.
 type Draft struct {
 	Question string   `json:"question"`
 	Options  []string `json:"options"`
@@ -33,10 +52,9 @@ type Draft struct {
 	Recommendation int `json:"recommendation"`
 }
 
-// ReadJSON returns the question with options in dir, or nil when there's
-// none. It reads the file as ReadFile does, and refuses one that isn't a
-// single JSON object with a question, MinOptions to MaxOptions options of one
-// line each, and the number of one of them as its recommendation.
+// ReadJSON returns the question in dir, or nil when there's none. It refuses a
+// symlink or anything else that isn't a regular file, a file over MaxSize, and
+// one that isn't a single JSON object that passes Check.
 func ReadJSON(dir string) (*Draft, error) {
 	raw, err := readUntrusted(filepath.Join(dir, JSONFileName))
 	if raw == nil || err != nil {

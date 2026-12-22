@@ -22,36 +22,21 @@ import (
 // on issue 7, with its clock at *now.
 func newPauseServer(t *testing.T, r runner.Runner, now *time.Time) (*Server, *quota.Store) {
 	t.Helper()
-	dir := t.TempDir()
-	qs, err := quota.Open(filepath.Join(dir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	iss := &reconcile.Issue{Number: 7, Title: "Fix it"}
 	src := &fakeSource{item: &reconcile.WorkItem{
 		Repo: "example/app", Label: "issue-7", Branch: "agent/issue-7", Issue: iss, Data: iss,
 	}}
-	return &Server{
-		Config: fleet.Config{
-			WorkDir: filepath.Join(dir, "work"),
-			Agents: map[string]fleet.Agent{
-				"worker": {
-					Image:         "ghcr.io/example/agent-claude:latest",
-					Repos:         []string{"example/app"},
-					DailyCap:      10,
-					DailyAttempts: 1,
-					STSIdentity:   "worker",
-					Trigger:       &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
-					Prompt:        "Fix #{{.Issue.Number}}.",
-				},
-			},
-		},
-		Runner:     r,
-		Quotas:     qs,
-		GitHubAuth: &fakeMinter{token: "ghs_test"},
-		SourceFor:  func(*fleet.Trigger) (reconcile.Source, error) { return src, nil },
-		now:        func() time.Time { return *now },
-	}, qs
+	agent := testAgent()
+	agent.DailyAttempts = 1
+	agent.STSIdentity = "worker"
+	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
+	agent.Prompt = "Fix #{{.Issue.Number}}."
+	s := newTestServer(t, t.TempDir(), "worker", agent)
+	s.Runner = r
+	s.GitHubAuth = &fakeMinter{token: "ghs_test"}
+	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return src, nil }
+	s.now = func() time.Time { return *now }
+	return s, s.Quotas
 }
 
 const issueAttempt = "worker example/app issue-7"

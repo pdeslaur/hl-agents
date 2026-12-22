@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
@@ -98,7 +99,7 @@ func run(app, name, status, conclusion string) object {
 func next(t *testing.T, f *fakeRepo, src Source, skip reconcile.SkipFunc) *reconcile.WorkItem {
 	t.Helper()
 	src.CheckName = reviewName
-	src.Client = &github.Client{APIURL: "https://api.example", HTTPClient: &http.Client{Transport: handlerTransport{f}}}
+	src.Client = &github.Client{APIURL: "https://api.example", HTTPClient: &http.Client{Transport: githubtest.Transport(f)}}
 	item, err := src.Next(context.Background(), []string{"o/r"}, nil, skip)
 	if err != nil {
 		t.Fatalf("Next() err = %v", err)
@@ -320,7 +321,7 @@ func TestSourceNextReadsEveryPageOfChecks(t *testing.T) {
 }
 
 func TestSourceNextErrors(t *testing.T) {
-	src := Source{Client: &github.Client{HTTPClient: &http.Client{Transport: handlerTransport{http.NotFoundHandler()}}}}
+	src := Source{Client: &github.Client{HTTPClient: &http.Client{Transport: githubtest.Transport(http.NotFoundHandler())}}}
 	if _, err := src.Next(context.Background(), []string{"o/r"}, nil, nil); err == nil || !strings.Contains(err.Error(), "check name") {
 		t.Errorf("without a check name: err = %v, want one that names it", err)
 	}

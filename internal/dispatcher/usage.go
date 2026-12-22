@@ -20,23 +20,23 @@ import (
 // ErrUsageLimitReached is returned when an agent's plan is used beyond its usageLimit.
 var ErrUsageLimitReached = errors.New("usage limit reached")
 
-// checkUsage returns ErrUsageLimitReached when agent's plan is used beyond its
-// usageLimit, and otherwise the model to run, which is agent's unless that's a
+// checkUsage returns ErrUsageLimitReached when c's plan is used beyond its
+// usageLimit, and otherwise the model to run, which is c's unless that's a
 // short agy name. Usage only goes up within a window, so an old report still
 // counts: it's compared with what the window allows now, which grows as its
 // reset gets closer. A report that can't be read doesn't block, because only a
 // new run can replace it. The Google plan's report is taken right before the
 // run, by checkGoogle, and a check that fails doesn't block either.
-func (s *Server) checkUsage(ctx context.Context, name string, agent fleet.Agent, command []string) (string, error) {
-	limit := agent.UsageLimit
+func (s *Server) checkUsage(ctx context.Context, name string, c fleet.CLI, command []string) (string, error) {
+	limit := c.UsageLimit
 	google := limit != nil && limit.Plan == usage.PlanGoogle
-	short := agent.CLI == harness.Agy && harness.IsShortAgyModel(agent.Model)
-	model := agent.Model
+	short := c.CLI == harness.Agy && harness.IsShortAgyModel(c.Model)
+	model := c.Model
 	var windows []usage.Window
 	var err error
 	if google || short {
 		var dir string
-		dir, err = s.checkGoogle(ctx, name, agent, command, short, google)
+		dir, err = s.checkGoogle(ctx, name, c, command, short, google)
 		defer s.removeRunFolder(ctx, dir)
 		if short {
 			var noMatch error
@@ -101,12 +101,12 @@ const usageCheckTimeout = 2 * time.Minute
 // with.
 const usageCheckLabel = "usage"
 
-// checkGoogle starts a microVM with agent's image and sign-in token that only
+// checkGoogle starts a microVM with c's image and sign-in token that only
 // runs agy models when models is set, and agy usage --json when report is, with
 // command's program as agy. It returns the folder with their output, which the
 // caller removes: it can hold some even when the check fails, and is empty when
 // there's no folder. The microVM gets no workspace, prompt or GitHub token.
-func (s *Server) checkGoogle(ctx context.Context, name string, agent fleet.Agent, command []string, models, report bool) (string, error) {
+func (s *Server) checkGoogle(ctx context.Context, name string, c fleet.CLI, command []string, models, report bool) (string, error) {
 	if s.Config.StateDir == "" {
 		return "", errors.New("the fleet has no state directory to check usage or models in")
 	}
@@ -139,7 +139,7 @@ func (s *Server) checkGoogle(ctx context.Context, name string, agent fleet.Agent
 	}
 
 	var mounts []runner.Mount
-	if oauth := oauthMount(agent); oauth != nil {
+	if oauth := oauthMount(c); oauth != nil {
 		mounts = append(mounts, *oauth)
 	}
 	mounts = append(mounts, runner.Mount{
@@ -153,7 +153,7 @@ func (s *Server) checkGoogle(ctx context.Context, name string, agent fleet.Agent
 	defer cancel()
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
 		Label:           fmt.Sprintf("%s-usage-%d", name, time.Now().UnixNano()),
-		Image:           agent.Image,
+		Image:           c.Image,
 		ClearEntrypoint: true,
 		Command:         usage.GoogleCommand(program, models, report),
 		Network:         s.Config.Network,

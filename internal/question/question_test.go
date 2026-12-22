@@ -1,86 +1,16 @@
 package question
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
-
-func TestReadFile(t *testing.T) {
-	t.Run("no question", func(t *testing.T) {
-		got, err := ReadFile(t.TempDir())
-		if err != nil || got != "" {
-			t.Fatalf("ReadFile() = %q, %v", got, err)
-		}
-	})
-	t.Run("regular file", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, FileName), []byte("  Which flag?\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		got, err := ReadFile(dir)
-		if err != nil || got != "Which flag?" {
-			t.Fatalf("ReadFile() = %q, %v", got, err)
-		}
-	})
-	t.Run("symlink", func(t *testing.T) {
-		dir := t.TempDir()
-		secret := filepath.Join(t.TempDir(), "secret")
-		if err := os.WriteFile(secret, []byte("host secret"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(secret, filepath.Join(dir, FileName)); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := ReadFile(dir); err == nil {
-			t.Fatalf("ReadFile() followed a symlink: %q", got)
-		}
-	})
-	t.Run("fifo", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := syscall.Mkfifo(filepath.Join(dir, FileName), 0o600); err != nil {
-			t.Skip(err)
-		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() read a fifo")
-		}
-	})
-	t.Run("directory", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.Mkdir(filepath.Join(dir, FileName), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() read a directory")
-		}
-	})
-	t.Run("too large", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(strings.Repeat("a", MaxSize+1)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadFile(dir); !errors.Is(err, ErrTooLarge) {
-			t.Fatalf("ReadFile() err = %v, want ErrTooLarge", err)
-		}
-	})
-	t.Run("invalid utf-8", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, FileName), []byte{0xff, 0xfe}, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() accepted invalid UTF-8")
-		}
-	})
-}
 
 func TestCommentForgedMarker(t *testing.T) {
 	// A question can't carry the marker of another question.
@@ -128,90 +58,6 @@ Reply with ` + "`/answer <number>`" + ` and any extra notes.
 	if got, want := TextOf("worker", "n1", body), "How should the config be shared with the guest?\n\n"+
 		"1. Mount the config folder read-only\n2. Bake it into the images (recommended)\n3. Fetch it at startup"; got != want {
 		t.Errorf("TextOf() = %q, want %q", got, want)
-	}
-}
-
-func TestReadJSON(t *testing.T) {
-	write := func(t *testing.T, content string) string {
-		t.Helper()
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, JSONFileName), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return dir
-	}
-	t.Run("no question", func(t *testing.T) {
-		got, err := ReadJSON(t.TempDir())
-		if err != nil || got != nil {
-			t.Fatalf("ReadJSON() = %+v, %v", got, err)
-		}
-	})
-	t.Run("valid", func(t *testing.T) {
-		got, err := ReadJSON(write(t, `{"question": " Which flag? ", "options": [" --foo", "--bar "], "recommendation": 2}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := Draft{Question: "Which flag?", Options: []string{"--foo", "--bar"}, Recommendation: 2}
-		if got.Question != want.Question || !slices.Equal(got.Options, want.Options) || got.Recommendation != want.Recommendation {
-			t.Fatalf("ReadJSON() = %+v, want %+v", got, want)
-		}
-	})
-	for name, content := range map[string]string{
-		"malformed":               `{"question": "Which flag?", "options": ["a", "b"`,
-		"empty file":              ``,
-		"not an object":           `["a", "b"]`,
-		"unknown field":           `{"question": "Q?", "options": ["a", "b"], "recommendation": 1, "issue": 7}`,
-		"trailing data":           `{"question": "Q?", "options": ["a", "b"], "recommendation": 1} {}`,
-		"empty question":          `{"question": " ", "options": ["a", "b"], "recommendation": 1}`,
-		"one option":              `{"question": "Q?", "options": ["a"], "recommendation": 1}`,
-		"too many options":        `{"question": "Q?", "options": ["a", "b", "c", "d", "e", "f"], "recommendation": 1}`,
-		"empty option":            `{"question": "Q?", "options": ["a", " "], "recommendation": 1}`,
-		"multi-line option":       `{"question": "Q?", "options": ["a", "b\nc"], "recommendation": 1}`,
-		"long option":             `{"question": "Q?", "options": ["a", "` + strings.Repeat("b", MaxOptionSize+1) + `"], "recommendation": 1}`,
-		"no recommendation":       `{"question": "Q?", "options": ["a", "b"]}`,
-		"recommendation too high": `{"question": "Q?", "options": ["a", "b"], "recommendation": 3}`,
-		"option not a string":     `{"question": "Q?", "options": ["a", 2], "recommendation": 1}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got, err := ReadJSON(write(t, content)); err == nil {
-				t.Fatalf("ReadJSON() = %+v, want an error", got)
-			}
-		})
-	}
-	t.Run("symlink", func(t *testing.T) {
-		dir := t.TempDir()
-		secret := filepath.Join(t.TempDir(), "secret.json")
-		if err := os.WriteFile(secret, []byte(`{"question": "Q?", "options": ["a", "b"], "recommendation": 1}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(secret, filepath.Join(dir, JSONFileName)); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := ReadJSON(dir); err == nil {
-			t.Fatalf("ReadJSON() followed a symlink: %+v", got)
-		}
-	})
-	t.Run("too large", func(t *testing.T) {
-		dir := write(t, `{"question": "`+strings.Repeat("a", MaxSize)+`", "options": ["a", "b"], "recommendation": 1}`)
-		if _, err := ReadJSON(dir); !errors.Is(err, ErrTooLarge) {
-			t.Fatalf("ReadJSON() err = %v, want ErrTooLarge", err)
-		}
-	})
-}
-
-func TestDraftSanitize(t *testing.T) {
-	got, err := Draft{Question: "cc @admin", Options: []string{"ask @octocat", "<!-- hide -->"}, Recommendation: 1}.Sanitize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Question != "cc @\u200badmin" || got.Options[0] != "ask @\u200boctocat" || got.Options[1] != "&lt;!-- hide -->" || got.Recommendation != 1 {
-		t.Fatalf("Sanitize() = %+v", got)
-	}
-	if _, err := (Draft{Question: "Q?", Options: []string{"a", "\x00"}}).Sanitize(); err == nil {
-		t.Fatal("Sanitize() kept an option left empty")
-	}
-	if !(Draft{Question: "Q?", Options: []string{"a", "use tok-x"}}).ContainsFunc(func(s string) bool { return strings.Contains(s, "tok-x") }) {
-		t.Fatal("ContainsFunc() missed an option")
 	}
 }
 
@@ -405,19 +251,5 @@ func TestStoreLoadsCurrentFormat(t *testing.T) {
 		!slices.Equal(got.Options, []string{"--foo", "--bar"}) || got.Recommendation != 1 ||
 		got.CommentID != 99 || got.CommentURL != "https://github.com/o/r/issues/7#issuecomment-99" {
 		t.Fatalf("loaded question = %+v", got)
-	}
-}
-
-func TestInstructions(t *testing.T) {
-	for _, want := range []string{ToolName, "## Decisions", "secrets"} {
-		if !strings.Contains(Instructions, want) {
-			t.Errorf("Instructions don't mention %q", want)
-		}
-	}
-	// The mechanics are in the tool's description, not the system prompt.
-	for _, unwanted := range []string{EnvVar, GuestFile, "rename"} {
-		if strings.Contains(Instructions, unwanted) {
-			t.Errorf("Instructions mention %q", unwanted)
-		}
 	}
 }

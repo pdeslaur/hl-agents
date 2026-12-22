@@ -19,6 +19,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -167,6 +168,8 @@ type restartFixture struct {
 	change func(*fleet.Agent)
 	// noAgents leaves the config without the agent.
 	noAgents bool
+	// outdated has the agent's config be in Outdated.
+	outdated bool
 	// poll is how often hl-agentd checks its runs, an hour when zero.
 	poll     time.Duration
 	issues   *fakeIssues
@@ -238,11 +241,12 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		f.t.Fatal(err)
 	}
 	work := filepath.Join(f.dir, "work")
-	agent := fleet.Agent{
-		Image: "agent", Command: []string{"claude"}, Repos: []string{"example/app"}, TTL: "1h", KeepOpen: true,
-		STSIdentity: "agents",
-		Skills:      map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}},
-	}
+	agent := testAgent()
+	agent.CLIs[0].Command = []string{"claude"}
+	agent.TTL = "1h"
+	agent.KeepOpen = true
+	agent.STSIdentity = "agents"
+	agent.Skills = map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}}
 	if f.paths {
 		agent.IssuesIdentity = "issues"
 		agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{}}
@@ -254,29 +258,27 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		f.change(&agent)
 	}
 	r := &runner.RexKrunRunner{Exec: exec, Poll: poll, EnvDir: EnvDir(f.stateDir())}
-	s = &Server{
-		Config: fleet.Config{
-			WorkDir:  work,
-			StateDir: f.stateDir(),
-			Agents:   map[string]fleet.Agent{"claude": agent},
-		},
-		Runner:          r,
-		SessionOpen:     r.SessionOpen,
-		SessionAlive:    r.SessionAlive,
-		WaitRun:         r.Wait,
-		CloseSession:    r.CloseSession,
-		RemoveContainer: r.RemoveContainer,
-		Containers:      r.Containers,
-		Worktrees:       &worktree.Manager{Root: work, BaseURL: filepath.Join(f.dir, "remote")},
-		GitHubAuth:      identMinter{},
-		Questions:       questions,
-		ToolBinary:      "/usr/bin/hl-agentd",
-		IssueAPI:        f.issues,
-		FindingsAPI:     f.findings,
-		questionPoll:    poll,
-	}
+	s = newTestServer(f.t, f.stateDir(), "claude", agent)
+	s.Config.WorkDir = work
+	s.Runner = r
+	s.SessionOpen = r.SessionOpen
+	s.SessionAlive = r.SessionAlive
+	s.WaitRun = r.Wait
+	s.CloseSession = r.CloseSession
+	s.RemoveContainer = r.RemoveContainer
+	s.Containers = r.Containers
+	s.Worktrees = &worktree.Manager{Root: work, BaseURL: filepath.Join(f.dir, "remote")}
+	s.GitHubAuth = identMinter{}
+	s.Questions = questions
+	s.ToolBinary = "/usr/bin/hl-agentd"
+	s.IssueAPI = f.issues
+	s.FindingsAPI = f.findings
+	s.questionPoll = poll
 	if f.noAgents {
 		s.Config.Agents = nil
+	}
+	if f.outdated {
+		s.Config.Agents, s.Config.Outdated = nil, s.Config.Agents
 	}
 	ctx, stop = context.WithCancel(f.ctx())
 	f.t.Cleanup(func() {
@@ -738,7 +740,7 @@ func TestCleanUpUsageCheck(t *testing.T) {
 	f := newRestartFixture(t)
 	s, ctx, _ := f.start()
 	a := s.Config.Agents["claude"]
-	go func() { _, _ = s.checkGoogle(ctx, "claude", a, []string{"agy"}, false, true) }()
+	go func() { _, _ = s.checkGoogle(ctx, "claude", a.CLIs[0], []string{"agy"}, false, true) }()
 	for range 1000 {
 		s.mu.Lock()
 		n := len(s.savedRuns)
@@ -929,7 +931,7 @@ func TestPickUpPostsQuestion(t *testing.T) {
 	f.run(ctx, s, qIssue)
 	stop()
 	waitEnded(t, s, "claude")
-	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
 
 	s, _, _ = f.start()
 	waitEnded(t, s, "claude")
@@ -951,7 +953,7 @@ func TestPickUpRunThatAsked(t *testing.T) {
 	f.change = func(a *fleet.Agent) { a.CloseAfter = "off" }
 	s, ctx, stop := f.start()
 	f.run(ctx, s, qIssue)
-	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
 	<-f.issues.posted
 	for range 1000 {
 		if qs := s.Questions.List("claude"); len(qs) == 1 && qs[0].Posted() {
@@ -980,7 +982,7 @@ func TestPickUpNeverPostsToken(t *testing.T) {
 	f.run(ctx, s, qIssue)
 	stop()
 	waitEnded(t, s, "claude")
-	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Is ghs_0123456789abcdefghijABCDEFGHIJ012345 right?"))
+	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Is ghs_0123456789abcdefghijABCDEFGHIJ012345 right?"))
 	f.host.ended["block:session:1"] <- 0
 
 	s, _, _ = f.start()
@@ -1118,6 +1120,28 @@ func TestPickUpUnknownAgent(t *testing.T) {
 	f.checkFiles(0)
 	if log := f.log.String(); !strings.Contains(log, "run interrupted by a restart") || !strings.Contains(log, `unknown agent \"claude\"`) {
 		t.Errorf("interrupted run not logged with its reason: %s", log)
+	}
+}
+
+func TestPickUpOutdatedAgent(t *testing.T) {
+	f := newRestartFixture(t)
+	s, ctx, stop := f.start()
+	f.run(ctx, s, 7)
+	stop()
+	waitEnded(t, s, "claude")
+
+	f.outdated = true
+	s, ctx, _ = f.start()
+	if !s.isRunning("claude") {
+		t.Error("run not picked up")
+	}
+	if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude"}); !errors.Is(err, errUnknownAgent) {
+		t.Errorf("Dispatch() err = %v, want %v", err, errUnknownAgent)
+	}
+	f.host.ended["block:session:1"] <- 0
+	waitEnded(t, s, "claude")
+	if got := f.record(s); got.Status != "succeeded" {
+		t.Errorf("record = %+v, want succeeded", got)
 	}
 }
 

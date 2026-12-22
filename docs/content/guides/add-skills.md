@@ -65,15 +65,17 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}).
    	ssh: host: "srv01.example.com"
    	modules: "fleet": fleet.#Fleet & {
    		agents: "issue-triage": {
-   			cli:     "claude"
-   			image:   "ghcr.io/example/agent-claude:latest"
-   			command: ["claude", "--dangerously-skip-permissions", "-p"]
-   			prompt:  "Draft an issue about a gap in the README. Print it, and name the skills you used."
-   			repos:   ["example/app"]
-   			oauth: {
-   				hostPath:  "/var/lib/hl-agents/oauth/claude.json"
-   				guestPath: "/root/.claude/.credentials.json"
-   			}
+   			clis: [{
+   				cli:     "claude"
+   				image:   "ghcr.io/example/agent-claude:latest"
+   				command: ["claude", "--dangerously-skip-permissions", "-p"]
+   				oauth: {
+   					hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+   					guestPath: "/root/.claude/.credentials.json"
+   				}
+   			}]
+   			prompt: "Draft an issue about a gap in the README. Print it, and name the skills you used."
+   			repos:  ["example/app"]
    			skills: {for p, text in _skills {
    				(path.Base(path.Dir(p))): (path.Base(p)): text
    			}}

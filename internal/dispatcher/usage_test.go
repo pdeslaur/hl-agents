@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -19,27 +18,11 @@ import (
 
 func TestDispatchUsageLimit(t *testing.T) {
 	stateDir := t.TempDir()
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fr := &fakeRunner{}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:  t.TempDir(),
-			StateDir: stateDir,
-			Agents: map[string]fleet.Agent{
-				"worker": {
-					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:    []string{"claude"},
-					DailyCap:   5,
-					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
-				},
-			},
-		},
-		Runner: fr,
-		Quotas: qs,
-	}
+	agent := testAgent()
+	agent.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: "claude", MaxPercent: 60}
+	srv := newTestServer(t, stateDir, "worker", agent)
+	srv.Runner = fr
 	usageDir := filepath.Join(stateDir, "usage", "claude")
 	report := func(percent int, resetsAt time.Time) {
 		t.Helper()
@@ -72,7 +55,7 @@ func TestDispatchUsageLimit(t *testing.T) {
 	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
 		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
 	}
-	if got := qs.Counts()["worker"]; got != 2 {
+	if got := srv.Quotas.Counts()["worker"]; got != 2 {
 		t.Errorf("quota used = %d, want 2", got)
 	}
 
@@ -133,31 +116,19 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		}
 		runs = append(runs, req)
 	}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:   t.TempDir(),
-			StateDir:  stateDir,
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			Agents: map[string]fleet.Agent{
-				"gemini": {
-					Image:      "ghcr.io/example/agent-agy:latest",
-					CLI:        "agy",
-					Model:      "gemini-3-pro",
-					Command:    []string{"agy", "-p"},
-					Prompt:     "Fix it",
-					OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-					UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
-				},
-				"claude": {
-					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:    []string{"claude"},
-					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
-				},
-			},
-		},
-		Runner: fr,
-	}
+	gemini := testAgent()
+	gemini.CLIs[0].Image = "ghcr.io/example/agent-agy:latest"
+	gemini.CLIs[0].CLI = "agy"
+	gemini.CLIs[0].Model = "gemini-3-pro"
+	gemini.CLIs[0].Command = []string{"agy", "-p"}
+	gemini.Prompt = "Fix it"
+	gemini.CLIs[0].OAuth = &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"}
+	gemini.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: "google", MaxPercent: 60}
+	claude := testAgent()
+	claude.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: "claude", MaxPercent: 60}
+	srv := newTestServer(t, stateDir, "gemini", gemini)
+	srv.Config.Agents["claude"] = claude
+	srv.Runner = fr
 	// The Claude plan is full, which must not hold back the agy agent.
 	claudeDir := filepath.Join(stateDir, "usage", "claude")
 	if err := os.MkdirAll(claudeDir, 0o750); err != nil {
@@ -247,13 +218,15 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	// An image with an agy entrypoint whose command only passes flags (["-p"])
 	// still runs agy, not "-p", inside the usage check shell.
 	srv.Config.Agents["gemini-entrypoint"] = fleet.Agent{
-		Image:      "ghcr.io/example/agent-agy:latest",
-		CLI:        "agy",
-		Model:      "gemini-3-pro",
-		Command:    []string{"-p"},
-		Prompt:     "Fix it",
-		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		CLIs: []fleet.CLI{{
+			Image:      "ghcr.io/example/agent-agy:latest",
+			CLI:        "agy",
+			Model:      "gemini-3-pro",
+			Command:    []string{"-p"},
+			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		}},
+		Prompt: "Fix it",
 	}
 	report, code = googleReport(0.8, 0.01), 0
 	if err := dispatch("gemini-entrypoint"); err != nil {
@@ -270,22 +243,26 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	// Claude-on-agy and Gemini-on-agy (including names not starting with
 	// "gemini") check their own quota group independently.
 	srv.Config.Agents["agy-claude"] = fleet.Agent{
-		Image:      "ghcr.io/example/agent-agy:latest",
-		CLI:        "agy",
-		Model:      "claude-opus-5-5-medium",
-		Command:    []string{"agy", "-p"},
-		Prompt:     "Fix it",
-		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		CLIs: []fleet.CLI{{
+			Image:      "ghcr.io/example/agent-agy:latest",
+			CLI:        "agy",
+			Model:      "claude-opus-5-5-medium",
+			Command:    []string{"agy", "-p"},
+			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		}},
+		Prompt: "Fix it",
 	}
 	srv.Config.Agents["agy-orchestrator"] = fleet.Agent{
-		Image:      "ghcr.io/example/agent-agy:latest",
-		CLI:        "agy",
-		Model:      "Orchestrator (Neon)",
-		Command:    []string{"agy", "-p"},
-		Prompt:     "Fix it",
-		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		CLIs: []fleet.CLI{{
+			Image:      "ghcr.io/example/agent-agy:latest",
+			CLI:        "agy",
+			Model:      "Orchestrator (Neon)",
+			Command:    []string{"agy", "-p"},
+			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		}},
+		Prompt: "Fix it",
 	}
 
 	// Gemini Models at 99% blocks Orchestrator (Neon) but not Claude-on-agy.

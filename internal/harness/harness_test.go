@@ -9,9 +9,37 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
+
+// askServers has one tool, which ends the session.
+var askServers = []MCPServer{{
+	Name:         "hl-agents",
+	Command:      []string{"/run/hl-agents/bin/hl-agentd", "mcp", "ask_question"},
+	Tools:        []string{"ask_question"},
+	Instructions: "Ask when you're stuck.",
+	EndsSession:  []string{"ask_question"},
+}}
+
+// twoServers have three tools, two of which end the session.
+var twoServers = []MCPServer{
+	{
+		Name:         "one",
+		Command:      []string{"/bin/one", "serve"},
+		Tools:        []string{"a", "b"},
+		Instructions: "Use a or b.",
+		EndsSession:  []string{"b"},
+	},
+	{
+		Name:         "two",
+		Command:      []string{"/bin/two"},
+		Tools:        []string{"c"},
+		Instructions: "Use c.",
+		EndsSession:  []string{"c"},
+	},
+}
+
+const twoServersConfig = `{"mcpServers":{"one":{"args":["serve"],"command":"/bin/one"},"two":{"args":[],"command":"/bin/two"}}}`
 
 func TestLookup(t *testing.T) {
 	for _, name := range []string{"", Claude, Agy} {
@@ -32,7 +60,7 @@ func TestClaudeCommand(t *testing.T) {
 	if got := cli.SkillsPath(); got != "/root/.claude/skills" {
 		t.Errorf("SkillsPath() = %q", got)
 	}
-	if files, err := cli.GuestFiles(Options{Questions: true}); err != nil || len(files) != 0 {
+	if files, err := cli.GuestFiles(Options{MCPServers: askServers}); err != nil || len(files) != 0 {
 		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
 
@@ -58,12 +86,12 @@ func TestClaudeCommand(t *testing.T) {
 		t.Errorf("settings = %+v", settings)
 	}
 
-	got, err = cli.Command(base, "Fix #7", Options{Questions: true})
+	got, err = cli.Command(base, "Fix #7", Options{MCPServers: askServers})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 8 || !slices.Equal(got[:4], []string{"claude", "-p", "Fix #7", "--settings"}) ||
-		got[6] != "--append-system-prompt" || got[7] != question.Instructions {
+		got[6] != "--append-system-prompt" || got[7] != askServers[0].Instructions {
 		t.Fatalf("Command() = %q", got)
 	}
 	settings = claudeSettings(t, got[4])
@@ -83,11 +111,11 @@ func TestClaudeCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(mcp), &config); err != nil {
 		t.Fatal(err)
 	}
-	if s := config.MCPServers["hl-agents"]; len(config.MCPServers) != 1 || s.Command != "/run/hl-agents/bin/hl-agentd" || !slices.Equal(s.Args, []string{"mcp"}) {
+	if s := config.MCPServers["hl-agents"]; len(config.MCPServers) != 1 || s.Command != "/run/hl-agents/bin/hl-agentd" || !slices.Equal(s.Args, []string{"mcp", "ask_question"}) {
 		t.Errorf("mcp config = %+v", config)
 	}
 
-	got, err = cli.Command(base, "Fix #7", Options{UsagePlan: usage.PlanClaude, Questions: true})
+	got, err = cli.Command(base, "Fix #7", Options{UsagePlan: usage.PlanClaude, MCPServers: askServers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +197,7 @@ func TestClaudeCheck(t *testing.T) {
 		"flag as model":      {[]string{"claude"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},
 		"claude plan":        {[]string{"claude"}, Options{UsagePlan: usage.PlanClaude}, ""},
 		"other plan":         {[]string{"claude"}, Options{UsagePlan: "gemini"}, `can't report usage for plan "gemini"`},
-		"questions":          {[]string{"claude"}, Options{Questions: true}, ""},
+		"questions":          {[]string{"claude"}, Options{MCPServers: askServers}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := cli.Check(tc.command, tc.o)
@@ -263,7 +291,7 @@ func TestClaudeQuestionHook(t *testing.T) {
 		t.Skip("no sh")
 	}
 	cli, _ := Lookup(Claude)
-	got, err := cli.Command([]string{"claude", "-p"}, "Fix #7", Options{Questions: true, FinishFile: "/run/hl-agents/finish/finished"})
+	got, err := cli.Command([]string{"claude", "-p"}, "Fix #7", Options{MCPServers: askServers, FinishFile: "/run/hl-agents/finish/finished"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,6 +343,48 @@ func TestClaudeQuestionHook(t *testing.T) {
 	}
 }
 
+func TestClaudeTwoServers(t *testing.T) {
+	cli, _ := Lookup(Claude)
+	got, err := cli.Command([]string{"claude", "-p"}, "Fix #7", Options{MCPServers: twoServers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 8 || !slices.Equal(got[5:], []string{"--mcp-config=" + twoServersConfig, "--append-system-prompt", "Use a or b.\n\nUse c."}) {
+		t.Fatalf("Command() = %q, want both servers and their instructions", got)
+	}
+	var settings struct {
+		Hooks       struct{ PostToolUse []struct{ Matcher string } }
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(got[4]), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"mcp__one__a", "mcp__one__b", "mcp__two__c"}; !slices.Equal(settings.Permissions.Allow, want) {
+		t.Errorf("allowed tools = %q, want %q", settings.Permissions.Allow, want)
+	}
+	if h := settings.Hooks.PostToolUse; len(h) != 2 || h[0].Matcher != "mcp__one__b" || h[1].Matcher != "mcp__two__c" {
+		t.Errorf("PostToolUse hooks = %+v, want one for b and one for c", h)
+	}
+}
+
+func TestAgyTwoServers(t *testing.T) {
+	cli, _ := Lookup(Agy)
+	o := Options{MCPServers: twoServers}
+	files, err := cli.GuestFiles(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(files["/root/.gemini/config/mcp_config.json"]); got != twoServersConfig {
+		t.Errorf("mcp config = %s, want %s", got, twoServersConfig)
+	}
+	got, err := cli.Command([]string{"agy", "-p"}, "Fix #7", o)
+	want := []string{"agy", "-p", "Fix #7\n\nUse a or b.\n\nUse c.", "--dangerously-skip-permissions",
+		"--settings", `{"permissions":{"allow":["mcp(one/a)","mcp(one/b)","mcp(two/c)"]}}`}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Command() = %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestAgyCommand(t *testing.T) {
 	cli, _ := Lookup(Agy)
 	if got := cli.TranscriptPath(); got != "/root/.gemini/antigravity-cli/brain" {
@@ -326,7 +396,7 @@ func TestAgyCommand(t *testing.T) {
 	if files, err := cli.GuestFiles(Options{}); err != nil || len(files) != 0 {
 		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
-	files, err := cli.GuestFiles(Options{Questions: true})
+	files, err := cli.GuestFiles(Options{MCPServers: askServers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +413,7 @@ func TestAgyCommand(t *testing.T) {
 	if err := json.Unmarshal(rawMCP, &mcpConfig); err != nil {
 		t.Fatal(err)
 	}
-	if s := mcpConfig.MCPServers["hl-agents"]; len(mcpConfig.MCPServers) != 1 || s.Command != "/run/hl-agents/bin/hl-agentd" || !slices.Equal(s.Args, []string{"mcp"}) {
+	if s := mcpConfig.MCPServers["hl-agents"]; len(mcpConfig.MCPServers) != 1 || s.Command != "/run/hl-agents/bin/hl-agentd" || !slices.Equal(s.Args, []string{"mcp", "ask_question"}) {
 		t.Errorf("mcp config = %+v", mcpConfig)
 	}
 	base := []string{"agy", "-p"}
@@ -366,11 +436,11 @@ func TestAgyCommand(t *testing.T) {
 			}
 		})
 	}
-	got, err := cli.Command(base, "Fix #7", Options{Model: "gemini-3-pro", Questions: true})
+	got, err := cli.Command(base, "Fix #7", Options{Model: "gemini-3-pro", MCPServers: askServers})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantPrefix := []string{"agy", "-p", "Fix #7\n\n" + question.Instructions, "--dangerously-skip-permissions", "--model", "gemini-3-pro", "--settings"}
+	wantPrefix := []string{"agy", "-p", "Fix #7\n\n" + askServers[0].Instructions, "--dangerously-skip-permissions", "--model", "gemini-3-pro", "--settings"}
 	if len(got) != len(wantPrefix)+1 || !slices.Equal(got[:len(wantPrefix)], wantPrefix) {
 		t.Fatalf("Command(Questions) = %q", got)
 	}
@@ -383,11 +453,11 @@ func TestAgyCommand(t *testing.T) {
 	if !slices.Equal(settings.Permissions.Allow, []string{"mcp(hl-agents/ask_question)"}) {
 		t.Errorf("settings = %+v", settings)
 	}
-	got, err = cli.Command([]string{"agy", "--mode", "auto", "-p"}, "Fix #7", Options{Questions: true})
+	got, err = cli.Command([]string{"agy", "--mode", "auto", "-p"}, "Fix #7", Options{MCPServers: askServers})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantModePrefix := []string{"agy", "--mode", "auto", "-p", "Fix #7\n\n" + question.Instructions, "--settings"}
+	wantModePrefix := []string{"agy", "--mode", "auto", "-p", "Fix #7\n\n" + askServers[0].Instructions, "--settings"}
 	if len(got) != len(wantModePrefix)+1 || !slices.Equal(got[:len(wantModePrefix)], wantModePrefix) {
 		t.Fatalf("Command(--mode auto, Questions) = %q", got)
 	}
@@ -406,7 +476,7 @@ func TestAgyCommand(t *testing.T) {
 	if _, err := cli.Command(base, "", Options{}); err == nil || !strings.Contains(err.Error(), "needs a prompt") {
 		t.Errorf("Command() without a prompt = %v", err)
 	}
-	if _, err := cli.Command(base, "", Options{Questions: true}); err == nil || !strings.Contains(err.Error(), "needs a prompt") {
+	if _, err := cli.Command(base, "", Options{MCPServers: askServers}); err == nil || !strings.Contains(err.Error(), "needs a prompt") {
 		t.Errorf("Command(Questions) without a prompt = %v", err)
 	}
 }
@@ -428,10 +498,10 @@ func TestAgyCheck(t *testing.T) {
 		"model and --model=":        {[]string{"agy", "--model=x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
 		"flag as model":             {[]string{"agy", "-p"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},
 		"usage plan":                {[]string{"agy", "-p"}, Options{UsagePlan: usage.PlanClaude}, `can't report usage for plan "claude"`},
-		"questions":                 {[]string{"agy", "-p"}, Options{Questions: true}, ""},
+		"questions":                 {[]string{"agy", "-p"}, Options{MCPServers: askServers}, ""},
 		"--settings, no questions":  {[]string{"agy", "--settings", "{}", "-p"}, Options{}, ""},
-		"questions and --settings":  {[]string{"agy", "--settings", "{}", "-p"}, Options{Questions: true}, "must not pass --settings"},
-		"questions and --settings=": {[]string{"agy", "--settings={}", "-p"}, Options{Questions: true}, "must not pass --settings"},
+		"questions and --settings":  {[]string{"agy", "--settings", "{}", "-p"}, Options{MCPServers: askServers}, "must not pass --settings"},
+		"questions and --settings=": {[]string{"agy", "--settings={}", "-p"}, Options{MCPServers: askServers}, "must not pass --settings"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := cli.Check(tc.command, tc.o)

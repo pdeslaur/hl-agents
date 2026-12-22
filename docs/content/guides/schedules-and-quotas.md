@@ -11,10 +11,12 @@ A [usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) stops an 
 
 ```cue
 agents: "deps": {
-	image:      "ghcr.io/example/agent-claude:latest"
-	command:    ["claude"]
-	repos:      ["example/app"]
-	usageLimit: {plan: "claude", maxPercent: 60}
+	clis: [{
+		image:      "ghcr.io/example/agent-claude:latest"
+		command:    ["claude"]
+		usageLimit: {plan: "claude", maxPercent: 60}
+	}]
+	repos: ["example/app"]
 }
 ```
 
@@ -33,29 +35,33 @@ Agents with the same plan share its usage, and each can have its own `maxPercent
 
 ```cue
 agents: "triage": {
-	cli:        "agy"
-	image:      "ghcr.io/example/agent-agy:latest"
-	command:    ["agy", "-p"]
-	model:      "gemini-neon-medium"
-	repos:      ["example/app"]
-	oauth: {
-		hostPath:  "/var/lib/hl-agents/oauth/agy.json"
-		guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
-	}
-	usageLimit: {plan: "google", maxPercent: 60}
+	clis: [{
+		cli:     "agy"
+		image:   "ghcr.io/example/agent-agy:latest"
+		command: ["agy", "-p"]
+		model:   "gemini-neon-medium"
+		oauth: {
+			hostPath:  "/var/lib/hl-agents/oauth/agy.json"
+			guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+		}
+		usageLimit: {plan: "google", maxPercent: 60}
+	}]
+	repos: ["example/app"]
 }
 
 agents: "worker": {
-	cli:        "agy"
-	image:      "ghcr.io/example/agent-agy:latest"
-	command:    ["agy", "-p"]
-	model:      "claude-opus"
-	repos:      ["example/app"]
-	oauth: {
-		hostPath:  "/var/lib/hl-agents/oauth/agy.json"
-		guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
-	}
-	usageLimit: {plan: "google", maxPercent: 60}
+	clis: [{
+		cli:     "agy"
+		image:   "ghcr.io/example/agent-agy:latest"
+		command: ["agy", "-p"]
+		model:   "claude-opus"
+		oauth: {
+			hostPath:  "/var/lib/hl-agents/oauth/agy.json"
+			guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+		}
+		usageLimit: {plan: "google", maxPercent: 60}
+	}]
+	repos: ["example/app"]
 }
 ```
 

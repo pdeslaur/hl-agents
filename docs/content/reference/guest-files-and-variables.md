@@ -32,7 +32,7 @@ When [`questionIdentity`]({{< relref "/reference/configuration#agent" >}}) is se
 
 ### How the tool is served
 
-`hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`. The agent CLI starts `hl-agentd mcp` from it as the `hl-agents` MCP server over stdio (stdin and stdout). The image needs nothing installed, and the server opens no network connection and never reaches the host.
+`hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`. The agent CLI starts `hl-agentd mcp ask_question` from it as the `hl-agents` MCP server over stdio (stdin and stdout). The image needs nothing installed, and the server opens no network connection and never reaches the host.
 
 ### How each CLI is configured
 
@@ -69,30 +69,22 @@ The tool returns an error to the agent and writes nothing if any rule fails, if 
 
 On a valid call, the tool writes `/run/hl-agents/question/question.json` through a temporary file in the same directory and renames it into place so `hl-agentd` never reads a half-written file.
 
-## `HL_AGENTS_QUESTION_FILE`
-
-Set on issue runs when [`questionIdentity`]({{< relref "/reference/configuration#agent" >}}) is configured. Its value is `/run/hl-agents/question/question.md`.
-
-An agent can write a plain Markdown question without options to this path (the default instructions do not mention it). The `questionIdentity` token is never passed to the microVM.
-
 ## Question files and checks
 
 `hl-agentd` mounts a fresh per-run question folder at `/run/hl-agents/question`, polls it every 10 seconds while the run is active, and checks it once more when the run ends. Only the first valid question of a run is posted, always on the issue the run started for.
 
-### Precedence and watching
+### Watching
 
-- **`question.json` is checked before `question.md`.** A valid `question.json` is posted right away.
-- **An invalid `question.json` does not end the watch.** `hl-agentd` logs a warning once and keeps watching, so a corrected `question.json` or a `question.md` can still be posted.
-- **`question.md` requires two identical reads while the run is active** (or one read after the run ends), so write it to a temporary file and rename it.
-- **An unreadable `question.md` ends the watch for that run.** If reading `question.md` fails (for example, because it is larger than 8 KiB, not a regular file, or not valid UTF-8), `hl-agentd` ignores it and stops watching for the rest of the run.
+- **A valid `question.json` is posted right away.**
+- **An invalid `question.json` does not end the watch.** `hl-agentd` logs a warning once and keeps watching, so a corrected `question.json` can still be posted.
 
 ### Host-side checks
 
-Because the guest can write to `/run/hl-agents/question` directly without calling `ask_question`, `hl-agentd` treats both files as untrusted and ignores a question if:
+Because the guest can write to `/run/hl-agents/question` directly without calling `ask_question`, `hl-agentd` treats `question.json` as untrusted and ignores a question if:
 
 - the path is a symlink or anything other than a regular file
 - the file is larger than 8 KiB (`8192` bytes) or is not valid UTF-8
-- for `question.json`, the file is not a single JSON object with only `question`, `options` and `recommendation` (with no trailing data), or fails any [`ask_question`](#input-format) rule
+- the file is not a single JSON object with only `question`, `options` and `recommendation` (with no trailing data), or fails any [`ask_question`](#input-format) rule
 - any field contains the run's GitHub token
 
 ### Sanitizing

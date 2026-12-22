@@ -4,26 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 )
-
-type handlerTransport struct{ h http.Handler }
-
-func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	rec := httptest.NewRecorder()
-	t.h.ServeHTTP(rec, r)
-	return rec.Result(), nil
-}
 
 func newTestGitHub(h http.HandlerFunc) *github.Client {
 	return &github.Client{
 		APIURL:     "https://api.example",
-		HTTPClient: &http.Client{Transport: handlerTransport{h}},
+		HTTPClient: &http.Client{Transport: githubtest.Transport(h)},
 	}
 }
 

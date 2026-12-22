@@ -20,6 +20,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -115,8 +117,8 @@ type Server struct {
 	// only ask with it and a questionIdentity.
 	Questions *question.Store
 	// ToolBinary is hl-agentd's own binary on the host, a static Linux one.
-	// It's mounted read-only in the guest of a run with questions, to serve
-	// the question tool there. Questions are off without it.
+	// It's mounted read-only in the guest of a run with MCP tools, to serve
+	// them there. Questions are off without it.
 	ToolBinary string
 	// IssueAPI posts questions and reads answers. It defaults to GitHub.
 	IssueAPI question.API
@@ -600,9 +602,11 @@ var (
 
 type preparedRun struct {
 	agent fleet.Agent
-	repo  string
-	label string
-	cli   harness.CLI
+	// cliConfig is the entry of the agent's clis that the run uses.
+	cliConfig fleet.CLI
+	repo      string
+	label     string
+	cli       harness.CLI
 	// opts are what the agent's settings ask of its CLI.
 	opts    harness.Options
 	command []string
@@ -651,11 +655,15 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		return nil, fmt.Errorf("%w: repo %q not allowed for agent %q", errInvalidRequest, repo, req.Agent)
 	}
 
-	cmd := agent.Command
+	cliConfig, err := agent.CLI()
+	if err != nil {
+		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
+	}
+	cmd := cliConfig.Command
 	if len(req.Command) > 0 {
 		cmd = req.Command
 	}
-	cli, opts, err := agent.Harness()
+	cli, opts, err := agent.Harness(cliConfig)
 	if err == nil {
 		err = cli.Check(cmd, opts)
 	}
@@ -693,7 +701,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		agent.KeepOpen = false
 	}
 
-	opts.Model, err = s.checkUsage(ctx, req.Agent, agent, cmd)
+	opts.Model, err = s.checkUsage(ctx, req.Agent, cliConfig, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("agent %q: %w", req.Agent, err)
 	}
@@ -732,7 +740,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		Repo:      repo,
 		Status:    "running",
 		StartedAt: time.Now().UTC(),
-		Model:     agent.Model,
+		Model:     cliConfig.Model,
 	}
 	var tr *transcript.Run
 	if s.Config.StateDir != "" {
@@ -751,6 +759,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 
 	return &preparedRun{
 		agent:            agent,
+		cliConfig:        cliConfig,
 		repo:             repo,
 		label:            label,
 		cli:              cli,
@@ -802,17 +811,17 @@ func (s *Server) proxyURL(agent string) string {
 	return fmt.Sprintf("http://%s:x@%s:%d", agent, host, s.Config.ProxyPort)
 }
 
-// oauthMount is agent's sign-in token mount, nil when it has none.
-func oauthMount(agent fleet.Agent) *runner.Mount {
-	if agent.OAuth == nil || agent.OAuth.HostPath == "" || agent.OAuth.GuestPath == "" {
+// oauthMount is c's sign-in token mount, nil when it has none.
+func oauthMount(c fleet.CLI) *runner.Mount {
+	if c.OAuth == nil || c.OAuth.HostPath == "" || c.OAuth.GuestPath == "" {
 		return nil
 	}
 	// Shared label: microVMs of the same agent mount the file at the same
 	// time, so a private one would be taken from under the others.
 	return &runner.Mount{
 		Name:      "sign-in file",
-		HostPath:  path.Clean(agent.OAuth.HostPath),
-		GuestPath: path.Clean(agent.OAuth.GuestPath),
+		HostPath:  path.Clean(c.OAuth.HostPath),
+		GuestPath: path.Clean(c.OAuth.GuestPath),
 		ReadOnly:  true,
 		Relabel:   runner.RelabelShared,
 	}
@@ -964,11 +973,12 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}()
 	}
 
-	oauth := oauthMount(p.agent)
+	oauth := oauthMount(p.cliConfig)
 
 	opts := p.opts
-	// Questions are only on for a run that works on an issue.
-	opts.Questions = false
+	// p.opts has every tool the agent can get, but a run only gets those it needs.
+	opts.MCPServers = nil
+	var tools []tool.Tool
 	var usageDir string
 	if p.opts.UsagePlan != "" {
 		usageDir = usage.Dir(s.Config.StateDir, p.opts.UsagePlan)
@@ -980,13 +990,15 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	proxyURL := s.proxyURL(p.record.Agent)
 
-	var questionDir, toolBinary string
+	var questionDir string
 	q := s.openQuestions(ctx, p, ghToken)
 	if q != nil {
 		defer q.close(ctx)
 		questionDir = q.dir
-		toolBinary = s.ToolBinary
-		opts.Questions = true
+		tools = append(tools, askquestion.Tool)
+	}
+	if len(tools) > 0 {
+		opts.MCPServers = []harness.MCPServer{tool.Server(tools...)}
 	}
 
 	finishDir, err := s.openFinish(p)
@@ -1051,13 +1063,9 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		mounts = append(mounts, runner.Mount{
 			Name:      "question folder",
 			HostPath:  questionDir,
-			GuestPath: question.GuestDir,
+			GuestPath: askquestion.GuestDir,
 			Relabel:   runner.RelabelPrivate,
 		})
-		if extraEnv == nil {
-			extraEnv = map[string]string{}
-		}
-		extraEnv[question.EnvVar] = question.GuestFile
 	}
 	if findingsDir != "" {
 		mounts = append(mounts, runner.Mount{
@@ -1071,13 +1079,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}
 		extraEnv[findings.EnvVar] = findings.GuestFile
 	}
-	if toolBinary != "" {
+	if len(tools) > 0 {
 		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
 		// at the same time.
 		mounts = append(mounts, runner.Mount{
-			Name:      "question tool",
-			HostPath:  toolBinary,
-			GuestPath: question.ToolBinary,
+			Name:      "MCP tools",
+			HostPath:  s.ToolBinary,
+			GuestPath: tool.Binary,
 			ReadOnly:  true,
 			Relabel:   runner.RelabelNone,
 		})
@@ -1124,7 +1132,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	s.follow(ctx, p, q, findingsDir, ghToken, func(asked <-chan struct{}) (runner.RunResult, error) {
 		return s.Runner.Run(ctx, runner.RunRequest{
 			Label:         p.label,
-			Image:         p.agent.Image,
+			Image:         p.cliConfig.Image,
 			Command:       command,
 			WorkDir:       workDir,
 			MemoryMiB:     p.memoryMiB,

@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,8 +14,9 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -184,7 +186,7 @@ func (identMinter) Token(_ context.Context, _, identity string) (string, error) 
 	return "tok-" + identity, nil
 }
 
-// askRunner writes ask to the run's question file, unless it's empty.
+// askRunner asks ask with two options, unless it's empty.
 type askRunner struct {
 	mu   sync.Mutex
 	ask  string
@@ -210,14 +212,18 @@ func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRes
 	if onRun != nil {
 		onRun(req)
 	}
-	if m, ok := mountAt(req, question.GuestDir); ok {
+	if m, ok := mountAt(req, askquestion.GuestDir); ok {
 		switch {
 		case write != nil:
 			if err := write(m.HostPath); err != nil {
 				return runner.RunResult{}, err
 			}
 		case ask != "":
-			if err := os.WriteFile(filepath.Join(m.HostPath, question.FileName), []byte(ask), 0o644); err != nil {
+			raw, err := json.Marshal(askquestion.Draft{Question: ask, Options: []string{"Yes", "No"}, Recommendation: 1})
+			if err != nil {
+				return runner.RunResult{}, err
+			}
+			if err := writeJSON(string(raw))(m.HostPath); err != nil {
 				return runner.RunResult{}, err
 			}
 		}
@@ -257,7 +263,7 @@ func (s issueSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, 
 
 func questionAgent() fleet.Agent {
 	return fleet.Agent{
-		Image:            "ghcr.io/example/agent:latest",
+		CLIs:             []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}},
 		Repos:            []string{qRepo},
 		DailyCap:         10,
 		DailyAttempts:    2,
@@ -272,31 +278,21 @@ func questionAgent() fleet.Agent {
 // hl-agentd started again on it.
 func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *fakeIssues, r runner.Runner) *Server {
 	t.Helper()
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	store, err := question.Open(QuestionsFile(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Server{
-		Config: fleet.Config{
-			WorkDir:  filepath.Join(stateDir, "work"),
-			StateDir: stateDir,
-			Agents:   map[string]fleet.Agent{"worker": agent},
-		},
-		Runner:       r,
-		Quotas:       qs,
-		GitHubAuth:   identMinter{},
-		Questions:    store,
-		ToolBinary:   "/opt/hl-agents/bin/hl-agentd",
-		IssueAPI:     gh,
-		questionPoll: time.Hour,
-		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
-			return issueSource{gh}, nil
-		},
+	s := newTestServer(t, stateDir, "worker", agent)
+	s.Runner = r
+	s.GitHubAuth = identMinter{}
+	s.Questions = store
+	s.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
+	s.IssueAPI = gh
+	s.questionPoll = time.Hour
+	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+		return issueSource{gh}, nil
 	}
+	return s
 }
 
 func reconcileOnce(t *testing.T, s *Server) *RunRecord {
@@ -337,20 +333,17 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if strings.Contains(fmt.Sprint(req), "tok-asker") {
 		t.Error("the run request carries the questionIdentity token")
 	}
-	qMount, ok := mountAt(req, question.GuestDir)
+	qMount, ok := mountAt(req, askquestion.GuestDir)
 	if !ok {
 		t.Fatal("no question folder mounted")
 	}
-	if req.ExtraEnv[question.EnvVar] != question.GuestFile {
-		t.Errorf("%s = %q, want %q", question.EnvVar, req.ExtraEnv[question.EnvVar], question.GuestFile)
-	}
 	// The agent asks with the tool hl-agentd's binary serves in the guest,
 	// and learns when to ask from its system prompt, not its prompt.
-	if tool, ok := mountAt(req, question.ToolBinary); !ok || tool.HostPath != "/opt/hl-agents/bin/hl-agentd" || !tool.ReadOnly || tool.Relabel != runner.RelabelNone {
-		t.Errorf("tool binary mount = %+v (ok=%v)", tool, ok)
+	if bin, ok := mountAt(req, tool.Binary); !ok || bin.HostPath != "/opt/hl-agents/bin/hl-agentd" || !bin.ReadOnly || bin.Relabel != runner.RelabelNone {
+		t.Errorf("tool binary mount = %+v (ok=%v)", bin, ok)
 	}
 	if n := len(req.Command); n < 3 || !strings.HasPrefix(req.Command[n-3], "--mcp-config=") ||
-		req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != question.Instructions {
+		req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != askquestion.Instructions {
 		t.Errorf("command doesn't add the question tool: %q", req.Command)
 	}
 	if !strings.HasPrefix(req.Command[0], "Work on #42.") {
@@ -647,25 +640,15 @@ func TestQuestionEndsRun(t *testing.T) {
 }
 
 func TestQuestionRefused(t *testing.T) {
-	for name, tc := range map[string]struct {
-		ask   string
-		write func(dir string) error
-	}{
-		"symlink": {write: func(dir string) error {
-			secret := filepath.Join(dir, "..", "secret")
-			if err := os.WriteFile(secret, []byte("host secret"), 0o600); err != nil {
-				return err
-			}
-			return os.Symlink(secret, filepath.Join(dir, question.FileName))
-		}},
-		"too large":    {ask: strings.Repeat("a", question.MaxSize+1)},
-		"guest token":  {ask: "Is tok-runner the right token?"},
-		"only spaces":  {ask: " \n\t"},
-		"only control": {ask: "\x00\x01"},
+	for name, ask := range map[string]string{
+		"too large":    strings.Repeat("a", askquestion.MaxSize+1),
+		"guest token":  "Is tok-runner the right token?",
+		"only spaces":  " \n\t",
+		"only control": "\x00\x01",
 	} {
 		t.Run(name, func(t *testing.T) {
 			gh := newFakeIssues()
-			r := &askRunner{ask: tc.ask, write: tc.write}
+			r := &askRunner{ask: ask}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 			reconcileOnce(t, srv)
 			if posts, _ := gh.snapshot(); len(posts) != 0 {
@@ -697,8 +680,8 @@ func TestQuestionsOff(t *testing.T) {
 			}
 			reconcileOnce(t, srv)
 			runs := r.runs()
-			_, hasQ := mountAt(runs[0], question.GuestDir)
-			_, hasTool := mountAt(runs[0], question.ToolBinary)
+			_, hasQ := mountAt(runs[0], askquestion.GuestDir)
+			_, hasTool := mountAt(runs[0], tool.Binary)
 			if len(runs) != 1 || hasQ || hasTool ||
 				slices.Contains(runs[0].Command, "--append-system-prompt") || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
 				t.Fatalf("runs = %+v, want one without a question folder, tool or instructions", runs)
@@ -717,8 +700,8 @@ func TestQuestionsOff(t *testing.T) {
 			t.Fatal(err)
 		}
 		runs := r.runs()
-		_, hasQ := mountAt(runs[0], question.GuestDir)
-		_, hasTool := mountAt(runs[0], question.ToolBinary)
+		_, hasQ := mountAt(runs[0], askquestion.GuestDir)
+		_, hasTool := mountAt(runs[0], tool.Binary)
 		if hasQ || hasTool || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
 			t.Fatal("a run without an issue got a question folder or tool")
 		}
@@ -728,15 +711,10 @@ func TestQuestionsOff(t *testing.T) {
 func isMCPConfig(arg string) bool { return strings.HasPrefix(arg, "--mcp-config") }
 
 // writeJSON returns a write func for askRunner that writes content to the
-// run's question.json, and md, if set, to its question.md.
-func writeJSON(content, md string) func(dir string) error {
+// run's question.json.
+func writeJSON(content string) func(dir string) error {
 	return func(dir string) error {
-		if md != "" {
-			if err := os.WriteFile(filepath.Join(dir, question.FileName), []byte(md), 0o644); err != nil {
-				return err
-			}
-		}
-		return os.WriteFile(filepath.Join(dir, question.JSONFileName), []byte(content), 0o644)
+		return os.WriteFile(filepath.Join(dir, askquestion.JSONFileName), []byte(content), 0o644)
 	}
 }
 
@@ -749,8 +727,7 @@ const optionsJSON = `{
 func TestQuestionWithOptions(t *testing.T) {
 	stateDir := t.TempDir()
 	gh := newFakeIssues()
-	// question.json is read before question.md.
-	r := &askRunner{write: writeJSON(optionsJSON, "Ignored?")}
+	r := &askRunner{write: writeJSON(optionsJSON)}
 	srv := newQuestionServer(t, stateDir, questionAgent(), gh, r)
 	reconcileOnce(t, srv)
 
@@ -766,9 +743,6 @@ func TestQuestionWithOptions(t *testing.T) {
 		if !strings.Contains(posts[0], want) {
 			t.Errorf("comment doesn't have %q:\n%s", want, posts[0])
 		}
-	}
-	if strings.Contains(posts[0], "Ignored?") {
-		t.Errorf("question.md posted too:\n%s", posts[0])
 	}
 
 	// The options outlive a restart, to read the answer by number.
@@ -792,7 +766,7 @@ func TestQuestionWithOptionsAnsweredFreely(t *testing.T) {
 	} {
 		t.Run(answer, func(t *testing.T) {
 			gh := newFakeIssues()
-			r := &askRunner{write: writeJSON(optionsJSON, "")}
+			r := &askRunner{write: writeJSON(optionsJSON)}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
 			reconcileOnce(t, srv)
 			r.write = nil
@@ -805,51 +779,112 @@ func TestQuestionWithOptionsAnsweredFreely(t *testing.T) {
 	}
 }
 
-func TestQuestionWithOptionsPostedAtOnce(t *testing.T) {
-	// A question.json is posted on its first read while the run is going,
-	// and a question.md on its second.
-	for name, write := range map[string]struct {
-		write func(dir string) error
-		reads int
+func TestQuestionPostedAtFirstValidRead(t *testing.T) {
+	gh := newFakeIssues()
+	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, &askRunner{})
+	q := &questionRun{s: srv, agentName: "worker", agent: questionAgent(), repo: qRepo, issue: qIssue, dir: t.TempDir()}
+	for _, step := range []struct {
+		content string
+		posts   int
 	}{
-		"question.json": {writeJSON(optionsJSON, ""), 1},
-		"question.md": {func(dir string) error {
-			return os.WriteFile(filepath.Join(dir, question.FileName), []byte("Which flag?"), 0o644)
-		}, 2},
+		{`not json`, 0},
+		{optionsJSON, 1},
 	} {
-		t.Run(name, func(t *testing.T) {
-			gh := newFakeIssues()
-			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, &askRunner{})
-			q := &questionRun{s: srv, agentName: "worker", agent: questionAgent(), repo: qRepo, issue: qIssue, dir: t.TempDir()}
-			if err := write.write(q.dir); err != nil {
-				t.Fatal(err)
-			}
-			for i := 1; i <= write.reads; i++ {
-				if posts, _ := gh.snapshot(); len(posts) != 0 {
-					t.Fatalf("posted after %d reads, want %d", i-1, write.reads)
-				}
-				q.check(context.Background(), false)
-			}
-			if posts, _ := gh.snapshot(); len(posts) != 1 {
-				t.Fatalf("posts after %d reads = %d, want 1", write.reads, len(posts))
-			}
-		})
+		if err := writeJSON(step.content)(q.dir); err != nil {
+			t.Fatal(err)
+		}
+		q.check(context.Background())
+		if posts, _ := gh.snapshot(); len(posts) != step.posts {
+			t.Fatalf("posts after reading %q = %d, want %d", step.content, len(posts), step.posts)
+		}
 	}
+}
+
+func TestQuestionMarkdownFileIgnored(t *testing.T) {
+	gh := newFakeIssues()
+	r := &askRunner{write: func(dir string) error {
+		return os.WriteFile(filepath.Join(dir, "question.md"), []byte("Which flag?"), 0o644)
+	}}
+	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
+	reconcileOnce(t, srv)
+	if posts, _ := gh.snapshot(); len(posts) != 0 {
+		t.Errorf("posts = %q, want none", posts)
+	}
+	if q, ok := srv.Questions.Get(qRepo, qIssue); ok {
+		t.Errorf("saved question = %+v, want none", q)
+	}
+	if got, ok := r.runs()[0].ExtraEnv["HL_AGENTS_QUESTION_FILE"]; ok {
+		t.Errorf("HL_AGENTS_QUESTION_FILE = %q, want it unset", got)
+	}
+}
+
+// TestSavedQuestionWithoutOptions covers questions saved by a version of
+// hl-agentd that let agents ask without options.
+func TestSavedQuestionWithoutOptions(t *testing.T) {
+	const saved = `[{"agent": "worker", "repo": "example/app", "issue": 42, "nonce": "n1", "createdAt": "2026-12-19T10:00:00Z", %s}]`
+	start := func(t *testing.T, gh *fakeIssues, fields string) *Server {
+		t.Helper()
+		stateDir := t.TempDir()
+		path := QuestionsFile(stateDir)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, fmt.Appendf(nil, saved, fields), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return newQuestionServer(t, stateDir, questionAgent(), gh, &askRunner{})
+	}
+	answer := func(t *testing.T, gh *fakeIssues, srv *Server) {
+		t.Helper()
+		gh.comment("octocat", "OWNER", "/answer 2 flags")
+		if rec := reconcileOnce(t, srv); rec == nil {
+			t.Fatal("the answer started no run")
+		}
+		_, body := gh.snapshot()
+		for _, want := range []string{"> Which flag?\n", "> 2 flags\n"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("issue body doesn't have %q:\n%s", want, body)
+			}
+		}
+	}
+
+	t.Run("not posted", func(t *testing.T) {
+		gh := newFakeIssues()
+		srv := start(t, gh, `"text": "Which flag?"`)
+		if rec := reconcileOnce(t, srv); rec != nil {
+			t.Fatalf("sweep with an open question started %+v", rec)
+		}
+		posts, _ := gh.snapshot()
+		if len(posts) != 1 || !strings.Contains(posts[0], "\n\nWhich flag?\n\n") || strings.Contains(posts[0], "/answer <number>") {
+			t.Fatalf("posts = %q, want one with the question and no options", posts)
+		}
+		answer(t, gh, srv)
+	})
+
+	t.Run("posted", func(t *testing.T) {
+		gh := newFakeIssues()
+		c := gh.add("hl-agents[bot]", "NONE", question.CommentBody(question.Question{Agent: "worker", Nonce: "n1", Text: "Which flag?"}))
+		srv := start(t, gh, fmt.Sprintf(`"commentId": %d, "commentUrl": %q, "postedAt": %q`, c.ID, c.HTMLURL, c.CreatedAt.Format(time.RFC3339Nano)))
+		answer(t, gh, srv)
+		if posts, _ := gh.snapshot(); len(posts) != 0 {
+			t.Errorf("posts = %q, want none: the question was posted already", posts)
+		}
+	})
 }
 
 func TestQuestionWithOptionsRefused(t *testing.T) {
 	for name, write := range map[string]func(dir string) error{
-		"malformed":                writeJSON(`{"question": "Q?", "options": ["a",`, ""),
-		"too many options":         writeJSON(`{"question": "Q?", "options": ["a", "b", "c", "d", "e", "f"], "recommendation": 1}`, ""),
-		"bad recommendation":       writeJSON(`{"question": "Q?", "options": ["a", "b"], "recommendation": 3}`, ""),
-		"guest token in an option": writeJSON(`{"question": "Q?", "options": ["a", "use tok-runner"], "recommendation": 1}`, ""),
-		"option left empty":        writeJSON(`{"question": "Q?", "options": ["a", "\u0000"], "recommendation": 1}`, ""),
+		"malformed":                writeJSON(`{"question": "Q?", "options": ["a",`),
+		"too many options":         writeJSON(`{"question": "Q?", "options": ["a", "b", "c", "d", "e", "f"], "recommendation": 1}`),
+		"bad recommendation":       writeJSON(`{"question": "Q?", "options": ["a", "b"], "recommendation": 3}`),
+		"guest token in an option": writeJSON(`{"question": "Q?", "options": ["a", "use tok-runner"], "recommendation": 1}`),
+		"option left empty":        writeJSON(`{"question": "Q?", "options": ["a", "\u0000"], "recommendation": 1}`),
 		"symlink": func(dir string) error {
 			secret := filepath.Join(dir, "..", "secret.json")
 			if err := os.WriteFile(secret, []byte(optionsJSON), 0o600); err != nil {
 				return err
 			}
-			return os.Symlink(secret, filepath.Join(dir, question.JSONFileName))
+			return os.Symlink(secret, filepath.Join(dir, askquestion.JSONFileName))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -865,29 +900,18 @@ func TestQuestionWithOptionsRefused(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("question.md still read", func(t *testing.T) {
-		gh := newFakeIssues()
-		r := &askRunner{write: writeJSON(`not json`, "Which flag?")}
-		srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
-		reconcileOnce(t, srv)
-		posts, _ := gh.snapshot()
-		if len(posts) != 1 || !strings.Contains(posts[0], "Which flag?") || strings.Contains(posts[0], "/answer <number>") {
-			t.Fatalf("posts = %q, want the question.md", posts)
-		}
-	})
 }
 
 func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	stateDir := t.TempDir()
 	gh := newFakeIssues()
 	agent := questionAgent()
-	agent.CLI = "agy"
-	agent.Command = []string{"agy", "-p"}
+	agent.CLIs[0].CLI = "agy"
+	agent.CLIs[0].Command = []string{"agy", "-p"}
 
 	var seenMCP string
 	r := &askRunner{
-		write: writeJSON(optionsJSON, ""),
+		write: writeJSON(optionsJSON),
 		onRun: func(req runner.RunRequest) {
 			if m, ok := mountAt(req, "/root/.gemini/config/mcp_config.json"); ok {
 				raw, err := os.ReadFile(m.HostPath)
@@ -906,18 +930,18 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	}
 
 	req := r.runs()[0]
-	if tool, ok := mountAt(req, question.ToolBinary); !ok || tool.HostPath != "/opt/hl-agents/bin/hl-agentd" {
-		t.Errorf("tool binary mount = %+v (ok=%v)", tool, ok)
+	if bin, ok := mountAt(req, tool.Binary); !ok || bin.HostPath != "/opt/hl-agents/bin/hl-agentd" {
+		t.Errorf("tool binary mount = %+v (ok=%v)", bin, ok)
 	}
 	if req.Close == nil {
 		t.Error("Close channel is nil, want host-side close on question")
 	}
-	if !strings.Contains(seenMCP, `"hl-agents"`) || !strings.Contains(seenMCP, question.ToolBinary) {
+	if !strings.Contains(seenMCP, `"hl-agents"`) || !strings.Contains(seenMCP, tool.Binary) || !strings.Contains(seenMCP, `["mcp","ask_question"]`) {
 		t.Errorf("mounted mcp_config.json = %q", seenMCP)
 	}
 	if len(req.Command) != 6 || req.Command[0] != "agy" || req.Command[1] != "-p" ||
 		!strings.HasPrefix(req.Command[2], "Work on #42.") ||
-		!strings.HasSuffix(req.Command[2], "\n\n"+question.Instructions) ||
+		!strings.HasSuffix(req.Command[2], "\n\n"+askquestion.Instructions) ||
 		req.Command[3] != "--dangerously-skip-permissions" ||
 		req.Command[4] != "--settings" || !strings.Contains(req.Command[5], "mcp(hl-agents/ask_question)") {
 		t.Errorf("command = %q", req.Command)

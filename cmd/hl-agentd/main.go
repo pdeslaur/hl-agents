@@ -1,7 +1,7 @@
 // Command hl-agentd dispatches ephemeral krun microVM sessions inside the
 // local Rex Server.
 //
-// In a microVM, `hl-agentd mcp` serves the agent's question tool over stdio.
+// In a microVM, `hl-agentd mcp <tool>...` serves the agent's MCP tools over stdio.
 package main
 
 import (
@@ -21,6 +21,8 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/mcptools"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -42,8 +44,8 @@ type envConfig struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == question.ToolCommand {
-		serveTool()
+	if len(os.Args) > 1 && os.Args[1] == tool.Subcommand {
+		serveTools(os.Args[2:])
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -53,7 +55,7 @@ func main() {
 	var env envConfig
 	envconfig.MustProcess(ctx, &env)
 
-	cfg, err := fleet.LoadConfig(env.FleetConfig)
+	cfg, err := loadConfig(ctx, env.FleetConfig)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -162,13 +164,24 @@ func main() {
 	_ = apiSrv.Shutdown(shutCtx)
 }
 
-// serveTool serves the question tool on stdin and stdout, in the guest. It
-// reads no config and opens no connection: it only writes the question file.
-func serveTool() {
-	if err := question.ServeTool(os.Stdin, os.Stdout, question.GuestDir); err != nil {
+// serveTools serves the tools called names, in the guest. It reads no config.
+func serveTools(names []string) {
+	if err := mcptools.Serve(context.Background(), names); err != nil {
 		fmt.Fprintf(os.Stderr, "hl-agentd mcp: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// loadConfig is fleet.LoadConfig, and logs the agents that won't run.
+func loadConfig(ctx context.Context, fleetPath string) (fleet.Config, error) {
+	cfg, err := fleet.LoadConfig(fleetPath)
+	for name, a := range cfg.Skipped {
+		clog.FromContext(ctx).Error("not running agent: can't read its settings, apply it again", "agent", name, "err", a.Err)
+	}
+	for name := range cfg.Outdated {
+		clog.FromContext(ctx).Error("not running agent: its config is outdated, apply it again", "agent", name)
+	}
+	return cfg, err
 }
 
 // watchConfig reloads agent definitions immediately on SIGHUP (triggered by
@@ -186,7 +199,7 @@ func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) 
 		if !force && fp == lastFP {
 			return
 		}
-		cfg, err := fleet.LoadConfig(fleetPath)
+		cfg, err := loadConfig(ctx, fleetPath)
 		if err != nil {
 			log.Error("reload agent config failed", "err", err)
 			return

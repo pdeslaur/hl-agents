@@ -13,11 +13,25 @@ type Options struct {
 	Model string
 	// UsagePlan is the subscription whose usage the run reports to usage.GuestDir, none when it's empty.
 	UsagePlan string
-	// Questions gives the run the question tool and adds question.Instructions to its prompt.
-	Questions bool
+	// MCPServers are the MCP servers the run gets.
+	MCPServers []MCPServer
 	// FinishFile is a guest path that the CLI creates when it has nothing left to do, and removes when it
 	// starts working again. It reports nothing when it's empty. See runner.FinishGuestFile.
 	FinishFile string
+}
+
+// MCPServer is an MCP server that the CLI starts in the guest and talks to over stdio.
+type MCPServer struct {
+	Name string
+	// Command is the server's program and its arguments.
+	Command []string
+	// Tools are the tools the agent can call without asking for permission.
+	Tools []string
+	// Instructions tell the agent when to use the tools. They're added to its prompt.
+	Instructions string
+	// EndsSession are the tools that end the run once they succeed. agy can't do that, so Instructions must
+	// also tell the agent to stop.
+	EndsSession []string
 }
 
 // CLI is one agent CLI.

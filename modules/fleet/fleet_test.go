@@ -35,16 +35,18 @@ func TestRender(t *testing.T) {
 		TranscriptRetentionDays: 30,
 		Agents: map[string]Agent{
 			"homelab-sweeper": {
-				Image:    "ghcr.io/pdeslaur/agent-claude:latest",
-				Command:  []string{"claude"},
+				CLIs: []CLI{{
+					Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+					Command: []string{"claude"},
+					OAuth: &OAuthMount{
+						HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
+						GuestPath: "/root/.claude/.credentials.json",
+					},
+				}},
 				Repos:    []string{"pdeslaur/homelab"},
 				TTL:      "30m",
 				DailyCap: 5,
 				KeepOpen: true,
-				OAuth: &OAuthMount{
-					HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
-					GuestPath: "/root/.claude/.credentials.json",
-				},
 			},
 		},
 	}
@@ -270,7 +272,7 @@ func TestRenderRejectsInvalidPromptTemplate(t *testing.T) {
 		Home: "/var/lib/hl-agents",
 		Agents: map[string]Agent{
 			"broken": {
-				Image:  "ghcr.io/pdeslaur/agent-claude:latest",
+				CLIs:   []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
 				Prompt: "Hello {{.Issue.Title",
 			},
 		},
@@ -290,12 +292,15 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 		"same as stsIdentity": {Agent{STSIdentity: "agents", QuestionIdentity: "agents", Trigger: trigger}, "must differ from stsIdentity"},
 		"without a trigger":   {Agent{STSIdentity: "agents", QuestionIdentity: "questions"}, "needs a githubIssues trigger"},
 		"valid":               {Agent{STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
-		"agy valid":           {Agent{CLI: "agy", Command: []string{"agy", "-p"}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
-		"agy with --settings": {Agent{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, "must not pass --settings"},
+		"agy valid":           {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
+		"agy with --settings": {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, "must not pass --settings"},
 		"off":                 {Agent{STSIdentity: "agents"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tc.agent.Image = "ghcr.io/pdeslaur/agent-claude:latest"
+			if tc.agent.CLIs == nil {
+				tc.agent.CLIs = []CLI{{}}
+			}
+			tc.agent.CLIs[0].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			tc.agent.Prompt = "Fix it"
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
@@ -325,7 +330,7 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 		"off":                 {Agent{STSIdentity: "agents", Trigger: pathsTrigger}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tc.agent.Image = "ghcr.io/pdeslaur/agent-claude:latest"
+			tc.agent.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}
 			tc.agent.Prompt = "Audit {{.Data.Path}}"
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
@@ -343,26 +348,30 @@ func TestRenderChecksCLI(t *testing.T) {
 		agent Agent
 		want  string
 	}{
-		"no model":            {Agent{Command: []string{"claude", "--model", "opus"}}, ""},
-		"model":               {Agent{Model: "opus", Command: []string{"claude"}}, ""},
-		"claude family":       {Agent{Model: "claude-opus", Command: []string{"claude"}}, ""},
-		"unknown family":      {Agent{Model: "claude-opsu", Command: []string{"claude"}}, "unknown Claude model"},
-		"claude cli":          {Agent{CLI: "claude", Model: "claude-opus-5-5"}, ""},
-		"model and --model":   {Agent{Model: "opus", Command: []string{"claude", "--model", "sonnet"}}, "must not choose one with --model"},
-		"model and --model=":  {Agent{Model: "opus", Command: []string{"claude", "--model=sonnet"}}, "must not choose one with --model"},
-		"unknown cli":         {Agent{CLI: "gemini", Model: "gemini"}, `unknown cli "gemini"`},
-		"unknown cli alone":   {Agent{CLI: "gemini"}, `unknown cli "gemini"`},
-		"agy cli":             {Agent{CLI: "agy", Model: "gemini-3-pro", Command: []string{"agy", "-p"}}, ""},
-		"agy without -p":      {Agent{CLI: "agy", Command: []string{"agy"}}, "ends with -p"},
-		"agy usage plan":      {Agent{CLI: "agy", Command: []string{"agy", "-p"}, UsageLimit: &UsageLimit{Plan: "claude", MaxPercent: 50}}, `can't report usage`},
-		"agy google plan":     {Agent{CLI: "agy", Command: []string{"agy", "-p"}, UsageLimit: &UsageLimit{Plan: "google", MaxPercent: 50}}, ""},
-		"claude google plan":  {Agent{CLI: "claude", UsageLimit: &UsageLimit{Plan: "google", MaxPercent: 50}}, `plan "google" needs cli "agy"`},
-		"default google plan": {Agent{UsageLimit: &UsageLimit{Plan: "google", MaxPercent: 50}}, `plan "google" needs cli "agy"`},
-		"flag as model":       {Agent{Model: "--dangerously-skip-permissions"}, "must not start with -"},
-		"other usage plan":    {Agent{UsageLimit: &UsageLimit{Plan: "gemini", MaxPercent: 50}}, `can't report usage for plan "gemini"`},
+		"no clis":             {Agent{}, "exactly one entry, not 0"},
+		"two clis":            {Agent{CLIs: []CLI{{}, {}}}, "exactly one entry, not 2"},
+		"no model":            {Agent{CLIs: []CLI{{Command: []string{"claude", "--model", "opus"}}}}, ""},
+		"model":               {Agent{CLIs: []CLI{{Model: "opus", Command: []string{"claude"}}}}, ""},
+		"claude family":       {Agent{CLIs: []CLI{{Model: "claude-opus", Command: []string{"claude"}}}}, ""},
+		"unknown family":      {Agent{CLIs: []CLI{{Model: "claude-opsu", Command: []string{"claude"}}}}, "unknown Claude model"},
+		"claude cli":          {Agent{CLIs: []CLI{{CLI: "claude", Model: "claude-opus-5-5"}}}, ""},
+		"model and --model":   {Agent{CLIs: []CLI{{Model: "opus", Command: []string{"claude", "--model", "sonnet"}}}}, "must not choose one with --model"},
+		"model and --model=":  {Agent{CLIs: []CLI{{Model: "opus", Command: []string{"claude", "--model=sonnet"}}}}, "must not choose one with --model"},
+		"unknown cli":         {Agent{CLIs: []CLI{{CLI: "gemini", Model: "gemini"}}}, `unknown cli "gemini"`},
+		"unknown cli alone":   {Agent{CLIs: []CLI{{CLI: "gemini"}}}, `unknown cli "gemini"`},
+		"agy cli":             {Agent{CLIs: []CLI{{CLI: "agy", Model: "gemini-3-pro", Command: []string{"agy", "-p"}}}}, ""},
+		"agy without -p":      {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy"}}}}, "ends with -p"},
+		"agy usage plan":      {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}, UsageLimit: &UsageLimit{Plan: "claude", MaxPercent: 50}}}}, `can't report usage`},
+		"agy google plan":     {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}, UsageLimit: &UsageLimit{Plan: "google", MaxPercent: 50}}}}, ""},
+		"claude google plan":  {Agent{CLIs: []CLI{{CLI: "claude", UsageLimit: &UsageLimit{Plan: "google", MaxPercent: 50}}}}, `plan "google" needs cli "agy"`},
+		"default google plan": {Agent{CLIs: []CLI{{UsageLimit: &UsageLimit{Plan: "google", MaxPercent: 50}}}}, `plan "google" needs cli "agy"`},
+		"flag as model":       {Agent{CLIs: []CLI{{Model: "--dangerously-skip-permissions"}}}, "must not start with -"},
+		"other usage plan":    {Agent{CLIs: []CLI{{UsageLimit: &UsageLimit{Plan: "gemini", MaxPercent: 50}}}}, `can't report usage for plan "gemini"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tc.agent.Image = "ghcr.io/pdeslaur/agent-claude:latest"
+			for i := range tc.agent.CLIs {
+				tc.agent.CLIs[i].Image = "ghcr.io/pdeslaur/agent-claude:latest"
+			}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
@@ -385,7 +394,7 @@ func TestRenderChecksSkills(t *testing.T) {
 		"path name":   {map[string]map[string]string{"../issue": {"SKILL.md": "x"}}, `"../issue" is not a plain name`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{Image: "ghcr.io/pdeslaur/agent-claude:latest", Skills: tc.skills}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, Skills: tc.skills}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
@@ -410,7 +419,7 @@ func TestRenderChecksMemory(t *testing.T) {
 		t.Run(memory, func(t *testing.T) {
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {Image: "ghcr.io/pdeslaur/agent-claude:latest", Memory: memory}}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, Memory: memory}}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Errorf("Render() err = %v, want %q", err, want)
@@ -446,7 +455,7 @@ func TestRenderChecksTrigger(t *testing.T) {
 		"bad maxCommits": {&Trigger{GitHubPRs: &GitHubPRsTrigger{MaxCommits: -1}}, "maxCommits must be positive"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{Image: "ghcr.io/pdeslaur/agent-claude:latest", Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
@@ -458,7 +467,8 @@ func TestRenderChecksTrigger(t *testing.T) {
 	}
 }
 
-func TestGitHubPRsTriggerCUESchema(t *testing.T) {
+func cueModule(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(filepath.Join(dir, "cue.mod", "pkg", "github.com", "pdeslaur", "hl"), hl.CUE); err != nil {
 		t.Fatalf("copy hl CUE: %v", err)
@@ -473,8 +483,26 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fleet.cue"), src, 0o644); err != nil {
 		t.Fatalf("write fleet.cue: %v", err)
 	}
+	return dir
+}
 
-	def := moduletest.Definition(t, dir, "#GitHubPRsTrigger")
+func TestFleetCUESchemaArtifacts(t *testing.T) {
+	artifact := `{url: "https://example.com/a.tar.gz", sha256: "` + strings.Repeat("a", 64) + `", extract: "a"}`
+	def := moduletest.Definition(t, cueModule(t), "#Fleet")
+
+	rex := def.Unify(def.Context().CompileString(`{rex: ` + artifact + `}`))
+	if err := rex.Validate(); err != nil {
+		t.Errorf("validate rex: got %v, want no error", err)
+	}
+
+	dispatcher := def.Unify(def.Context().CompileString(`{dispatcher: ` + artifact + `}`))
+	if err := dispatcher.Validate(); err == nil || !strings.Contains(err.Error(), "dispatcher: field not allowed") {
+		t.Errorf("validate dispatcher: got %v, want \"dispatcher: field not allowed\"", err)
+	}
+}
+
+func TestGitHubPRsTriggerCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#GitHubPRsTrigger")
 
 	var defCfg GitHubPRsTrigger
 	if err := def.Decode(&defCfg); err != nil {
