@@ -1,6 +1,6 @@
 ---
 title: Security limits
-weight: 4
+weight: 8
 ---
 
 This page lists what a microVM can reach and every known limit of hl-agents' isolation. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the overview and how to reduce the risk.

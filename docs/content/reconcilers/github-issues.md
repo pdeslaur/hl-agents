@@ -1,6 +1,8 @@
 ---
 title: GitHub issues
 weight: 2
+aliases:
+  - /guides/github-issues/
 ---
 
 The GitHub issues reconciler picks open issues that match your filters, one at a time, and runs an agent on a new `agent/issue-<n>` branch so it can open a pull request.
@@ -63,5 +65,5 @@ agents: "issues": {
 ## Reference
 
 - [`#GitHubIssuesTrigger`]({{< relref "/reference/configuration#githubissuestrigger" >}}) for filter options (`label`, `excludeLabels`, `authors`, `any`, `includeBlocked`)
-- [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the template fields available in `prompt`
+- [Prompt variables]({{< relref "/reference/prompt-variables#github-issues" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

@@ -28,7 +28,7 @@ agents: "deps": {
 
 **Without a `trigger`, use one repository per scheduled agent.** A schedule can't choose between several, so with more than one repository the run gets an empty `/work` and no GitHub token. To work across repositories or only run when there is work, add a [`trigger`]({{< relref "/reconcilers/how-reconcilers-work" >}}).
 
-**`hl-agentd` adds `prompt` to the end of `command`.** See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the template fields it can use.
+**`hl-agentd` adds `prompt` to the end of `command`.** See [Prompt variables]({{< relref "/reference/prompt-variables#without-a-trigger" >}}) for the variables it can use.
 
 ## 2. Apply the config
 

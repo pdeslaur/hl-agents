@@ -1,6 +1,6 @@
 ---
 title: hl-agentctl
-weight: 2
+weight: 6
 ---
 
 `hl-agentctl` is the command line for `hl-agentd`. Use it on the host to list agents and runs, and to start runs.

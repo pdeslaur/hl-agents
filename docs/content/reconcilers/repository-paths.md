@@ -1,6 +1,8 @@
 ---
 title: Repository paths
 weight: 5
+aliases:
+  - /guides/github-paths/
 ---
 
 The repository paths reconciler picks one folder that changed since its last audit and runs an agent on a fresh copy of the default branch to audit it.
@@ -76,5 +78,5 @@ Filed issues carry the managed label `hl:<agent>:<path>` (shortened with a hash 
 
 - [`#GitHubPathsTrigger`]({{< relref "/reference/configuration#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/configuration#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
 - [Guest files and variables]({{< relref "/reference/guest-files-and-variables#hl_agents_findings_file" >}}) for `/run/hl-agents/findings`, `findings.json` format and limits, `prior.json` and `HL_AGENTS_FINDINGS_FILE`
-- [Write the prompt]({{< relref "/guides/github-paths#write-the-prompt" >}}) for the template fields available in `prompt`
+- [Prompt variables]({{< relref "/reference/prompt-variables#repository-paths" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`
