@@ -76,7 +76,7 @@ Filed issues carry the managed label `hl:<agent>:<path>` (shortened with a hash 
 
 ## Reference
 
-- [`#GitHubPathsTrigger`]({{< relref "/reference/configuration#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/configuration#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
+- [`#GitHubPathsTrigger`]({{< relref "/reference/triggers#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/configuration#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
 - [Guest files and variables]({{< relref "/reference/guest-files-and-variables#hl_agents_findings_file" >}}) for `/run/hl-agents/findings`, `findings.json` format and limits, `prior.json` and `HL_AGENTS_FINDINGS_FILE`
 - [Prompt variables]({{< relref "/reference/prompt-variables#repository-paths" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

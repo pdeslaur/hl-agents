@@ -37,7 +37,7 @@ agents: "deps": {
 
 **The next interval starts when a scheduled run ends.** An agent with `schedule: "15m"` waits 15 minutes after its last scheduled run finishes before starting again, however long that run took.
 
-**With a `trigger`, a schedule runs a reconciler.** A **reconciler** is the whole loop — find work, check limits, run the agent, follow up — selected by [`trigger`]({{< relref "/reference/configuration#trigger" >}}). Both a schedule and `hl-agentctl reconcile` only start a run when the reconciler finds work. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
+**With a `trigger`, a schedule runs a reconciler.** A **reconciler** is the whole loop — find work, check limits, run the agent, follow up — selected by [`trigger`]({{< relref "/reference/triggers#trigger" >}}). Both a schedule and `hl-agentctl reconcile` only start a run when the reconciler finds work. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
 
 ## When a schedule skips a run
 

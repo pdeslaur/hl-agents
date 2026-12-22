@@ -52,6 +52,7 @@
 /reference/http-api/
 /reference/prompt-variables/
 /reference/security-limits/
+/reference/triggers/
 /security/
 /security/network-access/
 /security/security-model/
