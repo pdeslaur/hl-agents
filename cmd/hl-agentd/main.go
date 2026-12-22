@@ -102,6 +102,9 @@ func main() {
 		Runner:      rexRunner,
 		SessionOpen: rexRunner.SessionOpen,
 
+		SessionAlive: rexRunner.SessionAlive,
+		WaitRun:      rexRunner.Wait,
+
 		CloseSession:    rexRunner.CloseSession,
 		RemoveContainer: rexRunner.RemoveContainer,
 		Containers:      rexRunner.Containers,
@@ -118,7 +121,7 @@ func main() {
 		ToolBinary: toolBinary,
 	}
 	// Before anything can start a run.
-	srv.CleanUpInterrupted(ctx)
+	srv.RestoreRuns(ctx)
 	srv.StartRunCheck(ctx)
 	srv.StartScheduler(ctx)
 	srv.StartTranscriptPruner(ctx)

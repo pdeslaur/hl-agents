@@ -18,22 +18,12 @@ func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner
 		return nil, func() {}, nil
 	}
 	dir := p.transcripts.Dir
-	s.mu.Lock()
-	if s.activeTranscripts == nil {
-		s.activeTranscripts = map[string]bool{}
-	}
-	s.activeTranscripts[dir] = true
-	s.mu.Unlock()
-	release := func() {
-		s.mu.Lock()
-		delete(s.activeTranscripts, dir)
-		s.mu.Unlock()
-	}
+	s.holdTranscripts(dir)
 
 	// A resumed session goes on in the folder it already has.
 	if !p.resumes {
 		if err := transcript.Create(transcript.Root(s.Config.StateDir), *p.transcripts); err != nil {
-			release()
+			s.releaseTranscripts(dir)
 			return nil, nil, err
 		}
 	}
@@ -41,19 +31,36 @@ func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner
 	if guestPath == "" {
 		guestPath = p.cli.TranscriptPath()
 	}
-	done = func() {
-		defer release()
-		// The guest can change its folder's mode; this doesn't log its contents.
-		if err := transcript.Seal(dir); err != nil {
-			clog.FromContext(ctx).Warn("seal transcript folder failed", "label", p.label, "err", err)
-		}
-	}
 	return &runner.Mount{
 		Name:      "transcript folder",
 		HostPath:  dir,
 		GuestPath: guestPath,
 		Relabel:   runner.RelabelPrivate,
-	}, done, nil
+	}, func() { s.closeTranscripts(ctx, p.label, dir) }, nil
+}
+
+// holdTranscripts keeps PruneTranscripts from deleting dir.
+func (s *Server) holdTranscripts(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activeTranscripts == nil {
+		s.activeTranscripts = map[string]bool{}
+	}
+	s.activeTranscripts[dir] = true
+}
+
+func (s *Server) releaseTranscripts(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.activeTranscripts, dir)
+}
+
+func (s *Server) closeTranscripts(ctx context.Context, label, dir string) {
+	defer s.releaseTranscripts(dir)
+	// The guest can change its folder's mode; this doesn't log its contents.
+	if err := transcript.Seal(dir); err != nil {
+		clog.FromContext(ctx).Warn("seal transcript folder failed", "label", label, "err", err)
+	}
 }
 
 // transcriptPruneInterval is how often old transcripts are looked for.

@@ -345,6 +345,7 @@ func (s *Server) openClone(ctx context.Context, p *preparedRun, ghToken string) 
 func (s *Server) sessionOpened(ctx context.Context, p *preparedRun, sessionID, blockID string) {
 	if p.saved != nil {
 		p.saved.SessionID = sessionID
+		p.saved.Wait.BlockID, p.saved.Wait.OpenedAt = blockID, time.Now().UTC()
 		if err := s.saveRun(p.saved); err != nil {
 			clog.FromContext(ctx).Error("save run failed, a restart won't close its session", "label", p.label, "session", sessionID, "err", err)
 		}

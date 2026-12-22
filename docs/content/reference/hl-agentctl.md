@@ -93,7 +93,7 @@ fix-login  claude  -       example/app  succeeded  0     session:01a29138-c2e8-7
 | `SESSION` | The Rex session's ID. It's empty until the session is open. |
 | `ERROR` | Why `hl-agentd` couldn't complete the run. It's empty when the agent itself exits with an error. |
 
-**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it.
+**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/learn/how-a-run-works#restarts" >}}).
 
 ## `run`
 

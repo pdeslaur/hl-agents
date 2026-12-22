@@ -251,6 +251,9 @@ func TestRenderSPIFFE(t *testing.T) {
 			if !strings.Contains(file.Parts[0].Text, "Environment=SPIFFE_ENDPOINT_SOCKET=unix:///run/spire/agent/public/api.sock") {
 				t.Errorf("expected SPIFFE_ENDPOINT_SOCKET in hl-agentd.service:\n%s", file.Parts[0].Text)
 			}
+			if !strings.Contains(file.Parts[0].Text, "\nKillMode=mixed\n") {
+				t.Errorf("hl-agentd.service doesn't let hl-agentd stop its own commands:\n%s", file.Parts[0].Text)
+			}
 		}
 	}
 	if !found {

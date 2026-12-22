@@ -15,6 +15,9 @@ Environment=SPIFFE_ENDPOINT_SOCKET=unix:///run/spire/agent/public/api.sock
 {{- end}}
 ExecStart={{.AgentdPath}}
 ExecReload=/bin/kill -HUP $MAINPID
+# Stopping mustn't end the rex commands that wait on runs before hl-agentd
+# knows: it would take that for the end of the runs.
+KillMode=mixed
 Restart=on-failure
 RestartSec=3s
 
