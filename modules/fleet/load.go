@@ -75,7 +75,7 @@ func (c *Config) addAgent(name string, data []byte) error {
 		c.Skipped[name] = SkippedAgent{Err: err, AllowHosts: network.AllowHosts}
 		return nil
 	}
-	if _, err := a.CLI(); err != nil {
+	if len(a.CLIs) == 0 {
 		c.Outdated[name] = a
 		return nil
 	}

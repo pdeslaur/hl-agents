@@ -348,8 +348,10 @@ func TestRenderChecksCLI(t *testing.T) {
 		agent Agent
 		want  string
 	}{
-		"no clis":             {Agent{}, "exactly one entry, not 0"},
-		"two clis":            {Agent{CLIs: []CLI{{}, {}}}, "exactly one entry, not 2"},
+		"no clis":             {Agent{}, "at least one entry"},
+		"two clis":            {Agent{CLIs: []CLI{{UsageLimit: &UsageLimit{Plan: "claude", MaxPercent: 50}}, {CLI: "agy", Command: []string{"agy", "-p"}}}}, ""},
+		"first without limit": {Agent{CLIs: []CLI{{}, {}}}, "clis[0] needs a usageLimit"},
+		"second invalid":      {Agent{CLIs: []CLI{{UsageLimit: &UsageLimit{Plan: "claude", MaxPercent: 50}}, {CLI: "agy"}}}, "clis[1]: "},
 		"no model":            {Agent{CLIs: []CLI{{Command: []string{"claude", "--model", "opus"}}}}, ""},
 		"model":               {Agent{CLIs: []CLI{{Model: "opus", Command: []string{"claude"}}}}, ""},
 		"claude family":       {Agent{CLIs: []CLI{{Model: "claude-opus", Command: []string{"claude"}}}}, ""},

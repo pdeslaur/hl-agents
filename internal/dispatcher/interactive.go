@@ -31,6 +31,9 @@ type interactiveSession struct {
 	Agent string `json:"agent"`
 	Label string `json:"label"`
 	Repo  string `json:"repo"`
+	// CLI is the program the conversation is with, which no other can read.
+	// It's empty for a session saved before hl-agentd saved it.
+	CLI string `json:"cli,omitempty"`
 	// TranscriptDir is the host folder with the session's conversation.
 	TranscriptDir string `json:"transcriptDir"`
 	// SessionID and BlockID are the Rex session of its last run, which can
@@ -157,13 +160,6 @@ func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest
 	if !ok {
 		return RunRecord{}, fmt.Errorf("%w %q", errUnknownAgent, req.Agent)
 	}
-	c, err := agent.CLI()
-	if err == nil {
-		err = checkInteractive(req.Agent, c)
-	}
-	if err != nil {
-		return RunRecord{}, fmt.Errorf("%w: %w", errInvalidRequest, err)
-	}
 
 	is := &interactiveSession{Agent: req.Agent}
 	if req.Resume != "" {
@@ -218,7 +214,7 @@ func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest
 	return *p.record, nil
 }
 
-// checkInteractive reports why a person can't work with c, the CLI of agent
+// checkInteractive reports why a person can't work with c, a CLI of agent
 // name, in a terminal.
 func checkInteractive(name string, c fleet.CLI) error {
 	if c.CLI != "" && c.CLI != harness.Claude {
@@ -292,6 +288,7 @@ func (s *Server) openInteractive(ctx context.Context, is *interactiveSession) (*
 		Label:         is.Label,
 		Agent:         is.Agent,
 		Repo:          is.Repo,
+		CLI:           is.CLI,
 		Status:        "running",
 		SessionID:     is.SessionID,
 		BlockID:       is.BlockID,

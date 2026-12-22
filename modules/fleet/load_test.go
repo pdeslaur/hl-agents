@@ -192,10 +192,10 @@ func TestLoadConfigKeepsOutdatedAgentsApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := slices.Sorted(maps.Keys(cfg.Agents)), []string{"updated-alone", "valid-alone", "valid-in-fleet"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(cfg.Agents)), []string{"two-entries", "updated-alone", "valid-alone", "valid-in-fleet"}; !slices.Equal(got, want) {
 		t.Errorf("Agents = %v, want %v", got, want)
 	}
-	if got, want := slices.Sorted(maps.Keys(cfg.Outdated)), []string{"no-entry", "outdated-alone", "outdated-in-fleet", "two-entries"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(cfg.Outdated)), []string{"no-entry", "outdated-alone", "outdated-in-fleet"}; !slices.Equal(got, want) {
 		t.Errorf("Outdated = %v, want %v", got, want)
 	}
 	if got, want := cfg.Outdated["outdated-alone"].AllowHosts, []string{"alone.example.com"}; !slices.Equal(got, want) {

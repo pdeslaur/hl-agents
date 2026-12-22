@@ -45,7 +45,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
      -- claude --dangerously-skip-permissions -p "Run the tests and explain any failure."
    ```
 
-   The command after `--` replaces the agent's whole [`command`]({{< relref "/reference/configuration#cli" >}}). `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
+   The command after `--` replaces the whole [`command`]({{< relref "/reference/configuration#cli" >}}) of the agent's first CLI. `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
 
    With `-async`, the command returns once the run is accepted. See [`run`]({{< relref "/reference/hl-agentctl#run" >}}) for every option.
 
@@ -56,15 +56,15 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
    ```
 
    ```text
-   LABEL      AGENT   MODEL  REPO         STATUS   EXIT  SESSION  ERROR
-   run-tests  claude  -      example/app  running  0
+   LABEL      AGENT   CLI     MODEL  REPO         STATUS   EXIT  SESSION  ERROR
+   run-tests  claude  claude  -      example/app  running  0
    ```
 
 3. **Read the result.** Run the same command again until `STATUS` changes:
 
    ```text
-   LABEL      AGENT   MODEL  REPO         STATUS     EXIT  SESSION                                       ERROR
-   run-tests  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
+   LABEL      AGENT   CLI     MODEL  REPO         STATUS     EXIT  SESSION                                       ERROR
+   run-tests  claude  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
    ```
 
    `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}).

@@ -68,6 +68,7 @@ type savedWait struct {
 	TTL           time.Duration `json:"ttl"`
 	KeepOpen      bool          `json:"keepOpen,omitempty"`
 	CloseAfter    time.Duration `json:"closeAfter,omitempty"`
+	CLI           string        `json:"cli,omitempty"`
 	Model         string        `json:"model,omitempty"`
 	TranscriptDir string        `json:"transcriptDir,omitempty"`
 	QuestionDir   string        `json:"questionDir,omitempty"`
@@ -493,6 +494,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 			SessionID:     run.SessionID,
 			BlockID:       run.Wait.BlockID,
 			StartedAt:     run.StartedAt,
+			CLI:           run.Wait.CLI,
 			Model:         run.Wait.Model,
 			TranscriptDir: run.Wait.TranscriptDir,
 			ContainerName: run.ContainerName,
@@ -506,7 +508,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	s.keepRun(run)
 	s.recordStart(p.record)
 	s.holdTranscripts(p.record.TranscriptDir)
-	clog.FromContext(ctx).Info("picked up run after a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339))...)
+	clog.FromContext(ctx).Info("picked up run after a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339), "cli", p.record.CLI)...)
 	return func() { s.followPickedUp(ctx, p, clone) }, nil
 }
 
@@ -548,7 +550,7 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 		if rec.Error != "" {
 			attrs = append(attrs, "err", rec.Error)
 		}
-		clog.FromContext(ctx).Info("picked-up run completed", attrs...)
+		clog.FromContext(ctx).Info("picked-up run completed", append(attrs, "cli", rec.CLI)...)
 	}
 }
 

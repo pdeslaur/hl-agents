@@ -98,8 +98,8 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    ```
 
    ```text
-   LABEL      AGENT   MODEL  REPO         STATUS   EXIT  SESSION  ERROR
-   first-run  claude  -      example/app  running  0
+   LABEL      AGENT   CLI     MODEL  REPO         STATUS   EXIT  SESSION  ERROR
+   first-run  claude  claude  -      example/app  running  0
    ```
 
    See [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) for each column.
@@ -120,8 +120,8 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    ```
 
    ```text
-   LABEL      AGENT   MODEL  REPO         STATUS     EXIT  SESSION                                       ERROR
-   first-run  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
+   LABEL      AGENT   CLI     MODEL  REPO         STATUS     EXIT  SESSION                                       ERROR
+   first-run  claude  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
    ```
 
    If you exited with `/exit`, the [session]({{< relref "/learn/how-a-run-works#session" >}}) stays open until you close it on the host (see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex#close-a-session" >}})):
