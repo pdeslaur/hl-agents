@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/github"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -31,28 +33,30 @@ func jsonResp(status int, body string) *http.Response {
 func TestGitHubPollerNextIssue(t *testing.T) {
 	var gotAuth string
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				gotAuth = r.Header.Get("Authorization")
-				switch r.URL.Path {
-				case "/repos/pdeslaur/hl-agents/issues":
-					if r.URL.Query().Get("labels") != "agent" {
-						t.Errorf("labels = %q, want agent", r.URL.Query().Get("labels"))
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					gotAuth = r.Header.Get("Authorization")
+					switch r.URL.Path {
+					case "/repos/pdeslaur/hl-agents/issues":
+						if r.URL.Query().Get("labels") != "agent" {
+							t.Errorf("labels = %q, want agent", r.URL.Query().Get("labels"))
+						}
+						return jsonResp(http.StatusOK, `[
+							{"number": 10, "title": "PR disguised as issue", "pull_request": {"url": "..."}},
+							{"number": 11, "title": "Already has PR", "body": "desc 11"},
+							{"number": 12, "title": "Actionable issue", "body": "fix the thing", "html_url": "https://github.com/pdeslaur/hl-agents/issues/12"}
+						]`), nil
+					case "/repos/pdeslaur/hl-agents/pulls":
+						return jsonResp(http.StatusOK, `[
+							{"head": {"ref": "agent/issue-11"}}
+						]`), nil
+					default:
+						return jsonResp(http.StatusNotFound, `not found`), nil
 					}
-					return jsonResp(http.StatusOK, `[
-						{"number": 10, "title": "PR disguised as issue", "pull_request": {"url": "..."}},
-						{"number": 11, "title": "Already has PR", "body": "desc 11"},
-						{"number": 12, "title": "Actionable issue", "body": "fix the thing", "html_url": "https://github.com/pdeslaur/hl-agents/issues/12"}
-					]`), nil
-				case "/repos/pdeslaur/hl-agents/pulls":
-					return jsonResp(http.StatusOK, `[
-						{"head": {"ref": "agent/issue-11"}}
-					]`), nil
-				default:
-					return jsonResp(http.StatusNotFound, `not found`), nil
-				}
-			}),
+				}),
+			},
 		},
 	}
 
@@ -86,18 +90,20 @@ func TestGitHubPollerNextIssue(t *testing.T) {
 
 func TestGitHubPollerNoActionableIssues(t *testing.T) {
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/repos/pdeslaur/hl/issues":
-					return jsonResp(http.StatusOK, `[{"number": 5, "title": "In flight"}]`), nil
-				case "/repos/pdeslaur/hl/pulls":
-					return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-5"}}]`), nil
-				default:
-					return jsonResp(http.StatusNotFound, ``), nil
-				}
-			}),
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/repos/pdeslaur/hl/issues":
+						return jsonResp(http.StatusOK, `[{"number": 5, "title": "In flight"}]`), nil
+					case "/repos/pdeslaur/hl/pulls":
+						return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-5"}}]`), nil
+					default:
+						return jsonResp(http.StatusNotFound, ``), nil
+					}
+				}),
+			},
 		},
 	}
 
@@ -112,11 +118,13 @@ func TestGitHubPollerNoActionableIssues(t *testing.T) {
 
 func TestGitHubPollerAPIError(t *testing.T) {
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				return jsonResp(http.StatusForbidden, `rate limit exceeded`), nil
-			}),
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return jsonResp(http.StatusForbidden, `rate limit exceeded`), nil
+				}),
+			},
 		},
 	}
 	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "", nil)
@@ -125,25 +133,49 @@ func TestGitHubPollerAPIError(t *testing.T) {
 	}
 }
 
+func TestGitHubPollerNotFoundErrorFormat(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusGone} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			p := &GitHubPoller{
+				Client: &github.Client{
+					APIURL: "https://api.github.example",
+					HTTPClient: &http.Client{
+						Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+							return jsonResp(status, `{"message":"Not Found"}`), nil
+						}),
+					},
+				},
+			}
+			_, err := p.NextIssue(context.Background(), "pdeslaur/missing", IssueFilter{Label: "agent"}, "", nil)
+			want := fmt.Sprintf("github api %s: %s", http.StatusText(status), `{"message":"Not Found"}`)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("NextIssue() error = %v, want substring %q", err, want)
+			}
+		})
+	}
+}
+
 func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 	mkPoller := func(issuesJSON string) *GitHubPoller {
 		return &GitHubPoller{
-			APIURL: "https://api.github.example",
-			HTTPClient: &http.Client{
-				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					switch {
-					case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/issues":
-						if r.URL.Query().Has("labels") {
-							t.Errorf("unexpected labels query param: %q", r.URL.Query().Get("labels"))
+			Client: &github.Client{
+				APIURL: "https://api.github.example",
+				HTTPClient: &http.Client{
+					Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						switch {
+						case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/issues":
+							if r.URL.Query().Has("labels") {
+								t.Errorf("unexpected labels query param: %q", r.URL.Query().Get("labels"))
+							}
+							return jsonResp(http.StatusOK, issuesJSON), nil
+						case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/pulls":
+							return jsonResp(http.StatusOK, `[]`), nil
+						default:
+							t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+							return jsonResp(http.StatusNotFound, ``), nil
 						}
-						return jsonResp(http.StatusOK, issuesJSON), nil
-					case r.Method == http.MethodGet && r.URL.Path == "/repos/pdeslaur/hl-agents/pulls":
-						return jsonResp(http.StatusOK, `[]`), nil
-					default:
-						t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-						return jsonResp(http.StatusNotFound, ``), nil
-					}
-				}),
+					}),
+				},
 			},
 		}
 	}
@@ -188,18 +220,20 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 func TestGitHubPollerSkipsBlockedAndParentIssues(t *testing.T) {
 	mkPoller := func(issuesJSON string) *GitHubPoller {
 		return &GitHubPoller{
-			APIURL: "https://api.github.example",
-			HTTPClient: &http.Client{
-				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					switch r.URL.Path {
-					case "/repos/pdeslaur/hl-agents/issues":
-						return jsonResp(http.StatusOK, issuesJSON), nil
-					case "/repos/pdeslaur/hl-agents/pulls":
-						return jsonResp(http.StatusOK, `[]`), nil
-					default:
-						return jsonResp(http.StatusNotFound, ``), nil
-					}
-				}),
+			Client: &github.Client{
+				APIURL: "https://api.github.example",
+				HTTPClient: &http.Client{
+					Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						switch r.URL.Path {
+						case "/repos/pdeslaur/hl-agents/issues":
+							return jsonResp(http.StatusOK, issuesJSON), nil
+						case "/repos/pdeslaur/hl-agents/pulls":
+							return jsonResp(http.StatusOK, `[]`), nil
+						default:
+							return jsonResp(http.StatusNotFound, ``), nil
+						}
+					}),
+				},
 			},
 		}
 	}
@@ -245,16 +279,18 @@ func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
 	src := &GitHubIssuesSource{
 		Filter: IssueFilter{Label: "agent"},
 		Poller: &GitHubPoller{
-			APIURL: "https://api.github.example",
-			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/repos/o/good/issues":
-					return jsonResp(http.StatusOK, `[{"number": 5, "title": "t"}]`), nil
-				case "/repos/o/good/pulls":
-					return jsonResp(http.StatusOK, `[]`), nil
-				}
-				return jsonResp(http.StatusInternalServerError, `boom`), nil
-			})},
+			Client: &github.Client{
+				APIURL: "https://api.github.example",
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/repos/o/good/issues":
+						return jsonResp(http.StatusOK, `[{"number": 5, "title": "t"}]`), nil
+					case "/repos/o/good/pulls":
+						return jsonResp(http.StatusOK, `[]`), nil
+					}
+					return jsonResp(http.StatusInternalServerError, `boom`), nil
+				})},
+			},
 		},
 	}
 	tokenFor := func(_ context.Context, repo string) (string, error) {
@@ -276,10 +312,12 @@ func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
 func TestGitHubIssuesSourceAllFail(t *testing.T) {
 	src := &GitHubIssuesSource{
 		Poller: &GitHubPoller{
-			APIURL: "https://api.github.example",
-			HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				return jsonResp(http.StatusForbidden, `rate limit exceeded`), nil
-			})},
+			Client: &github.Client{
+				APIURL: "https://api.github.example",
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return jsonResp(http.StatusForbidden, `rate limit exceeded`), nil
+				})},
+			},
 		},
 	}
 	tokenFor := func(_ context.Context, repo string) (string, error) {
@@ -302,39 +340,41 @@ func TestGitHubIssuesSourceAllFail(t *testing.T) {
 func TestGitHubPollerSkipsIssueWithMergedPR(t *testing.T) {
 	var closedQueries []string
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/repos/pdeslaur/hl-agents/issues":
-					return jsonResp(http.StatusOK, `[
-						{"number": 30, "title": "Open PR"},
-						{"number": 31, "title": "Merged PR, issue still listed open"},
-						{"number": 32, "title": "PR closed without merging"}
-					]`), nil
-				case "/repos/pdeslaur/hl-agents/pulls":
-					q := r.URL.Query()
-					if q.Get("state") == "open" {
-						return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-30"}}]`), nil
-					}
-					if q.Get("state") != "closed" {
-						t.Errorf("state = %q, want open or closed", q.Get("state"))
-					}
-					closedQueries = append(closedQueries, q.Get("head"))
-					switch q.Get("head") {
-					case "pdeslaur:agent/issue-31":
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/repos/pdeslaur/hl-agents/issues":
 						return jsonResp(http.StatusOK, `[
-							{"number": 40, "merged_at": null},
-							{"number": 41, "merged_at": "2026-12-01T19:50:16Z"}
+							{"number": 30, "title": "Open PR"},
+							{"number": 31, "title": "Merged PR, issue still listed open"},
+							{"number": 32, "title": "PR closed without merging"}
 						]`), nil
-					case "pdeslaur:agent/issue-32":
-						return jsonResp(http.StatusOK, `[{"number": 42, "merged_at": null}]`), nil
+					case "/repos/pdeslaur/hl-agents/pulls":
+						q := r.URL.Query()
+						if q.Get("state") == "open" {
+							return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-30"}}]`), nil
+						}
+						if q.Get("state") != "closed" {
+							t.Errorf("state = %q, want open or closed", q.Get("state"))
+						}
+						closedQueries = append(closedQueries, q.Get("head"))
+						switch q.Get("head") {
+						case "pdeslaur:agent/issue-31":
+							return jsonResp(http.StatusOK, `[
+								{"number": 40, "merged_at": null},
+								{"number": 41, "merged_at": "2026-12-01T19:50:16Z"}
+							]`), nil
+						case "pdeslaur:agent/issue-32":
+							return jsonResp(http.StatusOK, `[{"number": 42, "merged_at": null}]`), nil
+						}
+						return jsonResp(http.StatusOK, `[]`), nil
+					default:
+						return jsonResp(http.StatusNotFound, ``), nil
 					}
-					return jsonResp(http.StatusOK, `[]`), nil
-				default:
-					return jsonResp(http.StatusNotFound, ``), nil
-				}
-			}),
+				}),
+			},
 		},
 	}
 
@@ -353,18 +393,20 @@ func TestGitHubPollerSkipsIssueWithMergedPR(t *testing.T) {
 
 func TestGitHubPollerMergedPRCheckError(t *testing.T) {
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch {
-				case r.URL.Path == "/repos/o/r/issues":
-					return jsonResp(http.StatusOK, `[{"number": 1, "title": "t"}]`), nil
-				case r.URL.Query().Get("state") == "open":
-					return jsonResp(http.StatusOK, `[]`), nil
-				default:
-					return jsonResp(http.StatusInternalServerError, `boom`), nil
-				}
-			}),
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch {
+					case r.URL.Path == "/repos/o/r/issues":
+						return jsonResp(http.StatusOK, `[{"number": 1, "title": "t"}]`), nil
+					case r.URL.Query().Get("state") == "open":
+						return jsonResp(http.StatusOK, `[]`), nil
+					default:
+						return jsonResp(http.StatusInternalServerError, `boom`), nil
+					}
+				}),
+			},
 		},
 	}
 	iss, err := p.NextIssue(context.Background(), "o/r", IssueFilter{}, "", nil)
@@ -376,63 +418,65 @@ func TestGitHubPollerMergedPRCheckError(t *testing.T) {
 func TestGitHubPollerPaginationMatchOnSecondPage(t *testing.T) {
 	var issuePages []string
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/repos/pdeslaur/hl-agents/issues":
-					q := r.URL.Query()
-					if q.Get("sort") != "created" || q.Get("direction") != "asc" {
-						t.Errorf("sort=%q direction=%q, want created/asc", q.Get("sort"), q.Get("direction"))
-					}
-					if q.Get("per_page") != strconv.Itoa(githubPerPage) {
-						t.Errorf("per_page=%q, want %d", q.Get("per_page"), githubPerPage)
-					}
-					page := q.Get("page")
-					issuePages = append(issuePages, page)
-					switch page {
-					case "1":
-						// Full page of 100 items, all filtered out (excluded label, blocked, PR).
-						items := make([]map[string]any, githubPerPage)
-						for i := range githubPerPage {
-							switch i % 3 {
-							case 0:
-								items[i] = map[string]any{
-									"number": i + 1,
-									"title":  fmt.Sprintf("Excluded %d", i+1),
-									"labels": []map[string]string{{"name": "blocked"}},
-								}
-							case 1:
-								items[i] = map[string]any{
-									"number":       i + 1,
-									"title":        fmt.Sprintf("PR %d", i+1),
-									"pull_request": map[string]string{"url": "..."},
-								}
-							default:
-								items[i] = map[string]any{
-									"number":                     i + 1,
-									"title":                      fmt.Sprintf("Blocked %d", i+1),
-									"issue_dependencies_summary": map[string]int{"blocked_by": 1},
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/repos/pdeslaur/hl-agents/issues":
+						q := r.URL.Query()
+						if q.Get("sort") != "created" || q.Get("direction") != "asc" {
+							t.Errorf("sort=%q direction=%q, want created/asc", q.Get("sort"), q.Get("direction"))
+						}
+						if q.Get("per_page") != strconv.Itoa(githubPerPage) {
+							t.Errorf("per_page=%q, want %d", q.Get("per_page"), githubPerPage)
+						}
+						page := q.Get("page")
+						issuePages = append(issuePages, page)
+						switch page {
+						case "1":
+							// Full page of 100 items, all filtered out (excluded label, blocked, PR).
+							items := make([]map[string]any, githubPerPage)
+							for i := range githubPerPage {
+								switch i % 3 {
+								case 0:
+									items[i] = map[string]any{
+										"number": i + 1,
+										"title":  fmt.Sprintf("Excluded %d", i+1),
+										"labels": []map[string]string{{"name": "blocked"}},
+									}
+								case 1:
+									items[i] = map[string]any{
+										"number":       i + 1,
+										"title":        fmt.Sprintf("PR %d", i+1),
+										"pull_request": map[string]string{"url": "..."},
+									}
+								default:
+									items[i] = map[string]any{
+										"number":                     i + 1,
+										"title":                      fmt.Sprintf("Blocked %d", i+1),
+										"issue_dependencies_summary": map[string]int{"blocked_by": 1},
+									}
 								}
 							}
+							b, _ := json.Marshal(items)
+							return jsonResp(http.StatusOK, string(b)), nil
+						case "2":
+							return jsonResp(http.StatusOK, `[
+								{"number": 101, "title": "First ready on page 2"},
+								{"number": 102, "title": "Second ready on page 2"}
+							]`), nil
+						default:
+							t.Errorf("unexpected issue page %q", page)
+							return jsonResp(http.StatusOK, `[]`), nil
 						}
-						b, _ := json.Marshal(items)
-						return jsonResp(http.StatusOK, string(b)), nil
-					case "2":
-						return jsonResp(http.StatusOK, `[
-							{"number": 101, "title": "First ready on page 2"},
-							{"number": 102, "title": "Second ready on page 2"}
-						]`), nil
-					default:
-						t.Errorf("unexpected issue page %q", page)
+					case "/repos/pdeslaur/hl-agents/pulls":
 						return jsonResp(http.StatusOK, `[]`), nil
+					default:
+						return jsonResp(http.StatusNotFound, ``), nil
 					}
-				case "/repos/pdeslaur/hl-agents/pulls":
-					return jsonResp(http.StatusOK, `[]`), nil
-				default:
-					return jsonResp(http.StatusNotFound, ``), nil
-				}
-			}),
+				}),
+			},
 		},
 	}
 
@@ -464,15 +508,17 @@ func TestGitHubPollerIssuePageLimit(t *testing.T) {
 
 	pagesFetched := 0
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				if r.URL.Path == "/repos/pdeslaur/hl-agents/issues" {
-					pagesFetched++
-					return jsonResp(http.StatusOK, fullPageJSON), nil
-				}
-				return jsonResp(http.StatusNotFound, ``), nil
-			}),
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/repos/pdeslaur/hl-agents/issues" {
+						pagesFetched++
+						return jsonResp(http.StatusOK, fullPageJSON), nil
+					}
+					return jsonResp(http.StatusNotFound, ``), nil
+				}),
+			},
 		},
 	}
 
@@ -506,35 +552,37 @@ func TestGitHubPollerOpenPRPagination(t *testing.T) {
 
 	var prPages []string
 	p := &GitHubPoller{
-		APIURL: "https://api.github.example",
-		HTTPClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/repos/pdeslaur/hl-agents/issues":
-					return jsonResp(http.StatusOK, `[
-						{"number": 1, "title": "Has open PR on page 2"},
-						{"number": 2, "title": "Ready issue"}
-					]`), nil
-				case "/repos/pdeslaur/hl-agents/pulls":
-					q := r.URL.Query()
-					if q.Get("state") == "closed" {
-						return jsonResp(http.StatusOK, `[]`), nil
-					}
-					page := q.Get("page")
-					prPages = append(prPages, page)
-					switch page {
-					case "1":
-						return jsonResp(http.StatusOK, page1PRsJSON), nil
-					case "2":
-						return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-1"}}]`), nil
+		Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/repos/pdeslaur/hl-agents/issues":
+						return jsonResp(http.StatusOK, `[
+							{"number": 1, "title": "Has open PR on page 2"},
+							{"number": 2, "title": "Ready issue"}
+						]`), nil
+					case "/repos/pdeslaur/hl-agents/pulls":
+						q := r.URL.Query()
+						if q.Get("state") == "closed" {
+							return jsonResp(http.StatusOK, `[]`), nil
+						}
+						page := q.Get("page")
+						prPages = append(prPages, page)
+						switch page {
+						case "1":
+							return jsonResp(http.StatusOK, page1PRsJSON), nil
+						case "2":
+							return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-1"}}]`), nil
+						default:
+							t.Errorf("unexpected PR page %q", page)
+							return jsonResp(http.StatusOK, `[]`), nil
+						}
 					default:
-						t.Errorf("unexpected PR page %q", page)
-						return jsonResp(http.StatusOK, `[]`), nil
+						return jsonResp(http.StatusNotFound, ``), nil
 					}
-				default:
-					return jsonResp(http.StatusNotFound, ``), nil
-				}
-			}),
+				}),
+			},
 		},
 	}
 

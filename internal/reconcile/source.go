@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -102,7 +103,7 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 				Any:            anyRules,
 				IncludeBlocked: t.GitHubIssues.IncludeBlocked,
 			},
-			Poller: &GitHubPoller{HTTPClient: client},
+			Poller: &GitHubPoller{Client: &github.Client{HTTPClient: client}},
 		}, nil
 	}
 	if t.GitHubPaths != nil {
@@ -111,7 +112,7 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 		}
 		return &GitHubPathsSource{
 			Paths:  t.GitHubPaths.Paths,
-			Poller: &GitHubPoller{HTTPClient: client},
+			Poller: &GitHubPoller{Client: &github.Client{HTTPClient: client}},
 		}, nil
 	}
 	if t.GitHubPRs != nil {
@@ -136,7 +137,7 @@ func SourceFor(t *fleet.Trigger, client *http.Client) (Source, error) {
 				IncludeComments:  boolDefault(t.GitHubPRs.IncludeComments, false),
 				Reviewers:        t.GitHubPRs.Reviewers,
 			},
-			Poller: &GitHubPoller{HTTPClient: client},
+			Poller: &GitHubPoller{Client: &github.Client{HTTPClient: client}},
 		}, nil
 	}
 	return nil, errors.New("unsupported or empty trigger")

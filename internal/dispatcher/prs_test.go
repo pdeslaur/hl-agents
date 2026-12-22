@@ -105,7 +105,7 @@ func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			src.(*reconcile.GitHubPRsSource).Poller.APIURL = "https://api.github.example"
+			src.(*reconcile.GitHubPRsSource).Poller.Client.APIURL = "https://api.github.example"
 			return src, nil
 		},
 		now: func() time.Time { return now },

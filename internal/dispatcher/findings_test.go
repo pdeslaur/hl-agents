@@ -283,8 +283,10 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 			return &reconcile.GitHubPathsSource{
 				Paths: tr.GitHubPaths.Paths,
 				Poller: &reconcile.GitHubPoller{
-					APIURL:     "https://api.github.example",
-					HTTPClient: fakeTreeClient(treeJSON),
+					Client: &github.Client{
+						APIURL:     "https://api.github.example",
+						HTTPClient: fakeTreeClient(treeJSON),
+					},
 				},
 			}, nil
 		},
@@ -474,8 +476,10 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 					return &reconcile.GitHubPathsSource{
 						Paths: tr.GitHubPaths.Paths,
 						Poller: &reconcile.GitHubPoller{
-							APIURL:     "https://api.github.example",
-							HTTPClient: fakeTreeClient(treeJSON),
+							Client: &github.Client{
+								APIURL:     "https://api.github.example",
+								HTTPClient: fakeTreeClient(treeJSON),
+							},
 						},
 					}, nil
 				},
@@ -551,8 +555,10 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 			return &reconcile.GitHubPathsSource{
 				Paths: tr.GitHubPaths.Paths,
 				Poller: &reconcile.GitHubPoller{
-					APIURL:     "https://api.github.example",
-					HTTPClient: fakeTreeClient(treeJSON),
+					Client: &github.Client{
+						APIURL:     "https://api.github.example",
+						HTTPClient: fakeTreeClient(treeJSON),
+					},
 				},
 			}, nil
 		},

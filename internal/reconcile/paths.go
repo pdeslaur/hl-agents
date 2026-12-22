@@ -245,11 +245,10 @@ func (p *GitHubPoller) defaultBranch(ctx context.Context, repo, token string) (s
 	if repo == "" {
 		return "", errors.New("repo is required")
 	}
-	u := p.apiURL() + "/repos/" + repo
 	var raw struct {
 		DefaultBranch string `json:"default_branch"`
 	}
-	if err := p.getJSON(ctx, u, token, &raw); err != nil {
+	if err := p.getJSON(ctx, "/repos/"+repo, token, &raw); err != nil {
 		return "", err
 	}
 	if raw.DefaultBranch == "" {
@@ -259,7 +258,7 @@ func (p *GitHubPoller) defaultBranch(ctx context.Context, repo, token string) (s
 }
 
 func (p *GitHubPoller) listTree(ctx context.Context, repo, branch, token string) (string, []TreeEntry, error) {
-	u := p.apiURL() + "/repos/" + repo + "/git/trees/" + url.PathEscape(branch) + "?recursive=1"
+	reqPath := "/repos/" + repo + "/git/trees/" + url.PathEscape(branch) + "?recursive=1"
 	var raw struct {
 		SHA       string `json:"sha"`
 		Truncated bool   `json:"truncated"`
@@ -269,7 +268,7 @@ func (p *GitHubPoller) listTree(ctx context.Context, repo, branch, token string)
 			SHA  string `json:"sha"`
 		} `json:"tree"`
 	}
-	if err := p.getJSON(ctx, u, token, &raw); err != nil {
+	if err := p.getJSON(ctx, reqPath, token, &raw); err != nil {
 		return "", nil, err
 	}
 	if raw.Truncated {
