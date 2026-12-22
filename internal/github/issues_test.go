@@ -121,6 +121,18 @@ var operations = map[string]func(context.Context, *Client, string) error{
 		_, err := c.ListCheckRuns(ctx, token, "o/r", "abc")
 		return err
 	},
+	"CreateCheckRun": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.CreateCheckRun(ctx, token, "o/r", "abc", CheckRunRequest{Name: "review"})
+		return err
+	},
+	"UpdateCheckRun": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.UpdateCheckRun(ctx, token, "o/r", 7, CheckRunRequest{Name: "review"})
+		return err
+	},
+	"ListPullRequestFiles": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListPullRequestFiles(ctx, token, "o/r", 7)
+		return err
+	},
 	"ListCheckSuites": func(ctx context.Context, c *Client, token string) error {
 		_, err := c.ListCheckSuites(ctx, token, "o/r", "abc")
 		return err
@@ -241,7 +253,7 @@ func TestDefaultTimeout(t *testing.T) {
 
 // An empty response isn't an issue that is closed, or a comment with no text.
 func TestEmptyResponse(t *testing.T) {
-	for _, op := range []string{"GetIssue", "GetComment", "CreateIssue", "CreateComment", "GetPullRequest", "ListCheckRuns", "ListCheckSuites", "GetDefaultBranch", "GetTree"} {
+	for _, op := range []string{"GetIssue", "GetComment", "CreateIssue", "CreateComment", "GetPullRequest", "ListCheckRuns", "ListCheckSuites", "CreateCheckRun", "UpdateCheckRun", "GetDefaultBranch", "GetTree"} {
 		t.Run(op, func(t *testing.T) {
 			c := newTestClient("https://api.example", func(http.ResponseWriter, *http.Request) {})
 			if err := operations[op](context.Background(), c, "tok"); err == nil {
@@ -340,6 +352,11 @@ func TestListPages(t *testing.T) {
 		out, err := c.ListComments(ctx, "secret-tok", "o/r", 7, time.Time{})
 		return len(out), err
 	}
+	file := func(n int) string { return fmt.Sprintf(`{"filename":"f%d"}`, n) }
+	listFiles := func(ctx context.Context, c *Client) (int, error) {
+		out, err := c.ListPullRequestFiles(ctx, "secret-tok", "o/r", 7)
+		return len(out), err
+	}
 	tests := map[string]struct {
 		total    int
 		item     func(int) string
@@ -354,6 +371,8 @@ func TestListPages(t *testing.T) {
 		"comments":              {total: 250, item: comment, list: listComments, want: 250},
 		"comments at limit":     {total: 1000, item: comment, list: listComments, want: 1000},
 		"comments over limit":   {total: 1500, item: comment, list: listComments, want: 1000, wantWarn: true},
+		"files at limit":        {total: 3000, item: file, list: listFiles, want: 3000},
+		"files over limit":      {total: 3001, item: file, list: listFiles, want: 3000, wantWarn: true},
 		"no comments":           {total: 0, item: comment, list: listComments, want: 0},
 		"exactly one full page": {total: 100, item: comment, list: listComments, want: 100},
 	}
@@ -372,7 +391,7 @@ func TestListPages(t *testing.T) {
 			if strings.Contains(log.String(), "secret-tok") {
 				t.Errorf("log has the token: %q", log.String())
 			}
-			if *requests > 21 {
+			if *requests > 31 {
 				t.Errorf("%d requests, want at most one past the limit", *requests)
 			}
 		})

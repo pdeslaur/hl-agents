@@ -15,6 +15,8 @@ const (
 	maxPullRequestPages = 20
 	// GitHub lists at most 250 commits of a pull request.
 	maxCommitPages = 3
+	// GitHub lists at most 3,000 files of a pull request.
+	maxPullRequestFilePages = 30
 	// maxReviewThreadPages bounds how many pages of review threads one list call
 	// reads.
 	maxReviewThreadPages = 10
@@ -163,6 +165,38 @@ func (c *Client) ListPullRequestCommits(ctx context.Context, token, repo string,
 			Parents:     len(i.Parents),
 			CommittedAt: i.GetCommit().GetCommitter().GetDate().Time,
 		})
+	}
+	return out, nil
+}
+
+// PullRequestFile is a file that a pull request changes.
+type PullRequestFile struct {
+	Path string
+	// Patch is the file's unified diff. It's empty for binary files and when the
+	// diff is too large.
+	Patch string
+}
+
+// ListPullRequestFiles returns the files that a pull request changes. GitHub
+// lists at most 3,000.
+func (c *Client) ListPullRequestFiles(ctx context.Context, token, repo string, number int) ([]PullRequestFile, error) {
+	gh, owner, name, err := c.repoClient(token, repo)
+	if err != nil {
+		return nil, fmt.Errorf("list files on %s: %w", issueRef(repo, number), err)
+	}
+	items, more, err := readPages(maxPullRequestFilePages, func(page gogithub.ListOptions) ([]*gogithub.CommitFile, *gogithub.Response, error) {
+		return gh.PullRequests.ListFiles(ctx, owner, name, number, &page)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list files on %s: %w", issueRef(repo, number), err)
+	}
+	if more {
+		clog.FromContext(ctx).Warn("reached file page limit, the remaining files are not read",
+			"repo", repo, "pr", number, "pages", maxPullRequestFilePages, "per_page", perPage)
+	}
+	var out []PullRequestFile
+	for _, i := range items {
+		out = append(out, PullRequestFile{Path: i.GetFilename(), Patch: i.GetPatch()})
 	}
 	return out, nil
 }
