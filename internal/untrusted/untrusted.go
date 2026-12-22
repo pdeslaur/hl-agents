@@ -83,9 +83,10 @@ var (
 	// commentRe matches the start of an HTML comment, which hides text or
 	// could forge a hidden marker comment.
 	commentRe = regexp.MustCompile(`<!--`)
-	// untrustedTagRe matches opening or closing <untrusted-content> tags that
+	// untrustedTagRe matches opening or closing <untrusted-content> tags
+	// (including whitespace, line breaks, attributes and unclosed forms) that
 	// could break out of a prompt delimiter.
-	untrustedTagRe = regexp.MustCompile(`(?i)<(/?)untrusted-content>`)
+	untrustedTagRe = regexp.MustCompile(`(?i)<[\s\p{Z}]*/*[\s\p{Z}]*untrusted-content[^<>]*>?`)
 )
 
 // stripControl normalizes CRLF to LF and drops control characters and Unicode
@@ -128,7 +129,7 @@ func Wrap(text string, maxBytes int) string {
 	if text == "" {
 		return ""
 	}
-	text = untrustedTagRe.ReplaceAllString(text, "&lt;${1}untrusted-content&gt;")
+	text = untrustedTagRe.ReplaceAllStringFunc(text, escapeUntrustedTag)
 	if maxBytes > 0 && len(text) > maxBytes {
 		const suffix = "… [truncated]"
 		limit := maxBytes - len(suffix)
@@ -138,6 +139,16 @@ func Wrap(text string, maxBytes int) string {
 		text = strings.TrimRightFunc(Truncate(text, limit), unicode.IsSpace) + suffix
 	}
 	return "<untrusted-content>" + text + "</untrusted-content>"
+}
+
+// escapeUntrustedTag neutralizes a matched <untrusted-content> tag by escaping
+// its opening '<' and, when present, its closing '>'.
+func escapeUntrustedTag(match string) string {
+	inner := match[1:]
+	if strings.HasSuffix(inner, ">") {
+		return "&lt;" + inner[:len(inner)-1] + "&gt;"
+	}
+	return "&lt;" + inner
 }
 
 // Truncate shortens s to at most maxBytes without splitting a multi-byte UTF-8
