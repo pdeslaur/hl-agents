@@ -1,5 +1,4 @@
-// Command hl is a custom hl binary with every standard hl module plus
-// hl-agents.
+// Command hl is an hl binary with every standard hl module plus hl-agents.
 package main
 
 import (

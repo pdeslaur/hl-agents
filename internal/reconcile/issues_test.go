@@ -188,7 +188,6 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 		},
 	}
 
-	// Skips untrusted unlabeled issue and excluded issues; picks trusted author.
 	p := mkPoller(`[
 		{"number": 1, "title": "Stranger unlabeled", "user": {"login": "stranger"}, "labels": []},
 		{"number": 2, "title": "Already agent", "user": {"login": "pdeslaur"}, "labels": [{"name": "Agent"}]},
@@ -203,7 +202,6 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 		t.Fatalf("NextIssue() = %+v, want #4 by octo-sts[bot]", iss)
 	}
 
-	// Picks external issue once labeled needs-triage.
 	p2 := mkPoller(`[
 		{"number": 5, "title": "Stranger unlabeled", "user": {"login": "stranger"}, "labels": []},
 		{"number": 6, "title": "Stranger vetted", "user": {"login": "stranger"}, "labels": [{"name": "Needs-Triage"}]}
@@ -238,8 +236,6 @@ func TestGitHubPollerSkipsBlockedAndParentIssues(t *testing.T) {
 		}
 	}
 
-	// Skips parent with open sub-issues and issue with open blockers;
-	// picks issue whose historical blockers are all closed.
 	p := mkPoller(`[
 		{"number": 20, "title": "Parent with open sub-issues", "sub_issues_summary": {"total": 3, "completed": 1}},
 		{"number": 21, "title": "Blocked by open issue", "issue_dependencies_summary": {"blocked_by": 1, "total_blocked_by": 2}},
@@ -253,7 +249,6 @@ func TestGitHubPollerSkipsBlockedAndParentIssues(t *testing.T) {
 		t.Fatalf("NextIssue() = %+v, want #22", iss)
 	}
 
-	// Picks parent once all sub-issues are completed.
 	p2 := mkPoller(`[
 		{"number": 23, "title": "Parent with all sub-issues done", "sub_issues_summary": {"total": 2, "completed": 2}}
 	]`)
@@ -265,7 +260,6 @@ func TestGitHubPollerSkipsBlockedAndParentIssues(t *testing.T) {
 		t.Fatalf("NextIssue() = %+v, want #23", iss)
 	}
 
-	// IncludeBlocked allows picking parent issues with open sub-issues and blocked issues.
 	iss, err = p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "needs-polish", IncludeBlocked: true}, "ghs_tok", nil)
 	if err != nil {
 		t.Fatalf("NextIssue(IncludeBlocked) error = %v", err)

@@ -50,7 +50,6 @@ func TestWriteJSON(t *testing.T) {
 		t.Errorf("temp file still exists: err = %v", err)
 	}
 
-	// Replacing an existing file updates its content and preserves its mode.
 	if err := WriteJSON(path, sample{Name: "beta", Count: 2}, 0o750, 0o640); err != nil {
 		t.Fatalf("WriteJSON(replace) error = %v", err)
 	}
@@ -106,7 +105,7 @@ func TestWriteJSONFailedSaveLeavesOldFileIntact(t *testing.T) {
 		t.Fatalf("after marshal failure, content = %q, want %q", string(got), original)
 	}
 
-	// Temp-file write failure (e.g. .tmp is a directory) must leave the existing file intact.
+	// A directory at the .tmp path makes the write fail.
 	if err := os.Mkdir(path+".tmp", 0o700); err != nil {
 		t.Fatal(err)
 	}

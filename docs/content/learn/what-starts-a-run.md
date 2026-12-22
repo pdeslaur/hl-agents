@@ -41,6 +41,6 @@ agents: "deps": {
 
 A schedule skips a run when the agent is already running, paused or over its limits, or when its `trigger` finds no actionable work. `hl-agentd` logs the reason and tries again at the next interval; see [Why didn't my agent run?]({{< relref "/guides/why-didnt-my-agent-run" >}}) for every skip reason and log message.
 
-**A hung agent can overlap with the next run.** Once a run hits its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) or `hl-agentd` restarts, `hl-agentd` stops counting it as running even if its microVM is still alive, so the schedule can start another run. See [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).
+**A hung agent can overlap with the next run.** Once a run hits its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), `hl-agentd` stops counting it as running even if its microVM is still alive, so the schedule can start another run. See [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).
 
 Next, read [What limits a run]({{< relref "/learn/what-limits-a-run" >}}), or follow [Run on a schedule]({{< relref "/guides/run-on-a-schedule" >}}) to put an agent on a schedule.

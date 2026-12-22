@@ -29,7 +29,6 @@ func TestLoadConfigMergesAgentsDir(t *testing.T) {
 		t.Fatalf("agents = %+v", cfg.Agents)
 	}
 
-	// Adding agents/*.json merges new agents and overrides existing names.
 	agentsDir := filepath.Join(dir, "agents")
 	if err := os.MkdirAll(agentsDir, 0o750); err != nil {
 		t.Fatal(err)
@@ -40,7 +39,6 @@ func TestLoadConfigMergesAgentsDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(agentsDir, "issue-worker.json"), []byte(`{"image": "worker", "dailyCap": 6, "schedule": "1h"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Non-JSON files are ignored.
 	if err := os.WriteFile(filepath.Join(agentsDir, "README.txt"), []byte("ignore"), 0o644); err != nil {
 		t.Fatal(err)
 	}

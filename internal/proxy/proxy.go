@@ -1,6 +1,4 @@
-// Package proxy implements an HTTP/CONNECT egress proxy for agent microVMs.
-// It allows public HTTP/HTTPS traffic while blocking RFC1918, loopback,
-// link-local, multicast, and Tailscale/CGNAT (100.64.0.0/10) destinations.
+// Package proxy implements an HTTP/CONNECT egress proxy that lets agent microVMs reach only public addresses.
 package proxy
 
 import (
@@ -24,19 +22,16 @@ var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
 // Policy controls which destinations the egress proxy will dial.
 type Policy struct {
-	// AllowHosts optionally restricts traffic to exact hostnames or "*.suffix".
-	// When empty, all public hosts are allowed (private/LAN/Tailscale IPs are
-	// always blocked).
+	// AllowHosts restricts traffic to exact hostnames or "*.suffix". When empty, all public hosts are allowed.
+	// Private, LAN and Tailscale addresses are always blocked.
 	AllowHosts []string
-	// AgentPolicies optionally overrides AllowHosts for requests presenting
-	// HTTP Basic Proxy-Authorization with a matching username (agent name).
+	// AgentPolicies overrides AllowHosts by agent name, the username in HTTP Basic Proxy-Authorization.
 	AgentPolicies map[string][]string
 	// LookupIP overrides DNS resolution in tests.
 	LookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
-// Handler is an http.Handler serving HTTP proxy requests and HTTPS CONNECT
-// tunnels subject to a Policy that can be replaced at runtime with SetPolicy.
+// Handler serves the HTTP proxy requests and HTTPS CONNECT tunnels that its Policy allows.
 type Handler struct {
 	Dialer    *net.Dialer
 	Transport http.RoundTripper
@@ -63,8 +58,7 @@ func (h *Handler) Policy() Policy {
 	return *h.policy.Load()
 }
 
-// SetPolicy replaces the policy for new requests. Requests and tunnels that
-// are already established keep running.
+// SetPolicy replaces the policy for new requests. Established requests and tunnels keep running.
 func (h *Handler) SetPolicy(p Policy) {
 	h.policy.Store(&p)
 }
@@ -196,8 +190,7 @@ func (h *Handler) dialSafe(ctx context.Context, network, addr string) (net.Conn,
 	return nil, lastErr
 }
 
-// IsBlockedIP reports whether ip belongs to a non-public range (loopback,
-// RFC1918/ULA private, link-local, multicast, unspecified, or CGNAT/Tailscale).
+// IsBlockedIP reports whether ip isn't public, which includes CGNAT addresses because Tailscale uses them.
 func IsBlockedIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return !ip.IsValid() ||

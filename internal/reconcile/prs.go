@@ -46,9 +46,8 @@ type PullRequest struct {
 	Draft   bool     `json:"draft,omitempty"`
 }
 
-// PRFinding describes one actionable problem on an open pull request.
-// Untrusted CI check, review thread, and comment text in Name, Summary, and
-// Output is bounded in length and wrapped in <untrusted-content>...</untrusted-content>.
+// PRFinding is one actionable problem on an open pull request. Name, Summary and Output are untrusted text,
+// bounded in length and wrapped in <untrusted-content> tags.
 type PRFinding struct {
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
@@ -72,27 +71,22 @@ type PRFilter struct {
 	Label string
 	// ExcludeLabels skips any PR carrying one of these labels (case-insensitive).
 	ExcludeLabels []string
-	// Authors, when non-empty, restricts selection to PRs opened by one of
-	// these GitHub logins (case-insensitive).
+	// Authors, when non-empty, restricts selection to PRs by these GitHub logins (case-insensitive).
 	Authors []string
 	// SkipAssigned skips PRs that have one or more assignees.
 	SkipAssigned bool
-	// MaxCommits skips PRs with at least this many non-merge commits.
-	// Zero defaults to DefaultMaxPRCommits.
+	// MaxCommits skips PRs with at least this many non-merge commits, DefaultMaxPRCommits when it's zero.
 	MaxCommits int
 	// IncludeCI reports failed CI check runs as findings.
 	IncludeCI bool
 	// IncludeConflicts reports merge conflicts as findings.
 	IncludeConflicts bool
-	// IncludeReviews reports unresolved review threads from trusted reviewers
-	// as findings.
+	// IncludeReviews reports unresolved review threads from trusted reviewers as findings.
 	IncludeReviews bool
-	// IncludeComments reports trusted PR conversation comments posted after
-	// the last push as findings.
+	// IncludeComments reports trusted PR conversation comments posted after the last push as findings.
 	IncludeComments bool
-	// Reviewers, when non-empty, restricts trusted reviewers to these GitHub
-	// logins (case-insensitive). When empty, OWNER, MEMBER, and COLLABORATOR
-	// associations are trusted.
+	// Reviewers are the trusted GitHub logins (case-insensitive). When empty, the OWNER, MEMBER and
+	// COLLABORATOR associations are trusted.
 	Reviewers []string
 }
 
@@ -101,17 +95,13 @@ func PRRunLabel(number int) string {
 	return fmt.Sprintf("pr-%d", number)
 }
 
-// GitHubPRsSource implements Source by polling open pull requests across the
-// agent's configured repositories and returning a WorkItem only when a non-fork
-// PR has failed CI checks, merge conflicts, or unresolved review threads from
-// trusted reviewers.
+// GitHubPRsSource implements Source with the open non-fork pull requests that have actionable findings.
 type GitHubPRsSource struct {
 	Filter PRFilter
 	Poller *GitHubPoller
 }
 
-// Next returns the first actionable pull request across repos as a WorkItem,
-// or (nil, nil) when no PR has actionable findings.
+// Next returns the first actionable pull request across repos, or nil when there's none.
 func (s *GitHubPRsSource) Next(ctx context.Context, repos []string, tokenFor TokenFunc, skip SkipFunc) (*WorkItem, error) {
 	log := clog.FromContext(ctx)
 	poller := s.Poller
@@ -194,11 +184,8 @@ type prDetail struct {
 	Base           prRef  `json:"base"`
 }
 
-// NextPR returns the oldest open non-fork pull request in repo matching filter
-// that has actionable findings (failed CI checks, merge conflicts, or
-// unresolved review threads from trusted reviewers), whose mergeability is
-// known and whose CI checks are not pending.
-// It returns (nil, nil, nil) when no actionable pull request exists.
+// NextPR returns the oldest open non-fork pull request in repo that matches filter and has findings, or nil.
+// It passes over one whose mergeability is unknown or whose CI checks are pending.
 func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter, token string, skip SkipFunc) (*PullRequest, []PRFinding, error) {
 	if repo == "" {
 		return nil, nil, fmt.Errorf("repo is required")
@@ -345,7 +332,6 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 				return nil, nil, err
 			}
 			if pending {
-				// CI is still running; wait for the next poll.
 				continue
 			}
 		}
@@ -658,8 +644,7 @@ type issueComment struct {
 	HTMLURL           string `json:"html_url"`
 }
 
-// prMentionRe matches an @mention of a GitHub user or team while avoiding
-// emails or package versions like foo@example.com or pkg@v1.
+// prMentionRe matches an @mention of a user or team, but not foo@example.com or pkg@v1.
 var prMentionRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])@[A-Za-z0-9]`)
 
 func hasMention(body string) bool {

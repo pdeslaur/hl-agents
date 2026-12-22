@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// newTestManager returns a Manager whose remote is a local bare repository
-// with one commit adding README.md.
 func newTestManager(t *testing.T) *Manager {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -39,7 +37,6 @@ func newTestManager(t *testing.T) *Manager {
 		}
 	}
 
-	// Create a bare origin repo with one commit.
 	runGit(tmp, "init", "--bare", origin)
 	seed := filepath.Join(tmp, "seed")
 	runGit(tmp, "clone", origin, seed)
@@ -106,8 +103,7 @@ func TestManagerPrepareSameLabelDifferentAgents(t *testing.T) {
 func TestManagerPrepareRemovesLeftover(t *testing.T) {
 	mgr := newTestManager(t)
 
-	// A worktree left by a run that never cleaned up, such as one
-	// interrupted by a restart.
+	// Left by a run that never cleaned up, such as one interrupted by a restart.
 	leftover := filepath.Join(mgr.Root, "claude", "run-1")
 	if err := os.MkdirAll(leftover, 0o750); err != nil {
 		t.Fatal(err)
@@ -229,7 +225,6 @@ func TestManagerPrepareBranch(t *testing.T) {
 		t.Errorf("README.md = %q, err = %v, want pr change", data, err)
 	}
 
-	// Default Prepare still cuts a fresh agent/<label> branch from the default branch.
 	issueWT, cleanupIssue, err := mgr.Prepare(ctx, "pdeslaur/demo", "issue-worker", "issue-1", "")
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
@@ -242,7 +237,6 @@ func TestManagerPrepareBranch(t *testing.T) {
 		t.Errorf("default HEAD = %s, want %s", got, defaultSHA)
 	}
 
-	// Push another commit to feat/pr-42 and verify a subsequent PrepareBranch fetches it.
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("pr change 2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

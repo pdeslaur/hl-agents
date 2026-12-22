@@ -12,8 +12,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 )
 
-// maxPRFilePages bounds how many pages of pull request files one call reads.
-// GitHub caps pull request file lists at 3,000 files (30 pages of 100).
+// GitHub lists at most 3,000 files of a pull request: 30 pages of 100.
 const maxPRFilePages = 30
 
 // CheckRun is the created or updated check run returned by GitHub.
@@ -90,8 +89,7 @@ func (g *GitHub) UpdateCheckRun(ctx context.Context, token, repo string, id int6
 	return cr, nil
 }
 
-// ListPRChangedLines implements API by listing a pull request's files and
-// extracting the head-side added/modified line numbers from each file's patch.
+// ListPRChangedLines implements API by reading the patch of each file in the pull request.
 func (g *GitHub) ListPRChangedLines(ctx context.Context, token, repo string, pr int) (ChangedLines, error) {
 	changed := make(ChangedLines)
 	for page := 1; page <= maxPRFilePages; page++ {
@@ -129,8 +127,7 @@ func (g *GitHub) client() *github.Client {
 	return &github.Client{}
 }
 
-// PublishOptions configures publishing a review check run from a findings
-// directory. Name and HeadSHA are always supplied by the host, never the agent.
+// PublishOptions configures Publish. Name and HeadSHA always come from the host, never the agent.
 type PublishOptions struct {
 	Token      string
 	Repo       string
@@ -143,10 +140,8 @@ type PublishOptions struct {
 	Now        func() time.Time
 }
 
-// Publish reads FileName from opts.Dir, turns it into a completed check
-// (Failure, Success, or Neutral), and creates or updates the check run via api.
-// A missing or invalid findings file is not an error: it publishes a Neutral
-// check with the reason.
+// Publish turns FileName in opts.Dir into a completed check, and creates or updates the check run with it.
+// A missing or invalid file isn't an error: it publishes a Neutral check with the reason.
 func Publish(ctx context.Context, api API, opts PublishOptions) (CheckRun, Check, error) {
 	if api == nil {
 		return CheckRun{}, Check{}, errors.New("publish review check: nil API")

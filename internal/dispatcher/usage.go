@@ -37,7 +37,7 @@ func (s *Server) checkUsage(ctx context.Context, name string, agent fleet.Agent,
 	if google || short {
 		var dir string
 		dir, err = s.checkGoogle(ctx, name, agent, command, short, google)
-		defer os.RemoveAll(dir)
+		defer s.removeRunFolder(ctx, dir)
 		if short {
 			var noMatch error
 			if model, noMatch = resolveModel(ctx, name, model, dir, err); noMatch != nil {
@@ -97,6 +97,10 @@ func resolveModel(ctx context.Context, name, model, dir string, checkErr error) 
 // usageCheckTimeout bounds the microVM that checks agy's usage and models.
 const usageCheckTimeout = 2 * time.Minute
 
+// usageCheckLabel is the label a usage check is saved and its container named
+// with.
+const usageCheckLabel = "usage"
+
 // checkGoogle starts a microVM with agent's image and sign-in token that only
 // runs agy models when models is set, and agy usage --json when report is, with
 // command's program as agy. It returns the folder with their output, which the
@@ -113,9 +117,20 @@ func (s *Server) checkGoogle(ctx context.Context, name string, agent fleet.Agent
 	if err := os.MkdirAll(root, 0o750); err != nil {
 		return "", err
 	}
+	now := time.Now()
+	container := transcript.ContainerName(name, transcript.NewRun("", name, usageCheckLabel, now))
+	saved, err := s.saveNewRun(savedRun{Agent: name, Label: usageCheckLabel, ContainerName: container, StartedAt: now.UTC()})
+	if err != nil {
+		return "", err
+	}
+	defer s.runOver(ctx, saved)
 	dir, err := os.MkdirTemp(root, name+"-")
 	if err != nil {
 		return "", err
+	}
+	saved.Folders = []string{dir}
+	if err := s.saveRun(saved); err != nil {
+		return dir, err
 	}
 
 	program := harness.Agy
@@ -145,7 +160,13 @@ func (s *Server) checkGoogle(ctx context.Context, name string, agent fleet.Agent
 		ProxyURL:        s.proxyURL(name),
 		TTL:             usageCheckTimeout,
 		Mounts:          mounts,
-		ContainerName:   transcript.ContainerName(name, transcript.NewRun("", name, "usage", time.Now())),
+		ContainerName:   container,
+		OnStart: func(sessionID, _ string) {
+			saved.SessionID = sessionID
+			if err := s.saveRun(saved); err != nil {
+				clog.FromContext(ctx).Error("save usage check failed, a restart won't close its session", "agent", name, "session", sessionID, "err", err)
+			}
+		},
 	})
 	if err != nil {
 		return dir, fmt.Errorf("agy check: %w", err)

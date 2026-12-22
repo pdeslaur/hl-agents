@@ -26,14 +26,12 @@ const (
 	DefaultSPIFFESocket = "unix:///run/spire/agent/public/api.sock"
 )
 
-// Minter issues short-lived GitHub tokens for a repository ("owner/name") and
-// octo-sts trust policy identity.
+// Minter issues short-lived GitHub tokens for a repository ("owner/name") and octo-sts identity.
 type Minter interface {
 	Token(ctx context.Context, repo, identity string) (string, error)
 }
 
-// SPIREMinter fetches a JWT-SVID from the host SPIRE Workload API and exchanges
-// it at octo-sts for a scoped GitHub installation token.
+// SPIREMinter exchanges a JWT-SVID from the host's SPIRE agent for a GitHub token at octo-sts.
 type SPIREMinter struct {
 	Socket     string
 	STSURL     string

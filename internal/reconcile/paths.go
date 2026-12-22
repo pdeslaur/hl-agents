@@ -21,8 +21,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 )
 
-// ErrTreeTruncated is returned when GitHub reports a recursive git tree
-// response was truncated, so directory SHAs cannot be trusted completely.
+// ErrTreeTruncated means GitHub cut a recursive tree response short, so its directory SHAs can't be trusted.
 var ErrTreeTruncated = errors.New("git tree response truncated")
 
 // PathWork is the trigger data exposed as .Data for a githubPaths work item.
@@ -79,9 +78,7 @@ func pathSlug(p string) string {
 	return s
 }
 
-// ExpandPaths matches single-segment glob patterns against directory entries
-// from a repository's git tree, deduplicating results while preserving pattern
-// order (and sorting matches within each pattern).
+// ExpandPaths returns the directories that match single-segment globs, without duplicates, in pattern order.
 func ExpandPaths(patterns []string, rootSHA string, trees []TreeEntry) ([]PathWork, error) {
 	cleaned := make([]string, len(patterns))
 	for i, pat := range patterns {
@@ -128,18 +125,15 @@ func ExpandPaths(patterns []string, rootSHA string, trees []TreeEntry) ([]PathWo
 	return out, nil
 }
 
-// GitHubPathsSource implements Source by expanding directory path patterns via
-// the GitHub Git Trees API, skipping paths whose tree SHA has not changed since
-// their last completed audit, and rotating by picking the path audited longest
-// ago.
+// GitHubPathsSource implements Source with the matching directory audited longest ago, and passes over those
+// whose tree SHA hasn't changed since their last completed audit.
 type GitHubPathsSource struct {
 	Paths  []string
 	Poller *GitHubPoller
 	Lookup PathLookup
 }
 
-// Next returns the next actionable path across repos as a WorkItem, or
-// (nil, nil) when all matching paths are unchanged or skipped.
+// Next returns the next path to audit, or nil when all matching paths are unchanged or skipped.
 func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor TokenFunc, skip SkipFunc) (*WorkItem, error) {
 	if len(s.Paths) == 0 {
 		return nil, errors.New("githubPaths trigger: paths must not be empty")
@@ -283,8 +277,7 @@ func (p *GitHubPoller) listTree(ctx context.Context, repo, branch, token string)
 	return raw.SHA, out, nil
 }
 
-// PathStore persists the last completed audit SHA and timestamp per (repo, path)
-// in a JSON file.
+// PathStore persists the last completed audit of each repository path in a JSON file.
 type PathStore struct {
 	mu      sync.Mutex
 	path    string

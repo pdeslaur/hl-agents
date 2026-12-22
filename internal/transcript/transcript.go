@@ -49,9 +49,34 @@ func NewRun(root, agent, label string, start time.Time) Run {
 	return Run{ID: id, Dir: filepath.Join(root, safeName(agent), id)}
 }
 
+// containerPrefix starts the name of every run's container. The proxy's name
+// doesn't start with it.
+const containerPrefix = "hl-agents_"
+
 // ContainerName returns a Podman container name for a run of agent.
 func ContainerName(agent string, r Run) string {
-	return "hl-agents_" + safeName(agent) + "_" + r.ID
+	return containerPrefix + safeName(agent) + "_" + r.ID
+}
+
+// IsContainerName reports whether [ContainerName] could have returned name.
+func IsContainerName(name string) bool {
+	rest, ok := strings.CutPrefix(name, containerPrefix)
+	if !ok {
+		return false
+	}
+	_, id, ok := strings.Cut(rest, "_")
+	if !ok {
+		return false
+	}
+	_, ok = startTime(id)
+	return ok
+}
+
+// ContainerOf reports whether name is the container of a run of agent on label.
+func ContainerOf(name, agent, label string) bool {
+	// safeName leaves no "_", so one label is never the start of another here.
+	return IsContainerName(name) &&
+		strings.HasPrefix(name, containerPrefix+safeName(agent)+"_"+safeName(label)+"_")
 }
 
 // Create makes r.Dir, and the folders above it up to root, with mode 0700. It

@@ -159,7 +159,6 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 	tokenFor := func(_ context.Context, _ string) (string, error) { return "ghs_tok", nil }
 	base := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 
-	// Poll 1-3: walks each unaudited path in order, recording each completed audit.
 	wantOrder := []struct {
 		path string
 		sha  string
@@ -194,7 +193,6 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 		}
 	}
 
-	// Poll 4: all SHAs unchanged -> returns nil (no microVM booted).
 	item, err := src.Next(context.Background(), []string{"pdeslaur/hl-agents"}, tokenFor, nil)
 	if err != nil {
 		t.Fatalf("poll 4: Next() error = %v", err)
@@ -203,8 +201,7 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 		t.Fatalf("poll 4: Next() = %+v, want nil when all SHAs unchanged", item)
 	}
 
-	// Now two paths change: cmd/hl-agentd (audited at +2h) and internal/reconcile (audited at +1h).
-	// Rotation must pick internal/reconcile first because it was audited longer ago.
+	// internal/reconcile was audited longer ago than cmd/hl-agentd, so it goes first.
 	treeJSON = `{
 		"sha": "root-sha-2",
 		"truncated": false,
@@ -227,7 +224,6 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 		t.Fatalf("poll 5: got %+v, want internal/reconcile@sha-rec-2", pw)
 	}
 
-	// If skip passes over internal/reconcile (e.g. dailyAttempts used), it offers cmd/hl-agentd.
 	item, err = src.Next(context.Background(), []string{"pdeslaur/hl-agents"}, tokenFor, func(_, label string) bool {
 		return label == PathLabel("internal/reconcile")
 	})
@@ -238,7 +234,6 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 		t.Fatalf("poll 6: got %+v, want cmd/hl-agentd", item)
 	}
 
-	// Prompt rendering exposes .Data.Path and .Data.TreeSHA.
 	prompt, err := RenderPrompt("Audit {{.Data.Path}} at {{.Data.TreeSHA}} on {{.Branch}} in {{.Repo}}", PromptData{
 		Agent:  "auditor",
 		Repo:   item.Repo,
@@ -322,7 +317,6 @@ func TestPathStoreRoundTrip(t *testing.T) {
 		t.Fatalf("Get(b) = (%+v, %v), want sha-b at %v", recB, ok, t1)
 	}
 
-	// Updating an existing path overwrites its SHA and timestamp.
 	t3 := time.Date(2026, 12, 21, 7, 0, 0, 0, time.UTC)
 	if err := reopened.Record("o/r", "internal/a", "sha-a-2", t3); err != nil {
 		t.Fatalf("Record(a update) error = %v", err)

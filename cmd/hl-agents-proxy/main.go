@@ -1,5 +1,4 @@
-// Command hl-agents-proxy runs the containerized HTTP/CONNECT egress proxy
-// bridging the internal agent microVM network to public internet destinations.
+// Command hl-agents-proxy runs the egress proxy between the agent microVM network and the internet.
 package main
 
 import (
@@ -22,8 +21,7 @@ type envConfig struct {
 	FleetConfig string `env:"FLEET_CONFIG"`
 }
 
-// reloadInterval is how often the proxy polls fleet.json and
-// config/agents/*.json for changes, matching hl-agentd.
+// reloadInterval matches hl-agentd's.
 const reloadInterval = 5 * time.Second
 
 func main() {
@@ -69,16 +67,13 @@ func main() {
 	_ = srv.Shutdown(shutCtx)
 }
 
-// policyWatcher keeps the handler's per-agent allowHosts in step with
-// fleet.json and config/agents/*.json.
 type policyWatcher struct {
 	fleetPath string
 	handler   *proxy.Handler
 	lastFP    string
 }
 
-// run polls the config files until ctx is done. A failed reload keeps the
-// last valid policy and is retried on the next change.
+// run polls the config files until ctx is done. A failed reload keeps the last valid policy.
 func (w *policyWatcher) run(ctx context.Context, interval time.Duration) {
 	log := clog.FromContext(ctx)
 	ticker := time.NewTicker(interval)
@@ -100,8 +95,6 @@ func (w *policyWatcher) run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// reload loads the merged config and installs its policy. On error the
-// handler's policy is left unchanged.
 func (w *policyWatcher) reload() error {
 	fp := fleet.ConfigFingerprint(w.fleetPath)
 	cfg, err := fleet.LoadConfig(w.fleetPath)

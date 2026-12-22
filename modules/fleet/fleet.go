@@ -1,6 +1,4 @@
-// Package fleet is an hl host module that deploys crun-krun, a lingering Rex
-// Server, and the hl-agentd dispatcher on a host. Its options are #Fleet in
-// fleet.cue.
+// Package fleet is an hl host module that deploys crun-krun, a lingering Rex Server and hl-agentd on a host.
 package fleet
 
 import (
@@ -105,17 +103,15 @@ type Agent struct {
 	DailyAttempts int         `json:"dailyAttempts,omitempty"`
 	UsageLimit    *UsageLimit `json:"usageLimit,omitempty"`
 	KeepOpen      bool        `json:"keepOpen"`
-	// CloseAfter is how long a run stays finished before its session is
-	// closed, a Go duration or "off".
+	// CloseAfter is how long a finished run's session stays open, a Go duration or "off".
 	CloseAfter  string      `json:"closeAfter,omitempty"`
 	OAuth       *OAuthMount `json:"oauth,omitempty"`
 	STSIdentity string      `json:"stsIdentity,omitempty"`
-	// QuestionIdentity is the octo-sts identity hl-agentd posts the agent's
-	// questions with. Its token stays on the host. Questions are off without it.
+	// QuestionIdentity is the octo-sts identity that hl-agentd posts the agent's questions with.
+	// Its token stays on the host. Questions are off without it.
 	QuestionIdentity string `json:"questionIdentity,omitempty"`
-	// IssuesIdentity is the octo-sts identity hl-agentd lists and reconciles
-	// audit findings issues with. Its token stays on the host. Findings
-	// reconciliation is off without it.
+	// IssuesIdentity is the octo-sts identity that hl-agentd files audit findings with.
+	// Its token stays on the host. Findings reconciliation is off without it.
 	IssuesIdentity string `json:"issuesIdentity,omitempty"`
 	// Issues configures how hl-agentd files GitHub issues from audit findings.
 	Issues     *Issues  `json:"issues,omitempty"`
@@ -123,19 +119,15 @@ type Agent struct {
 	Schedule   string   `json:"schedule,omitempty"`
 	Trigger    *Trigger `json:"trigger,omitempty"`
 	Prompt     string   `json:"prompt,omitempty"`
-	// Skills are mounted read-only where the agent's CLI reads personal
-	// skills, by name. Each maps file names to their text.
+	// Skills are mounted read-only where the agent's CLI reads them. Each name maps file names to their text.
 	Skills skill.Skills `json:"skills,omitempty"`
 
-	// TranscriptPath is where the agent writes its transcripts in the guest,
-	// its CLI's default when it's empty.
+	// TranscriptPath is where the agent writes its transcripts in the guest, its CLI's default when it's empty.
 	TranscriptPath string `json:"transcriptPath,omitempty"`
 }
 
-// Harness returns a's CLI and the options its settings ask of every run.
-// A usageLimit on the Google plan needs cli agy, and asks for no usage report.
-// Questions are asked for when a has a questionIdentity, though a run only
-// gets them when it works on an issue.
+// Harness returns a's CLI and the options its settings ask of every run. Questions are asked for when a has a
+// questionIdentity, though a run only gets them when it works on an issue.
 func (a Agent) Harness() (harness.CLI, harness.Options, error) {
 	cli, err := harness.Lookup(a.CLI)
 	if err != nil {
@@ -143,8 +135,7 @@ func (a Agent) Harness() (harness.CLI, harness.Options, error) {
 	}
 	o := harness.Options{Model: a.Model}
 	if l := a.UsageLimit; l != nil {
-		// hl-agentd checks the Google plan's usage itself, so the run reports
-		// none.
+		// hl-agentd checks the Google plan's usage itself, so the run reports none.
 		if l.Plan != usage.PlanGoogle {
 			o.UsagePlan = l.Plan
 		} else if a.CLI != harness.Agy {
@@ -166,8 +157,7 @@ func (a Agent) CheckCLI() error {
 	return cli.Check(a.Command, o)
 }
 
-// CheckSkills rejects skills with names that aren't plain, without SKILL.md
-// or too large, and skills for a CLI that can't be given any.
+// CheckSkills rejects skills that skill.Check rejects, and skills for a CLI that can't be given any.
 func (a Agent) CheckSkills() error {
 	if len(a.Skills) == 0 {
 		return nil
@@ -182,8 +172,7 @@ func (a Agent) CheckSkills() error {
 	return skill.Check(a.Skills)
 }
 
-// CheckQuestionIdentity rejects a questionIdentity that the microVM would get
-// a token for, or that has no issues to ask on.
+// CheckQuestionIdentity rejects a questionIdentity that the microVM would get a token for, or without issues to ask on.
 func (a Agent) CheckQuestionIdentity() error {
 	if a.QuestionIdentity == "" {
 		return nil
@@ -197,9 +186,8 @@ func (a Agent) CheckQuestionIdentity() error {
 	return nil
 }
 
-// CheckIssuesIdentity rejects an issuesIdentity that the microVM would get a
-// token for, or issues settings that have no githubPaths trigger or no
-// issuesIdentity.
+// CheckIssuesIdentity rejects an issuesIdentity that the microVM would get a token for, and issues settings
+// without a githubPaths trigger or an issuesIdentity.
 func (a Agent) CheckIssuesIdentity() error {
 	if a.IssuesIdentity == "" {
 		if a.Issues != nil {
@@ -219,8 +207,7 @@ func (a Agent) CheckIssuesIdentity() error {
 	return nil
 }
 
-// CheckTrigger rejects a trigger that sets more than one source, sets none,
-// or has invalid trigger-specific settings.
+// CheckTrigger rejects a trigger that doesn't set exactly one source, or has invalid settings.
 func (a Agent) CheckTrigger() error {
 	if a.Trigger == nil {
 		return nil
@@ -283,8 +270,7 @@ type Fleet struct {
 // Needs asks for the host's SPIRE agent when SPIFFE is enabled.
 func (f *Fleet) Needs() modules.Needs { return modules.Needs{SPIFFE: f.SPIFFE} }
 
-// Config is the compiled policy written to <home>/config/fleet.json for
-// hl-agentd and hl-agents-proxy.
+// Config is the policy in <home>/config/fleet.json, which hl-agentd and hl-agents-proxy read.
 type Config struct {
 	Host      string           `json:"host"`
 	Network   string           `json:"network"`
@@ -293,13 +279,11 @@ type Config struct {
 	StateDir  string           `json:"stateDir"`
 	Agents    map[string]Agent `json:"agents"`
 
-	// TranscriptRetentionDays is how long run transcripts are kept. Zero
-	// means transcript.DefaultRetention.
+	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.
 	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
 }
 
-// Render configures crun-krun, the lingering agents user, Rex Server, the
-// compiled fleet.json policy, and the hl-agentd user systemd service.
+// Render configures crun-krun, the agents user, Rex Server, fleet.json and hl-agentd's user service.
 func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	if h.Platform.Init != bundle.Systemd {
 		return fmt.Errorf("agents.fleet requires systemd, host %s uses %s", h.Name, h.Platform.Init)
@@ -355,8 +339,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	}
 	// Transcripts can hold private code and any secret an agent printed.
 	b.Dir(bundle.Dir{Path: path.Join(stateDir, "transcripts"), Owner: owner, Mode: 0o700})
-	// config/ is mounted read-only into the hl-agents-proxy container, which
-	// reads fleet.json and agents/*.json for per-agent allowHosts.
+	// hl-agents-proxy mounts config/ read-only and reads the per-agent allowHosts from it.
 	for _, dir := range []string{
 		cfgDir,
 		agentsCfgDir,
@@ -533,8 +516,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		return fmt.Errorf("render hl-agentd.service: %w", err)
 	}
 
-	// Quadlet generates the network and proxy units; their [Install] sections
-	// enable them during daemon-reload.
+	// Quadlet generates these units, and their [Install] sections enable them during daemon-reload.
 	b.Unit(bundle.Unit{
 		Manager:  *userMgr,
 		Name:     netUnit,
@@ -566,9 +548,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	return nil
 }
 
-// embeddedBin looks up a cross-compiled binary in hl.AgentBins() matching the
-// same layout hl uses for hl-agent and hlet: bin/<name>-linux-<arch>[.gz] or
-// <name>-linux-<arch>[.gz].
+// embeddedBin finds a binary in hl.AgentBins(), laid out like hl's own: [bin/]<name>-linux-<arch>[.gz].
 func embeddedBin(name, arch string) ([]byte, bool, error) {
 	fsys := hl.AgentBins()
 	if fsys == nil || arch == "" {

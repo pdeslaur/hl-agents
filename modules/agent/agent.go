@@ -1,6 +1,5 @@
-// Package agent is an hl workload module that renders a single agent's JSON
-// configuration into the host's agents.fleet config/agents/ directory and
-// reloads hl-agentd without restarting running microVMs.
+// Package agent is an hl workload module that writes one agent's JSON configuration and reloads hl-agentd
+// without restarting running microVMs.
 package agent
 
 import (
@@ -33,8 +32,7 @@ type Agent struct {
 	Home string `json:"home"`
 }
 
-// Render writes <home>/config/agents/<name>.json and triggers a live reload of
-// hl-agentd via SIGHUP.
+// Render writes <home>/config/agents/<name>.json and reloads hl-agentd with SIGHUP.
 func (a *Agent) Render(h modules.Host, b *modules.Builder) error {
 	if h.Platform.Init != bundle.Systemd {
 		return fmt.Errorf("agents.agent requires systemd, host %s uses %s", h.Name, h.Platform.Init)

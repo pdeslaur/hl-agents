@@ -126,6 +126,13 @@ type Server struct {
 	// SessionOpen reports whether a Rex session is open. Interactive runs left
 	// by an earlier hl-agentd can't be found without it.
 	SessionOpen func(ctx context.Context, id string) (bool, error)
+	// CloseSession closes a Rex session, RemoveContainer removes a run's
+	// container and Containers lists the user's. None fails for one that's
+	// already gone. Runs left behind aren't cleaned up without them and
+	// SessionOpen.
+	CloseSession    func(ctx context.Context, id string) error
+	RemoveContainer func(ctx context.Context, name string) error
+	Containers      func(ctx context.Context) ([]string, error)
 	// questionPoll is how often a run's question file is read while it's
 	// going, defaultQuestionPoll when zero.
 	questionPoll time.Duration
@@ -139,6 +146,13 @@ type Server struct {
 
 	// activeTranscripts holds the transcript folders of runs still going.
 	activeTranscripts map[string]bool
+
+	// savedRuns holds the runs saved on disk, by container name: those going,
+	// and those whose microVM is still to be removed.
+	savedRuns map[string]*savedRun
+	// heldRuns holds the container names of interrupted runs that aren't
+	// cleaned up yet. No other run can take their label.
+	heldRuns map[string]bool
 
 	// pauses holds the agents whose last run failed before they started.
 	pauses map[string]Pause
@@ -482,6 +496,10 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		answered = s.sweepQuestions(ctx, agentName, agent)
 	}
 	skip := func(repo, label string) bool {
+		if s.held(agentName, label) {
+			clog.FromContext(ctx).Warn("skipping work item: an interrupted run may still be working on it", "agent", agentName, "repo", repo, "label", label)
+			return true
+		}
 		if questions && s.questionOpen(ctx, agentName, repo, label) {
 			return true
 		}
@@ -597,6 +615,9 @@ type preparedRun struct {
 	attemptKey string
 	attemptDay string
 	record     *RunRecord
+	// saved is the run as saved on disk, nil when the fleet has no state
+	// directory.
+	saved *savedRun
 	// transcripts is the run's transcript folder, nil when the fleet has no
 	// state directory.
 	transcripts *transcript.Run
@@ -642,6 +663,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 
 	resumes := req.interactive != nil && req.interactive.TranscriptDir != ""
 	if !resumes {
+		if req.Label != "" && s.held(req.Agent, req.Label) {
+			return nil, fmt.Errorf("%w: an interrupted run of agent %q on %q isn't cleaned up yet: try again later, or use another label", errInvalidRequest, req.Agent, req.Label)
+		}
 		// Its clone would be deleted to make room for the run's.
 		saved, err := s.loadInteractive(req.Agent, req.Label)
 		if err != nil {
@@ -838,6 +862,24 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	}
 	defer done()
 
+	// Saved before the run has any file, so a crash never leaves one that
+	// can't be found.
+	p.saved, err = s.saveNewRun(savedRun{
+		Agent:         p.record.Agent,
+		Repo:          p.repo,
+		Label:         p.label,
+		Issue:         p.issue,
+		ContainerName: p.record.ContainerName,
+		StartedAt:     p.record.StartedAt,
+		Interactive:   p.interactive != nil,
+		Clone:         p.interactive == nil && p.workDir == "" && p.repo != "" && s.Worktrees != nil,
+	})
+	if err != nil {
+		s.setupFailed(ctx, p, 1, err)
+		return
+	}
+	defer s.runOver(ctx, p.saved)
+
 	var ghToken string
 	var extraEnv map[string]string
 	if p.agent.STSIdentity != "" && p.repo != "" {
@@ -900,6 +942,9 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	}
 	if cleanup != nil {
 		defer func() {
+			if s.stopping() {
+				return
+			}
 			if err := cleanup(); err != nil {
 				log.Warn("cleanup worktree failed", "label", p.label, "err", err)
 			}
@@ -960,7 +1005,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		log.Warn("closing finished sessions is off for this run", "label", p.label, "err", err)
 	}
 	if finishDir != "" {
-		defer os.RemoveAll(finishDir)
+		defer s.removeRunFolder(ctx, finishDir)
 		opts.FinishFile = runner.FinishGuestFile
 	}
 
@@ -971,11 +1016,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		return
 	}
 	if skills != nil {
-		defer func() {
-			if err := os.RemoveAll(skills.dir); err != nil {
-				log.Warn("remove skills folder failed", "label", p.label, "err", err)
-			}
-		}()
+		defer s.removeRunFolder(ctx, skills.dir)
 	}
 
 	base := p.command
@@ -996,11 +1037,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		return
 	}
 	if guestFiles != nil {
-		defer func() {
-			if err := os.RemoveAll(guestFiles.dir); err != nil {
-				log.Warn("remove guest files folder failed", "label", p.label, "err", err)
-			}
-		}()
+		defer s.removeRunFolder(ctx, guestFiles.dir)
 	}
 
 	findingsDir, err := s.openFindings(p)
@@ -1010,11 +1047,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		return
 	}
 	if findingsDir != "" {
-		defer func() {
-			if err := os.RemoveAll(findingsDir); err != nil {
-				log.Warn("remove findings folder failed", "label", p.label, "err", err)
-			}
-		}()
+		defer s.removeRunFolder(ctx, findingsDir)
 	}
 
 	var mounts []runner.Mount
@@ -1077,6 +1110,15 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	}
 	mounts = append(mounts, skills.mounts()...)
 	mounts = append(mounts, guestFiles.fileMounts()...)
+
+	if p.saved != nil {
+		p.saved.Folders = runFolders(questionDir, finishDir, skills, guestFiles, findingsDir)
+		if err := s.saveRun(p.saved); err != nil {
+			stopWatch()
+			s.setupFailed(ctx, p, 1, err)
+			return
+		}
+	}
 
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
 		Label:         p.label,

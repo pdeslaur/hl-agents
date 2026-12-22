@@ -210,7 +210,6 @@ func TestWrapBoundsAndNeutralizesTags(t *testing.T) {
 		}
 	})
 
-	// Long multi-byte UTF-8 input is truncated cleanly on a rune boundary.
 	longText := strings.Repeat("é", 500) // 1000 bytes
 	bounded := Wrap(longText, 100)
 	if !utf8.ValidString(bounded) {
@@ -224,7 +223,6 @@ func TestWrapBoundsAndNeutralizesTags(t *testing.T) {
 		t.Fatalf("expected truncation suffix, got %q", innerBounded)
 	}
 
-	// Trailing space before the truncation point is trimmed before adding the suffix.
 	withSpace := "hello   " + strings.Repeat("x", 50)
 	trimmed := Wrap(withSpace, 22) // len("… [truncated]") == 15, limit == 7 -> "hello  " -> trimmed to "hello"
 	if want := "<untrusted-content>hello… [truncated]</untrusted-content>"; trimmed != want {

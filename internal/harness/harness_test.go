@@ -36,7 +36,6 @@ func TestClaudeCommand(t *testing.T) {
 		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
 
-	// Nothing asked: the command and prompt, as they are.
 	base := []string{"claude", "-p"}
 	got, err := cli.Command(base, "Fix #7", Options{})
 	if err != nil || !slices.Equal(got, []string{"claude", "-p", "Fix #7"}) {
@@ -47,7 +46,6 @@ func TestClaudeCommand(t *testing.T) {
 		t.Errorf("Command() without a prompt = %q, %v", got, err)
 	}
 
-	// Usage only: the status line in --settings, and no question tool.
 	got, err = cli.Command(base, "Fix #7", Options{Model: "opus", UsagePlan: usage.PlanClaude})
 	if err != nil {
 		t.Fatal(err)
@@ -60,8 +58,6 @@ func TestClaudeCommand(t *testing.T) {
 		t.Errorf("settings = %+v", settings)
 	}
 
-	// Questions only: the tool allowed in --settings, its server in
-	// --mcp-config, both one argument each, then the policy.
 	got, err = cli.Command(base, "Fix #7", Options{Questions: true})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +87,6 @@ func TestClaudeCommand(t *testing.T) {
 		t.Errorf("mcp config = %+v", config)
 	}
 
-	// Both: one --settings that merges them.
 	got, err = cli.Command(base, "Fix #7", Options{UsagePlan: usage.PlanClaude, Questions: true})
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +183,6 @@ func TestClaudeCheck(t *testing.T) {
 	}
 }
 
-// TestClaudeFinishHooks runs the hooks with sh, as Claude Code would.
 func TestClaudeFinishHooks(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -262,9 +256,7 @@ func TestClaudeFinishHooks(t *testing.T) {
 	}
 }
 
-// TestClaudeQuestionHook checks that the hook that ends the session after
-// the question goes in the same --settings as the finish hooks, and runs it
-// with sh, as Claude Code would.
+// TestClaudeQuestionHook checks that the question hook shares one --settings with the finish hooks.
 func TestClaudeQuestionHook(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -314,7 +306,6 @@ func TestClaudeQuestionHook(t *testing.T) {
 		t.Errorf("PostToolUse hook = %q, %v", out, err)
 	}
 
-	// Without questions, there's nothing to stop after.
 	got, err = cli.Command([]string{"claude"}, "", Options{FinishFile: "/run/hl-agents/finish/finished"})
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +366,6 @@ func TestAgyCommand(t *testing.T) {
 			}
 		})
 	}
-	// Questions: instructions appended to prompt, tool allowed via --settings.
 	got, err := cli.Command(base, "Fix #7", Options{Model: "gemini-3-pro", Questions: true})
 	if err != nil {
 		t.Fatal(err)
@@ -393,7 +383,6 @@ func TestAgyCommand(t *testing.T) {
 	if !slices.Equal(settings.Permissions.Allow, []string{"mcp(hl-agents/ask_question)"}) {
 		t.Errorf("settings = %+v", settings)
 	}
-	// Questions with an explicit --mode still get --settings and no --dangerously-skip-permissions.
 	got, err = cli.Command([]string{"agy", "--mode", "auto", "-p"}, "Fix #7", Options{Questions: true})
 	if err != nil {
 		t.Fatal(err)

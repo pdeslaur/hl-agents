@@ -70,14 +70,12 @@ func TestPerAgentPolicyAndHealthz(t *testing.T) {
 		},
 	})
 
-	// Health check returns 200.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /healthz = %d, want 200", rec.Code)
 	}
 
-	// Restricted agent cannot CONNECT to a non-allowlisted host.
 	req := httptest.NewRequest(http.MethodConnect, "https://example.com:443", nil)
 	req.Host = "example.com:443"
 	req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("restricted:x")))

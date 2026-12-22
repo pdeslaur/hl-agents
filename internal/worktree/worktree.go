@@ -13,39 +13,29 @@ import (
 	"sync"
 )
 
-// mirrorsDir is the folder under Root that holds the bare mirrors.
 const mirrorsDir = "_repos"
 
-// Manager maintains bare mirror clones under Root/_repos and creates ephemeral
-// per-run worktrees under Root/<agent>/<label>, so agents working on the same
-// label never share one.
+// Manager keeps bare mirrors under Root/_repos and creates per-run worktrees under Root/<agent>/<label>, so
+// agents working on the same label never share one.
 type Manager struct {
 	Root    string
 	GitBin  string
 	BaseURL string // defaults to "https://github.com"
 
 	mu sync.Mutex
-	// active holds the worktree paths of this process's runs. A worktree on
-	// disk that isn't in it was left by a run that never cleaned up, such as
-	// one interrupted by a restart.
+	// active holds the worktrees of this process's runs. Any other on disk was left by an interrupted run.
 	active map[string]bool
 }
 
-// Prepare ensures the bare mirror for repo ("owner/name") is up to date and
-// checks out a fresh branch "agent/<label>" in Root/<agent>/<label>.
-// A worktree left at that path by an earlier run is removed first; one still
-// held by a run of this process is an error.
-// When token is non-empty, it is sent as HTTP Basic auth for remote clone/fetch
-// operations via environment config so it is never persisted in .git/config.
-// It returns the worktree path and a cleanup function.
+// Prepare updates the mirror of repo ("owner/name"), checks out a fresh branch agent/<label>, and returns the
+// worktree path and a cleanup function. It replaces a worktree left by an earlier run, and fails when a run of
+// this process holds it. git gets token through its environment, so it's never persisted in .git/config.
 func (m *Manager) Prepare(ctx context.Context, repo, agent, label, token string) (string, func() error, error) {
 	return m.prepareForBranch(ctx, repo, agent, label, "", token)
 }
 
-// PrepareBranch is like Prepare, except instead of cutting a fresh
-// "agent/<label>" branch from the default branch, it checks out the existing
-// remote branch at origin/<branch>. It returns an error if branch is invalid
-// or does not exist on the remote.
+// PrepareBranch is like Prepare, but checks out the existing remote branch. It fails when branch is invalid or
+// doesn't exist on the remote.
 func (m *Manager) PrepareBranch(ctx context.Context, repo, agent, label, branch, token string) (string, func() error, error) {
 	if err := m.validateBranch(ctx, branch); err != nil {
 		return "", nil, err
@@ -72,7 +62,6 @@ func (m *Manager) prepareForBranch(ctx context.Context, repo, agent, label, exis
 	return wt, cleanup, nil
 }
 
-// claim marks wtPath as held by a run of this process.
 func (m *Manager) claim(wtPath string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -86,9 +75,8 @@ func (m *Manager) claim(wtPath string) error {
 	return nil
 }
 
-// Reuse claims the worktree that an earlier run of agent on label left, as it
-// is. It never runs git in it, since the agent can have changed its config.
-// Call Release once the run is over.
+// Reuse claims the worktree that an earlier run left, as it is. Call Release once the run is over.
+// It never runs git in it, since the agent can have changed its config.
 func (m *Manager) Reuse(agent, label string) (string, error) {
 	wtPath, err := m.path(agent, label)
 	if err != nil {
@@ -117,7 +105,6 @@ func (m *Manager) Remove(agent, label string) error {
 	return os.RemoveAll(wtPath)
 }
 
-// path is where the worktree of agent on label goes.
 func (m *Manager) path(agent, label string) (string, error) {
 	if !validName(agent) || agent == mirrorsDir {
 		return "", fmt.Errorf("invalid worktree agent %q", agent)
@@ -160,8 +147,7 @@ func (m *Manager) prepare(ctx context.Context, repo, label, existingBranch, toke
 	if err := os.MkdirAll(filepath.Dir(wtPath), 0o750); err != nil {
 		return "", nil, fmt.Errorf("create worktree parent dir: %w", err)
 	}
-	// Clone locally into a self-contained .git directory so the guest microVM
-	// does not depend on host-side worktree pointer paths outside /work.
+	// The guest can't follow a host worktree's pointers outside /work, so it gets a self-contained .git directory.
 	if err := m.git(ctx, "", nil, "clone", "--no-hardlinks", mirrorDir, wtPath); err != nil {
 		return "", nil, fmt.Errorf("clone worktree %s: %w", wtPath, err)
 	}

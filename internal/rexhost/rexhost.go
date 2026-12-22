@@ -22,13 +22,10 @@ import (
 )
 
 const (
-	// connectTimeout bounds the wait for the forward to listen.
 	connectTimeout = 15 * time.Second
-	// holderSeconds is how long the session that holds the forward lives if
-	// nothing closes it. It has to outlast a first clone of a repository.
+	// holderSeconds ends a forward that nothing closes. It has to outlast a first clone of a repository.
 	holderSeconds = "900"
-	// selectTries and selectWait give the Rex app time to notice a session
-	// that just opened.
+	// selectTries and selectWait give the Rex app time to notice a session that just opened.
 	selectTries = 5
 	selectWait  = 500 * time.Millisecond
 )
@@ -53,7 +50,6 @@ func (h Host) StartInteractive(ctx context.Context, req dispatcher.InteractiveRe
 	return postInteractive(ctx, sock, req)
 }
 
-// postInteractive sends req to the hl-agentd that listens on sock.
 func postInteractive(ctx context.Context, sock string, req dispatcher.InteractiveRequest) (dispatcher.RunRecord, error) {
 	var rec dispatcher.RunRecord
 	raw, err := json.Marshal(req)
@@ -93,11 +89,9 @@ func postInteractive(ctx context.Context, sock string, req dispatcher.Interactiv
 	return rec, nil
 }
 
-// forward makes hl-agentd's socket available on this machine until the
-// returned function is called.
+// forward makes hl-agentd's socket available on this machine until closeForward is called.
 func (h Host) forward(ctx context.Context) (sock string, closeForward func() error, _ error) {
-	// A forward lives in a session. One of its own keeps it out of the
-	// sessions that agents work in.
+	// A forward lives in a session. One of its own keeps it out of the sessions that agents work in.
 	out, err := h.rex(ctx, "new", "hl agent", "--shell=none", "--json", "--", "/usr/bin/sleep", holderSeconds)
 	if err != nil {
 		return "", nil, fmt.Errorf("reach the Rex server %q, which must be in `rex hosts`: %w", h.Rex, err)
@@ -199,9 +193,8 @@ func (h Host) Show(ctx context.Context, sessionID string) error {
 	}
 }
 
-// sameApp returns the ID that this machine's Rex app has on the remote server.
-// The app has another ID on each server, but the same label. local and remote
-// are the output of `rex client ls --json` on each.
+// sameApp returns the ID that this machine's Rex app has on the remote server. The app has another ID on each
+// server, but the same label. local and remote are the output of `rex client ls --json` on each.
 func sameApp(local, remote []byte) (string, error) {
 	apps := func(raw []byte) ([]rexClient, error) {
 		var list struct {
@@ -236,7 +229,6 @@ func sameApp(local, remote []byte) (string, error) {
 	return "", errors.New("the Rex app on this machine isn't connected to the host")
 }
 
-// rex runs a rex command on the host's server.
 func (h Host) rex(ctx context.Context, args ...string) ([]byte, error) {
 	return h.run(ctx, append([]string{"-S", h.Rex}, args...)...)
 }

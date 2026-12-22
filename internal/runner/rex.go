@@ -134,6 +134,10 @@ type RexKrunRunner struct {
 	PodmanBin string
 	KrunBin   string
 	Exec      ExecFunc
+	// EnvDir is the folder for the files that hand a run its environment,
+	// GitHub token included, so those left by a crash can be found. It's the
+	// system's temporary folder when empty.
+	EnvDir string
 	// Poll is how often a run's finish folder and session are checked,
 	// defaultPoll when zero.
 	Poll time.Duration
@@ -190,12 +194,9 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		}
 	}
 
-	execFn := r.Exec
-	if execFn == nil {
-		execFn = defaultExec
-	}
+	execFn := r.execFn()
 
-	envFile, err := writeEnvFile(req.ExtraEnv)
+	envFile, err := writeEnvFile(r.EnvDir, req.ContainerName, req.ExtraEnv)
 	if err != nil {
 		return RunResult{}, notStarted(err)
 	}
@@ -288,18 +289,50 @@ func (r *RexKrunRunner) end(ctx context.Context, execFn ExecFunc, req RunRequest
 			return
 		}
 	}
-	if _, _, err := execFn(ctx, r.podmanBin(), "rm", "--force", "--ignore", "--time", "0", req.ContainerName); err != nil {
+	if err := r.RemoveContainer(ctx, req.ContainerName); err != nil {
 		log.Error("remove container failed, its microVM may still be running", "container", req.ContainerName, "err", err)
 	}
 }
 
+// RemoveContainer removes the container called name and its microVM, running
+// or not. One that's already gone isn't an error.
+func (r *RexKrunRunner) RemoveContainer(ctx context.Context, name string) error {
+	if _, _, err := r.execFn()(ctx, r.podmanBin(), "rm", "--force", "--ignore", "--time", "0", name); err != nil {
+		return fmt.Errorf("podman rm failed: %w", err)
+	}
+	return nil
+}
+
+// Containers returns the names of the user's containers, running or not.
+func (r *RexKrunRunner) Containers(ctx context.Context) ([]string, error) {
+	out, _, err := r.execFn()(ctx, r.podmanBin(), "ps", "--all", "--format", "{{.Names}}")
+	if err != nil {
+		return nil, fmt.Errorf("podman ps failed: %w", err)
+	}
+	return strings.Fields(string(out)), nil
+}
+
+// CloseSession closes the Rex session with the ID id. One that's already gone
+// isn't an error.
+func (r *RexKrunRunner) CloseSession(ctx context.Context, id string) error {
+	_, _, err := r.execFn()(ctx, r.rexBin(), "kill", id)
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("rex kill failed: %w", err)
+	open, openErr := r.SessionOpen(ctx, id)
+	if openErr != nil {
+		return errors.Join(err, openErr)
+	}
+	if open {
+		return err
+	}
+	return nil
+}
+
 // SessionOpen reports whether the Rex session with the ID id is open.
 func (r *RexKrunRunner) SessionOpen(ctx context.Context, id string) (bool, error) {
-	execFn := r.Exec
-	if execFn == nil {
-		execFn = defaultExec
-	}
-	out, _, err := execFn(ctx, r.rexBin(), "ls", "--json")
+	out, _, err := r.execFn()(ctx, r.rexBin(), "ls", "--json")
 	if err != nil {
 		return false, fmt.Errorf("rex ls failed: %w", err)
 	}
@@ -445,9 +478,11 @@ func checkMountPath(p string) error {
 	return nil
 }
 
-// writeEnvFile writes env to a new 0600 temp file and returns its path, or ""
-// when env is empty. The caller must remove the file.
-func writeEnvFile(env map[string]string) (string, error) {
+// writeEnvFile writes env to a new 0600 file in dir, or in the system's
+// temporary folder when dir is empty, and returns its path, or "" when env is
+// empty. The file's name starts with the container's, so it can be told whose
+// it is. The caller must remove the file.
+func writeEnvFile(dir, container string, env map[string]string) (string, error) {
 	if len(env) == 0 {
 		return "", nil
 	}
@@ -463,7 +498,15 @@ func writeEnvFile(env map[string]string) (string, error) {
 	}
 	sort.Strings(keys)
 
-	f, err := os.CreateTemp("", "hl-agents-env-*")
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", fmt.Errorf("create env folder: %w", err)
+		}
+	}
+	if container == "" {
+		container = "hl-agents-env"
+	}
+	f, err := os.CreateTemp(dir, container+"-*")
 	if err != nil {
 		return "", fmt.Errorf("create env file: %w", err)
 	}
@@ -483,6 +526,13 @@ func writeEnvFile(env map[string]string) (string, error) {
 		return "", fmt.Errorf("write env file: %w", errors.Join(werr, cerr))
 	}
 	return f.Name(), nil
+}
+
+func (r *RexKrunRunner) execFn() ExecFunc {
+	if r.Exec != nil {
+		return r.Exec
+	}
+	return defaultExec
 }
 
 func (r *RexKrunRunner) rexBin() string {

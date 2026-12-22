@@ -443,7 +443,6 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 
 	def := moduletest.Definition(t, dir, "#GitHubPRsTrigger")
 
-	// Defaults: includeReviews is true, includeComments is false, and reviewers is unset.
 	var defCfg GitHubPRsTrigger
 	if err := def.Decode(&defCfg); err != nil {
 		t.Fatalf("decode defaults: %v", err)
@@ -458,7 +457,6 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 		t.Fatalf("default Reviewers = %v, want empty", defCfg.Reviewers)
 	}
 
-	// Explicit includeReviews: false, includeComments: true, and reviewers allowlist.
 	v := def.Unify(def.Context().CompileString(`{
 		includeReviews: false
 		includeComments: true
@@ -481,7 +479,6 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 		t.Fatalf("Reviewers = %v, want [alice bob]", cfg.Reviewers)
 	}
 
-	// Empty string in reviewers is rejected by the CUE schema.
 	bad := def.Unify(def.Context().CompileString(`{reviewers: [""]}`))
 	if err := bad.Validate(); err == nil {
 		t.Fatal("expected CUE validation error for empty reviewer login")
