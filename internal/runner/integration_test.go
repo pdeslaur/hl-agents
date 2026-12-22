@@ -19,8 +19,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/rex"
 )
 
-// testImage is busybox 1.37.
-const testImage = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
+// testImage runs as root, so that a script can write to the folders the test mounts.
+const testImage = "cgr.dev/chainguard/wolfi-base@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200"
 
 // testLimit ends a stuck test before go test's own timeout, which skips cleanup.
 const testLimit = 2 * time.Minute
