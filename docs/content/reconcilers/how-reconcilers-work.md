@@ -40,7 +40,7 @@ At each [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) interv
 
 **`prompt` is required when `trigger` is set.** `hl-agentd` renders it as a Go template with the work item's fields and passes it as the last argument to `command`.
 
-**GitHub access uses `stsIdentity`.** With [`stsIdentity`]({{< relref "/guides/github-tokens" >}}), `hl-agentd` mints a token to poll GitHub and another for the run; the trust policy must allow both. Without it, sweeps only work on public repositories with GitHub's unauthenticated rate limit, and the run gets no token.
+**GitHub access uses `stsIdentity`.** With [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}), `hl-agentd` mints a token to poll GitHub and another for the run; the trust policy must allow both. Without it, sweeps only work on public repositories with GitHub's unauthenticated rate limit, and the run gets no token.
 
 ## Sweep now
 

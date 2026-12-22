@@ -31,7 +31,7 @@ Put the options after the agent's name, and the command last.
 
 **With several repositories, a run without `-repo` gets none.** It isn't refused. `/work` starts as an empty directory, and the run gets no GitHub token. The same happens for an agent without `repos`. Unlike a clone, this directory isn't deleted when the run ends. It stays in `/var/lib/hl-agents/worktrees/<label>`, and another run with the same label gets the files in it.
 
-**A private repository needs a GitHub token.** Without one, `hl-agentd` can only clone public repositories. See [GitHub Tokens]({{< relref "/guides/github-tokens" >}}).
+**A private repository needs a GitHub token.** Without one, `hl-agentd` can only clone public repositories. See [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}).
 
 ## Wait for a run
 

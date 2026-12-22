@@ -32,7 +32,7 @@ Each run gets its own host folder under `/var/lib/hl-agents/state/transcripts/<a
 sudo -u agents ls /var/lib/hl-agents/state/transcripts/issue-worker/issue-18_20261220T101500Z-3f2a
 ```
 
-**A run that fails before its microVM starts has an empty folder.** Read `error` in the run record (or `ERROR` in `hl-agentctl runs`) to see why, such as a failed clone or [token minting error]({{< relref "/guides/github-tokens#if-minting-fails" >}}).
+**A run that fails before its microVM starts has an empty folder.** Read `error` in the run record (or `ERROR` in `hl-agentctl runs`) to see why, such as a failed clone or [token minting error]({{< relref "/guides/let-an-agent-push#if-minting-fails" >}}).
 
 **`hl-agentd` keeps run records in memory.** After a restart, `GET /runs` no longer lists runs that had ended, but their transcript folders stay on disk; find them by agent, label and start time.
 

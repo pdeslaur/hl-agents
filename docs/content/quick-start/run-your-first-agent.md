@@ -109,7 +109,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
 
    Open the `first-run` session on `srv01-agents` in Rex, follow Claude Code's sign-in prompts, ask `Summarize what this repository does.` and enter `/exit` when it answers. Leaving Claude Code idle for 2 minutes also closes the session and marks the run `succeeded`; see [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
 
-   An interactive sign-in lasts for one [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}). For unattended credentials, see [`#OAuthMount`]({{< relref "/reference/configuration#oauthmount" >}}); for pushing to GitHub, see [GitHub Tokens]({{< relref "/guides/github-tokens" >}}).
+   An interactive sign-in lasts for one [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}). For unattended credentials, see [`#OAuthMount`]({{< relref "/reference/configuration#oauthmount" >}}); for pushing to GitHub, see [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}).
 
 8. **Check the result and close the session.**
 

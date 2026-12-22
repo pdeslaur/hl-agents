@@ -5,7 +5,26 @@ weight: 5
 
 `hl-agentd` exposes files, environment variables and MCP tools inside each run's microVM, and checks what the guest writes before acting on it.
 
-For the GitHub token, Git identity, egress proxy and `IS_SANDBOX` environment variables, see [What the microVM receives]({{< relref "/guides/github-tokens#what-the-microvm-receives" >}}).
+## GitHub and proxy variables
+
+A run gets these variables when the agent has a [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}) and the run has a repository. See [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}) to set it up.
+
+| Variable | Value |
+|---|---|
+| `GH_TOKEN` | The GitHub token |
+| `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0` | Make Git sign in to `https://github.com` with `gh auth git-credential` |
+| `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` | `hl-agents[bot]` |
+| `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` | `hl-agents[bot]@users.noreply.github.com` |
+
+**The token isn't in the host's process list.** `hl-agentd` passes it to Podman in a temporary file that only the fleet user and root can read, and deletes the file when the run ends.
+
+Every run gets these, with or without a token:
+
+| Variable | Value |
+|---|---|
+| `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` | The address of the [egress proxy]({{< relref "/security/network-access" >}}) |
+| `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1` |
+| `IS_SANDBOX` | `1` |
 
 ## `ask_question`
 

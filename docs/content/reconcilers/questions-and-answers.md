@@ -30,7 +30,7 @@ Questions are off by default. They work with Claude Code and `agy`.
    }
    ```
 
-2. Add a trust policy for `questionIdentity` to the owner's `.github` repository, as for [`stsIdentity`]({{< relref "/guides/github-tokens#turn-on-tokens" >}}). Here it's `.github/chainguard/agents-questions.sts.yaml`:
+2. Add a trust policy for `questionIdentity` to the owner's `.github` repository, as for [`stsIdentity`]({{< relref "/guides/let-an-agent-push#turn-on-tokens" >}}). Here it's `.github/chainguard/agents-questions.sts.yaml`:
 
    ```yaml
    issuer: https://spire.example.com

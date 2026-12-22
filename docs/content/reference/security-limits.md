@@ -20,7 +20,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | The `issuesIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own finish folder, with [`closeAfter`]({{< relref "/reference/configuration#agent" >}}) | Read and write. Signals a finished turn. Deleted after the run. |
 | [Skills]({{< relref "/guides/skills" >}}), CLI config files and the `ask_question` tool | Read only |
-| The GitHub token, with [`stsIdentity`]({{< relref "/guides/github-tokens" >}}) | Full use, until it expires |
+| The GitHub token, with [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}) | Full use, until it expires |
 | The public internet | Open by default, through `hl-agents-proxy` |
 | Private, loopback, link-local, multicast, Tailscale and unspecified addresses | Blocked by the proxy |
 | The rest of the host's files | Not mounted |
@@ -73,7 +73,7 @@ The proxy always refuses these addresses, for every agent:
 
 **Always list `repositories`.** Without it, the token covers every repository of that owner that the octo-sts app can access.
 
-**All agents on a host share one identity.** A policy can't tell them apart. Use a separate policy and [`stsIdentity`]({{< relref "/guides/github-tokens" >}}) for each set of permissions, but don't rely on the policy to check which agent is asking.
+**All agents on a host share one identity.** A policy can't tell them apart. Use a separate policy and [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}) for each set of permissions, but don't rely on the policy to check which agent is asking.
 
 **The token isn't renewed.** GitHub makes these tokens expire after one hour. If an agent works longer than that, it can't push any more, whatever its `ttl`.
 
