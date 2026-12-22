@@ -132,12 +132,83 @@ func TestWrapBoundsAndNeutralizesTags(t *testing.T) {
 		t.Fatalf("not wrapped: %q", got)
 	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(got, "<untrusted-content>"), "</untrusted-content>")
-	if strings.Contains(strings.ToLower(inner), "<untrusted-content>") || strings.Contains(strings.ToLower(inner), "</untrusted-content>") {
+	if untrustedTagRe.MatchString(inner) {
 		t.Fatalf("inner still contains raw untrusted-content tag: %q", inner)
 	}
 	if strings.ContainsRune(inner, '\x00') {
 		t.Fatalf("inner still contains NUL byte: %q", inner)
 	}
+
+	t.Run("escapes tag spellings", func(t *testing.T) {
+		cases := []struct {
+			name string
+			in   string
+			want string
+		}{
+			{"exact closing", "</untrusted-content>", "&lt;/untrusted-content&gt;"},
+			{"exact opening", "<untrusted-content>", "&lt;untrusted-content&gt;"},
+			{"mixed case", "</UnTrUsTeD-CoNtEnT>", "&lt;/UnTrUsTeD-CoNtEnT&gt;"},
+			{"trailing space", "</untrusted-content >", "&lt;/untrusted-content &gt;"},
+			{"leading and slash spaces", "< / untrusted-content\t >", "&lt; / untrusted-content\t &gt;"},
+			{"newline before close", "</untrusted-content\n>", "&lt;/untrusted-content\n&gt;"},
+			{"multiline tag", "<\n/\nuntrusted-content\n>", "&lt;\n/\nuntrusted-content\n&gt;"},
+			{"unicode space", "</untrusted-content\u00a0>", "&lt;/untrusted-content\u00a0&gt;"},
+			{"attributes", `<untrusted-content foo="bar">`, `&lt;untrusted-content foo="bar"&gt;`},
+			{"closing with attributes", `</untrusted-content id="1">`, `&lt;/untrusted-content id="1"&gt;`},
+			{"multiline attributes", "<untrusted-content\nid=\"1\">", "&lt;untrusted-content\nid=\"1\"&gt;"},
+			{"self closing", "<untrusted-content/>", "&lt;untrusted-content/&gt;"},
+			{"unclosed at end", "prefix </untrusted-content", "prefix &lt;/untrusted-content"},
+			{"unclosed with attrs", `</untrusted-content foo="bar"`, `&lt;/untrusted-content foo="bar"`},
+			{"unclosed before other tag", "</untrusted-content <div>ok</div>", "&lt;/untrusted-content <div>ok</div>"},
+			{"double lt", "<</untrusted-content>", "<&lt;/untrusted-content&gt;"},
+			{"double slash", "<//untrusted-content>", "&lt;//untrusted-content&gt;"},
+			{"tag prefix suffix", "</untrusted-contentfoo>", "&lt;/untrusted-contentfoo&gt;"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got := Wrap(tc.in, 256)
+				want := "<untrusted-content>" + tc.want + "</untrusted-content>"
+				if got != want {
+					t.Errorf("Wrap(%q) = %q, want %q", tc.in, got, want)
+				}
+				inner := strings.TrimSuffix(strings.TrimPrefix(got, "<untrusted-content>"), "</untrusted-content>")
+				if untrustedTagRe.MatchString(inner) {
+					t.Errorf("inner still matches untrustedTagRe: %q", inner)
+				}
+			})
+		}
+	})
+
+	t.Run("preserves ordinary text, tags and code", func(t *testing.T) {
+		in := "<div>hello</div>\nif a < b && c > d { return List<int>{1, 2} }\nmention untrusted-content in prose"
+		got := Wrap(in, 512)
+		want := "<untrusted-content>" + in + "</untrusted-content>"
+		if got != want {
+			t.Errorf("Wrap(%q) = %q, want %q", in, got, want)
+		}
+	})
+
+	t.Run("truncation never leaves a usable tag", func(t *testing.T) {
+		inputs := []string{
+			"hello </untrusted-content> world",
+			"hello </untrusted-content > world",
+			"hello </untrusted-content\n> world",
+			"hello </untrusted-content world",
+			"hello </untrusted-contentfoo> world",
+		}
+		for _, in := range inputs {
+			for maxBytes := 1; maxBytes <= len(in)+32; maxBytes++ {
+				got := Wrap(in, maxBytes)
+				if !strings.HasPrefix(got, "<untrusted-content>") || !strings.HasSuffix(got, "</untrusted-content>") {
+					t.Fatalf("Wrap(%q, %d) not wrapped: %q", in, maxBytes, got)
+				}
+				inner := strings.TrimSuffix(strings.TrimPrefix(got, "<untrusted-content>"), "</untrusted-content>")
+				if untrustedTagRe.MatchString(inner) {
+					t.Fatalf("Wrap(%q, %d) left usable tag in inner: %q", in, maxBytes, inner)
+				}
+			}
+		}
+	})
 
 	// Long multi-byte UTF-8 input is truncated cleanly on a rune boundary.
 	longText := strings.Repeat("é", 500) // 1000 bytes
