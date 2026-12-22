@@ -1,0 +1,478 @@
+package dispatcher
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/statefile"
+	"github.com/pdeslaur/hl-agents/internal/transcript"
+	"github.com/pdeslaur/hl-agents/internal/usage"
+)
+
+// runCheckInterval is how often the runs whose microVM is still there are
+// looked at.
+const runCheckInterval = time.Minute
+
+// cleanupTimeout bounds closing one run's session and removing its container.
+const cleanupTimeout = 30 * time.Second
+
+// savedRun is what it takes to clean up after a run. It's on disk from before
+// the run has any file until its microVM is gone. It never has a secret.
+type savedRun struct {
+	Agent string `json:"agent"`
+	Repo  string `json:"repo,omitempty"`
+	Label string `json:"label"`
+	// Issue is the issue the run works on, zero when it isn't on one.
+	Issue         int    `json:"issue,omitempty"`
+	ContainerName string `json:"containerName"`
+	// SessionID is empty until the run's Rex session is open.
+	SessionID string    `json:"sessionId,omitempty"`
+	StartedAt time.Time `json:"startedAt"`
+	// Interactive runs outlive hl-agentd, and keep their clone.
+	Interactive bool `json:"interactive,omitempty"`
+	// Clone is set while the run has a clone to delete.
+	Clone bool `json:"clone,omitempty"`
+	// Folders are the run's temporary folders.
+	Folders []string `json:"folders,omitempty"`
+
+	// going is set until this process is done with the run. Server.mu guards
+	// it.
+	going bool
+	// interrupted is set for a run that an earlier hl-agentd left, unless it's
+	// interactive.
+	interrupted bool
+	// warned is set once a failed cleanup was logged.
+	warned bool
+}
+
+// logAttrs names the run in the log.
+func (r *savedRun) logAttrs(more ...any) []any {
+	attrs := []any{"agent", r.Agent, "label", r.Label}
+	if r.Repo != "" {
+		attrs = append(attrs, "repo", r.Repo)
+	}
+	if r.Issue > 0 {
+		attrs = append(attrs, "issue", r.Issue)
+	}
+	return append(attrs, more...)
+}
+
+func (s *Server) savedRunsRoot() string {
+	return filepath.Join(s.Config.StateDir, "runs")
+}
+
+func (s *Server) savedRunFile(container string) string {
+	return filepath.Join(s.savedRunsRoot(), container+".json")
+}
+
+// EnvDir returns the folder for the files that hand runs their environment,
+// GitHub token included.
+func EnvDir(stateDir string) string {
+	return filepath.Join(stateDir, "env")
+}
+
+// tempRoots returns the folders that hold each run's temporary folders.
+func tempRoots(stateDir string) []string {
+	return []string{
+		filepath.Join(stateDir, "finish"),
+		filepath.Join(stateDir, "skills"),
+		filepath.Join(stateDir, "files"),
+		filepath.Join(stateDir, "findings"),
+		filepath.Join(questionsRoot(stateDir), "runs"),
+		usage.Dir(stateDir, usage.PlanGoogle),
+	}
+}
+
+// runFolders lists the temporary folders of a run, without those it doesn't
+// have.
+func runFolders(questionDir, finishDir string, skills *runSkills, files *runFiles, findingsDir string) []string {
+	dirs := []string{questionDir, finishDir, findingsDir}
+	if skills != nil {
+		dirs = append(dirs, skills.dir)
+	}
+	if files != nil {
+		dirs = append(dirs, files.dir)
+	}
+	return slices.DeleteFunc(dirs, func(d string) bool { return d == "" })
+}
+
+// saveNewRun saves run as going, or returns nil when the fleet has no state
+// directory. Call runOver once it's over.
+func (s *Server) saveNewRun(run savedRun) (*savedRun, error) {
+	if s.Config.StateDir == "" {
+		return nil, nil
+	}
+	run.going = true
+	if err := s.saveRun(&run); err != nil {
+		return nil, err
+	}
+	s.keepRun(&run)
+	return &run, nil
+}
+
+func (s *Server) saveRun(run *savedRun) error {
+	if err := statefile.WriteJSON(s.savedRunFile(run.ContainerName), run, 0o700, 0o600); err != nil {
+		return fmt.Errorf("save run: %w", err)
+	}
+	return nil
+}
+
+func (s *Server) keepRun(run *savedRun) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.savedRuns == nil {
+		s.savedRuns = map[string]*savedRun{}
+	}
+	s.savedRuns[run.ContainerName] = run
+}
+
+// stopping reports whether hl-agentd is stopping. Runs then leave their files:
+// their agents may still be working, and the next start cleans up after them.
+func (s *Server) stopping() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Config.StateDir != "" && s.schedCtx != nil && s.schedCtx.Err() != nil
+}
+
+// removeRunFolder deletes a temporary folder of a run that's over, unless
+// hl-agentd is stopping. os.RemoveAll doesn't follow symlinks.
+func (s *Server) removeRunFolder(ctx context.Context, dir string) {
+	if s.stopping() {
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		clog.FromContext(ctx).Warn("remove run folder failed", "dir", dir, "err", err)
+	}
+}
+
+// runOver forgets run, whose files are deleted, if its microVM is gone too.
+// Otherwise, such as for a run that reached its time limit with its session
+// open, checkRuns removes the microVM later. A nil run is ignored.
+func (s *Server) runOver(ctx context.Context, run *savedRun) {
+	if run == nil || s.stopping() {
+		return
+	}
+	run.Clone, run.Folders = false, nil
+	// The run's context can be done, such as when the person who started it
+	// stopped waiting.
+	if s.endRun(context.WithoutCancel(ctx), run) {
+		return
+	}
+	if err := s.saveRun(run); err != nil {
+		clog.FromContext(ctx).Warn("save run failed", run.logAttrs("err", err)...)
+	}
+	s.mu.Lock()
+	run.going = false
+	s.mu.Unlock()
+}
+
+// canCleanUp reports whether s can close sessions and remove containers.
+func (s *Server) canCleanUp() bool {
+	return s.SessionOpen != nil && s.CloseSession != nil && s.RemoveContainer != nil && s.Containers != nil
+}
+
+// endRun removes run's microVM and files and forgets it, and reports whether
+// it did. It closes the session of an interrupted run first. For others, it
+// leaves everything as it is while the session is open.
+func (s *Server) endRun(ctx context.Context, run *savedRun) bool {
+	if s.canCleanUp() {
+		ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+		defer cancel()
+		gone, err := s.endMicroVM(ctx, run)
+		if err != nil {
+			if !run.warned {
+				clog.FromContext(ctx).Error("clean up after run failed, trying again every "+runCheckInterval.String(),
+					run.logAttrs("session", run.SessionID, "container", run.ContainerName, "err", err)...)
+			}
+			run.warned = true
+			return false
+		}
+		if !gone {
+			return false
+		}
+	}
+	s.forgetRun(ctx, run)
+	return true
+}
+
+// endMicroVM reports whether run's microVM is gone, removing it if it should
+// be.
+func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ error) {
+	switch {
+	case run.SessionID == "":
+		// hl-agentd stopped waiting before it knew the session.
+	case run.interrupted:
+		if err := s.CloseSession(ctx, run.SessionID); err != nil {
+			return false, err
+		}
+	default:
+		open, err := s.SessionOpen(ctx, run.SessionID)
+		if err != nil {
+			return false, err
+		}
+		if open && run.Interactive {
+			return false, nil
+		}
+		if open {
+			// The session of an agent that exited stays open to show its
+			// output, without a microVM.
+			names, err := s.Containers(ctx)
+			return err == nil && !slices.Contains(names, run.ContainerName), err
+		}
+	}
+	if err := s.RemoveContainer(ctx, run.ContainerName); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// forgetRun deletes what's left of run's files, then the saved run.
+func (s *Server) forgetRun(ctx context.Context, run *savedRun) {
+	log := clog.FromContext(ctx)
+	var errs []error
+	for _, dir := range run.Folders {
+		errs = append(errs, os.RemoveAll(dir))
+	}
+	if run.Clone && s.Worktrees != nil {
+		errs = append(errs, s.Worktrees.Remove(run.Agent, run.Label))
+	}
+	errs = append(errs, removeEntries(EnvDir(s.Config.StateDir), func(name string) bool {
+		return !strings.HasPrefix(name, run.ContainerName+"-")
+	}))
+	if err := errors.Join(errs...); err != nil {
+		log.Warn("delete run's files failed", run.logAttrs("err", err)...)
+	}
+	if err := os.Remove(s.savedRunFile(run.ContainerName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Warn("delete saved run failed", run.logAttrs("err", err)...)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.savedRuns, run.ContainerName)
+	delete(s.heldRuns, run.ContainerName)
+}
+
+// removeEntries deletes what's in dir, except the names that keep returns true
+// for. A missing dir is empty.
+func removeEntries(dir string, keep func(name string) bool) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if !keep(e.Name()) {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// held reports whether an interrupted run of agent on label isn't cleaned up
+// yet, so its agent may still be working.
+func (s *Server) held(agent, label string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name := range s.heldRuns {
+		if transcript.ContainerOf(name, agent, label) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) hold(container string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.heldRuns == nil {
+		s.heldRuns = map[string]bool{}
+	}
+	s.heldRuns[container] = true
+}
+
+// readRuns returns the saved runs it can read. unreadable has the container
+// names of the others, and err says why.
+func (s *Server) readRuns() (runs []*savedRun, unreadable []string, err error) {
+	entries, err := os.ReadDir(s.savedRunsRoot())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("read saved runs: %w", err)
+	}
+	var errs []error
+	for _, e := range entries {
+		// Others are temporary files that a crash left half-written.
+		container, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		run, err := readRun(s.savedRunFile(container), container)
+		if err != nil {
+			unreadable = append(unreadable, container)
+			errs = append(errs, err)
+			continue
+		}
+		runs = append(runs, run)
+	}
+	return runs, unreadable, errors.Join(errs...)
+}
+
+func readRun(file, container string) (*savedRun, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("read saved run: %w", err)
+	}
+	var run savedRun
+	if err := json.Unmarshal(raw, &run); err != nil {
+		return nil, fmt.Errorf("parse saved run %s: %w", file, err)
+	}
+	if run.ContainerName != container || !transcript.ContainerOf(container, run.Agent, run.Label) {
+		return nil, fmt.Errorf("saved run %s doesn't match its file name", file)
+	}
+	return &run, nil
+}
+
+// CleanUpInterrupted cleans up after the runs that an earlier hl-agentd left:
+// it closes their sessions, removes their microVMs and deletes their files.
+// Interactive runs that are still open are left alone. Call it before anything
+// can start a run.
+//
+// It deletes nothing when a saved run can't be read, since that run's agent
+// may still be using any of the files.
+func (s *Server) CleanUpInterrupted(ctx context.Context) {
+	if s.Config.StateDir == "" || !s.canCleanUp() {
+		return
+	}
+	log := clog.FromContext(ctx)
+	runs, unreadable, err := s.readRuns()
+	for _, run := range runs {
+		if run.Interactive {
+			continue
+		}
+		run.interrupted = true
+		s.hold(run.ContainerName)
+		log.Warn("run interrupted by a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339))...)
+	}
+	if err != nil {
+		for _, container := range unreadable {
+			s.hold(container)
+		}
+		log.Error("not cleaning up interrupted runs: fix or delete the saved runs that can't be read, then restart hl-agentd", "err", err)
+		return
+	}
+	for _, run := range runs {
+		s.keepRun(run)
+		s.endRun(ctx, run)
+	}
+	if err := s.removeStrays(ctx); err != nil {
+		log.Error("not deleting files that no saved run accounts for", "err", err)
+	}
+}
+
+// removeStrays removes the microVMs and temporary files that no saved run
+// accounts for, such as those of an hl-agentd that didn't save its runs. It
+// deletes no file unless it's sure that no microVM uses it.
+func (s *Server) removeStrays(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
+	sessions, err := s.readInteractives()
+	if err != nil {
+		return err
+	}
+	var open []*interactiveSession
+	for _, is := range sessions {
+		if is.SessionID == "" {
+			continue
+		}
+		isOpen, err := s.SessionOpen(ctx, is.SessionID)
+		if err != nil {
+			return err
+		}
+		if isOpen {
+			open = append(open, is)
+		}
+	}
+	names, err := s.Containers(ctx)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	var kept []*savedRun
+	for _, run := range s.savedRuns {
+		kept = append(kept, run)
+	}
+	s.mu.Unlock()
+
+	var errs []error
+	for _, name := range names {
+		if !transcript.IsContainerName(name) ||
+			slices.ContainsFunc(kept, func(r *savedRun) bool { return r.ContainerName == name }) ||
+			slices.ContainsFunc(open, func(is *interactiveSession) bool { return transcript.ContainerOf(name, is.Agent, is.Label) }) {
+			continue
+		}
+		if err := s.RemoveContainer(ctx, name); err != nil {
+			errs = append(errs, fmt.Errorf("remove container %s: %w", name, err))
+			continue
+		}
+		clog.FromContext(ctx).Info("removed the microVM of an earlier run", "container", name)
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
+	for _, root := range tempRoots(s.Config.StateDir) {
+		errs = append(errs, removeEntries(root, func(name string) bool {
+			return slices.ContainsFunc(kept, func(r *savedRun) bool { return slices.Contains(r.Folders, filepath.Join(root, name)) }) ||
+				slices.ContainsFunc(open, func(is *interactiveSession) bool { return strings.HasPrefix(name, is.Label+"-") })
+		}))
+	}
+	errs = append(errs, removeEntries(EnvDir(s.Config.StateDir), func(name string) bool {
+		return slices.ContainsFunc(kept, func(r *savedRun) bool { return strings.HasPrefix(name, r.ContainerName+"-") })
+	}))
+	return errors.Join(errs...)
+}
+
+// StartRunCheck calls checkRuns every runCheckInterval, until ctx is done.
+func (s *Server) StartRunCheck(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(runCheckInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.checkRuns(ctx)
+			}
+		}
+	}()
+}
+
+// checkRuns removes the microVMs of runs that are over and whose session has
+// closed since, and tries again to clean up after interrupted runs.
+func (s *Server) checkRuns(ctx context.Context) {
+	s.mu.Lock()
+	var runs []*savedRun
+	for _, run := range s.savedRuns {
+		if !run.going {
+			runs = append(runs, run)
+		}
+	}
+	s.mu.Unlock()
+	for _, run := range runs {
+		if s.endRun(ctx, run) {
+			clog.FromContext(ctx).Info("cleaned up after run", run.logAttrs("container", run.ContainerName)...)
+		}
+	}
+}

@@ -236,3 +236,18 @@ func TestSealRestoresModeWithoutFollowingSymlinks(t *testing.T) {
 		t.Error("Seal followed a symlink")
 	}
 }
+
+func TestContainerOf(t *testing.T) {
+	name := ContainerName("dev", NewRun("", "dev", "issue_1", time.Now()))
+	if !IsContainerName(name) || !ContainerOf(name, "dev", "issue_1") {
+		t.Errorf("%q isn't seen as the run's container", name)
+	}
+	if ContainerOf(name, "dev", "issue") || ContainerOf(name, "de", "issue_1") {
+		t.Errorf("%q is seen as another run's container", name)
+	}
+	for _, other := range []string{"hl-agents-proxy", "hl-agents_notes", "hl-agents_a_b", "other_" + name} {
+		if IsContainerName(other) {
+			t.Errorf("%q is seen as a run's container", other)
+		}
+	}
+}

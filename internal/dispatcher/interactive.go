@@ -91,23 +91,32 @@ func (s *Server) listInteractive(ctx context.Context) []*interactiveSession {
 	if s.Config.StateDir == "" {
 		return nil
 	}
-	files, err := filepath.Glob(filepath.Join(s.interactiveRoot(), "*", "*.json"))
+	out, err := s.readInteractives()
 	if err != nil {
-		return nil
-	}
-	var out []*interactiveSession
-	for _, f := range files {
-		is, err := readInteractive(f)
-		if err != nil {
-			clog.FromContext(ctx).Warn("skipping interactive session", "err", err)
-			continue
-		}
-		if is != nil {
-			out = append(out, is)
-		}
+		clog.FromContext(ctx).Warn("skipping interactive sessions", "err", err)
 	}
 	slices.SortFunc(out, func(a, b *interactiveSession) int { return b.UsedAt.Compare(a.UsedAt) })
 	return out
+}
+
+// readInteractives returns the saved sessions it can read, and an error for
+// those it can't.
+func (s *Server) readInteractives() ([]*interactiveSession, error) {
+	files, err := filepath.Glob(filepath.Join(s.interactiveRoot(), "*", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var out []*interactiveSession
+	var errs []error
+	for _, f := range files {
+		is, err := readInteractive(f)
+		if err != nil {
+			errs = append(errs, err)
+		} else if is != nil {
+			out = append(out, is)
+		}
+	}
+	return out, errors.Join(errs...)
 }
 
 // InteractiveRequest is the JSON payload for POST /interactive.
@@ -338,6 +347,12 @@ func (s *Server) sessionOpened(ctx context.Context, p *preparedRun, sessionID, b
 	p.record.SessionID = sessionID
 	p.record.BlockID = blockID
 	s.mu.Unlock()
+	if p.saved != nil {
+		p.saved.SessionID = sessionID
+		if err := s.saveRun(p.saved); err != nil {
+			clog.FromContext(ctx).Error("save run failed, a restart won't close its session", "label", p.label, "session", sessionID, "err", err)
+		}
+	}
 	if p.interactive != nil {
 		p.interactive.SessionID, p.interactive.BlockID = sessionID, blockID
 		if err := s.saveInteractive(p.interactive); err != nil {

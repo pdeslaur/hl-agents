@@ -202,12 +202,9 @@ func (q *questionRun) posted() bool {
 	}
 }
 
-// close removes the run's question folder. os.RemoveAll doesn't follow
-// symlinks.
+// close removes the run's question folder.
 func (q *questionRun) close(ctx context.Context) {
-	if err := os.RemoveAll(q.dir); err != nil {
-		clog.FromContext(ctx).Warn("remove question folder failed", "dir", q.dir, "err", err)
-	}
+	q.s.removeRunFolder(ctx, q.dir)
 }
 
 // ask saves the question on repo's issue and posts it. The issue is the one

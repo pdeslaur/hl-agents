@@ -60,3 +60,11 @@ Interactive Claude Code (without `-p`) doesn't exit when it finishes. By default
 **A run that asks a [question]({{< relref "/reconcilers/questions-and-answers" >}}) closes at once**, without waiting for `closeAfter`.
 
 **Closing overrides `keepOpen`.** The session, its output and the clone are removed either way. Set `closeAfter: "off"` to wait until the agent exits or hits `ttl`.
+
+## Restarts
+
+Restarting `hl-agentd`, or a crash, interrupts its runs. When `hl-agentd` starts again, and before it looks for work, it closes their sessions, removes their microVMs, deletes their clones and temporary files, and logs `run interrupted by a restart` with the agent and issue. It doesn't continue them: a reconciler finds the work again at a later sweep.
+
+**Open interactive runs are left alone.** You can keep working in the session. Sessions that `hl-agentd` didn't start aren't touched either.
+
+**A run that can't be cleaned up keeps its files.** `hl-agentd` tries again every minute, and starts no other run of that agent on the same label until it's done.

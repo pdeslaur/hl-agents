@@ -55,6 +55,10 @@ func (s *Server) checkUsage(ctx context.Context, name string, agent fleet.Agent,
 // usageCheckTimeout bounds the microVM that checks the Google plan's usage.
 const usageCheckTimeout = 2 * time.Minute
 
+// usageCheckLabel is the label a usage check is saved and its container named
+// with.
+const usageCheckLabel = "usage"
+
 // checkGoogleUsage starts a microVM with agent's image and sign-in token that
 // only runs agy usage --json, with command's program as agy, and returns the
 // windows of its report that apply to agent's model. The microVM gets no
@@ -70,11 +74,22 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 	if err := os.MkdirAll(root, 0o750); err != nil {
 		return nil, err
 	}
+	now := time.Now()
+	container := transcript.ContainerName(name, transcript.NewRun("", name, usageCheckLabel, now))
+	saved, err := s.saveNewRun(savedRun{Agent: name, Label: usageCheckLabel, ContainerName: container, StartedAt: now.UTC()})
+	if err != nil {
+		return nil, err
+	}
+	defer s.runOver(ctx, saved)
 	dir, err := os.MkdirTemp(root, name+"-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer s.removeRunFolder(ctx, dir)
+	saved.Folders = []string{dir}
+	if err := s.saveRun(saved); err != nil {
+		return nil, err
+	}
 
 	program := harness.Agy
 	if !strings.HasPrefix(command[0], "-") {
@@ -103,7 +118,13 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 		ProxyURL:        s.proxyURL(name),
 		TTL:             usageCheckTimeout,
 		Mounts:          mounts,
-		ContainerName:   transcript.ContainerName(name, transcript.NewRun("", name, "usage", time.Now())),
+		ContainerName:   container,
+		OnStart: func(sessionID, _ string) {
+			saved.SessionID = sessionID
+			if err := s.saveRun(saved); err != nil {
+				clog.FromContext(ctx).Error("save usage check failed, a restart won't close its session", "agent", name, "session", sessionID, "err", err)
+			}
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("usage check: %w", err)
