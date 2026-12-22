@@ -1,9 +1,7 @@
-// Package skill writes the skills an agent's config gives it, so they can be
-// mounted read-only into the microVM where its CLI reads personal skills.
+// Package skill writes the skills an agent's config gives it, to be mounted read-only into its microVM.
 //
-// A skill is a folder holding SKILL.md and, optionally, other text files.
-// Skill and file names come from config and become paths, so only plain names
-// are allowed. Each run gets its own copy, which a later apply can't change.
+// Skill and file names come from config and become paths, so only plain names are allowed.
+// Each run gets its own copy, which a later apply can't change.
 package skill
 
 import (
@@ -25,8 +23,7 @@ const MaxSize = 256 << 10
 // Skills maps a skill's name to its files, by file name.
 type Skills map[string]map[string]string
 
-// plainName is a name that is safe as one path element and in podman's -v
-// syntax: no separator, colon or comma, and no leading dot.
+// plainName has no separator, colon or comma, so it is safe as one path element and in podman's -v syntax.
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
 
 // CheckName rejects a skill or file name that isn't a plain name.
@@ -37,8 +34,7 @@ func CheckName(name string) error {
 	return nil
 }
 
-// Check rejects skills with a name that isn't plain, without SKILL.md, or
-// larger than MaxSize.
+// Check rejects skills with a name that isn't plain, without SKILL.md, or larger than MaxSize.
 func Check(skills Skills) error {
 	var errs []error
 	for _, name := range sortedKeys(skills) {
@@ -64,8 +60,7 @@ func Check(skills Skills) error {
 	return errors.Join(errs...)
 }
 
-// Write checks skills and writes them to a new folder under root, one folder
-// per skill, and returns it. The caller removes it once the run is over.
+// Write checks skills and writes them to a new folder under root, which the caller removes once the run is over.
 func Write(root, prefix string, skills Skills) (string, error) {
 	if err := Check(skills); err != nil {
 		return "", err

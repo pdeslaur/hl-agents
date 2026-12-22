@@ -1,6 +1,5 @@
-// Package reconcile defines composable host-side work sources (triggers) and
-// prompt template rendering so hl-agentd only boots a microVM when actionable
-// work exists.
+// Package reconcile finds work and renders its prompt on the host, so hl-agentd boots a microVM only when
+// there's something to do.
 package reconcile
 
 import (
@@ -27,8 +26,7 @@ type WorkItem struct {
 	Repo   string
 	Label  string
 	Branch string
-	// CheckoutExisting checks out Branch from origin instead of cutting a
-	// fresh agent/<label> branch from the default branch.
+	// CheckoutExisting checks out Branch from origin instead of cutting a fresh agent/<label> branch.
 	CheckoutExisting bool
 	Issue            *Issue
 	PR               *PullRequest
@@ -36,15 +34,12 @@ type WorkItem struct {
 	Data             any
 }
 
-// Source polls an external system for the next actionable WorkItem.
-// Items that skip reports are passed over.
-// It returns (nil, nil) when no actionable work is pending.
+// Source finds the next WorkItem that skip doesn't pass over, or nil when no work is pending.
 type Source interface {
 	Next(ctx context.Context, repos []string, tokenFor TokenFunc, skip SkipFunc) (*WorkItem, error)
 }
 
-// PromptData holds the template variables exposed to an agent's CUE-defined
-// prompt template.
+// PromptData holds the variables of an agent's prompt template.
 type PromptData struct {
 	Agent    string
 	Repo     string

@@ -145,7 +145,6 @@ func cmdRuns(c *http.Client) error {
 	return tw.Flush()
 }
 
-// orDash returns s, or "-" when it's empty.
 func orDash(s string) string {
 	if s == "" {
 		return "-"

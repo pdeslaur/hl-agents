@@ -10,9 +10,7 @@ import (
 	"strings"
 )
 
-// LoadConfig reads fleet.json and merges any per-agent JSON files from the
-// sibling agents/ directory. Per-agent files override entries in fleet.json
-// with the same name. A missing agents/ directory is ignored.
+// LoadConfig reads fleet.json and the agents/*.json files next to it, if any, which override its agents by name.
 func LoadConfig(fleetPath string) (Config, error) {
 	raw, err := os.ReadFile(fleetPath)
 	if err != nil {
@@ -53,9 +51,8 @@ func LoadConfig(fleetPath string) (Config, error) {
 	return cfg, nil
 }
 
-// ConfigFingerprint summarizes the size and modification time of fleet.json
-// and every agents/*.json file next to it. It changes when any of those files
-// is written, added or removed, so a poller can skip LoadConfig otherwise.
+// ConfigFingerprint changes when fleet.json or an agents/*.json file next to it is written, added or removed,
+// so a poller can skip LoadConfig otherwise.
 func ConfigFingerprint(fleetPath string) string {
 	var parts []string
 	if fi, err := os.Stat(fleetPath); err == nil {

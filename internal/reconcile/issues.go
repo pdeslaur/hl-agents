@@ -16,10 +16,8 @@ import (
 )
 
 const (
-	// githubPerPage is the page size requested from the GitHub REST API.
 	githubPerPage = 100
-	// maxIssuePages bounds how many pages of open issues or pull requests one
-	// poll reads.
+	// maxIssuePages bounds the pages of open issues or pull requests that one poll reads.
 	maxIssuePages = 20
 )
 
@@ -45,8 +43,7 @@ type IssueFilter struct {
 	Label string
 	// ExcludeLabels skips any issue carrying one of these labels (case-insensitive).
 	ExcludeLabels []string
-	// Authors, when non-empty, restricts selection to issues authored by one
-	// of these GitHub logins (case-insensitive).
+	// Authors, when non-empty, restricts selection to issues by these GitHub logins (case-insensitive).
 	Authors []string
 	// Any, when non-empty, requires an issue to match at least one rule.
 	Any []IssueRule
@@ -54,8 +51,7 @@ type IssueFilter struct {
 	IncludeBlocked bool
 }
 
-// GitHubIssuesSource implements Source by polling open GitHub issues matching
-// Filter across the agent's configured repositories.
+// GitHubIssuesSource implements Source with the open GitHub issues that match Filter.
 type GitHubIssuesSource struct {
 	Filter IssueFilter
 	Poller *GitHubPoller
@@ -105,8 +101,7 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 	return nil, nil
 }
 
-// GitHubPoller queries the GitHub REST API for open issues with a label that
-// do not yet have an open or merged PR from their corresponding agent branch.
+// GitHubPoller finds actionable issues, pull requests and paths with the GitHub REST API.
 type GitHubPoller struct {
 	Client *github.Client
 }
@@ -128,11 +123,9 @@ func BranchName(number int) string {
 	return "agent/" + RunLabel(number)
 }
 
-// NextIssue returns the oldest open issue in repo matching filter that does
-// not already have an open or merged pull request from BranchName(issue.Number)
-// and that skip, when set, doesn't pass over. A merged PR counts even while
+// NextIssue returns the oldest open issue in repo that matches filter, that skip doesn't pass over, and that has
+// no open or merged pull request from its BranchName, or nil when there's none. A merged one counts even while
 // GitHub still lists its issue as open, so the issue isn't worked on twice.
-// It returns (nil, nil) when no actionable issue exists.
 func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueFilter, token string, skip SkipFunc) (*Issue, error) {
 	if repo == "" {
 		return nil, fmt.Errorf("repo is required")
@@ -343,9 +336,8 @@ func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token strin
 	return branches, nil
 }
 
-// mergedPR returns the number of a merged pull request from branch in repo,
-// or 0 if there is none. It only lists closed PRs whose head is branch, so the
-// cost is one small request per candidate issue.
+// mergedPR returns the number of a merged pull request from branch, or 0. It lists only that branch's closed
+// pull requests, so it costs one small request per candidate issue.
 func (p *GitHubPoller) mergedPR(ctx context.Context, repo, branch, token string) (int, error) {
 	owner, _, _ := strings.Cut(repo, "/")
 	path := "/repos/" + repo + "/pulls?" + url.Values{

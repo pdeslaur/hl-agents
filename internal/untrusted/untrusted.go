@@ -1,19 +1,5 @@
-// Package untrusted reads files written by untrusted microVM guests and
-// cleans, wraps, validates and shortens text that comes from GitHub or from
-// agents before it is placed into prompts, comments, issues or labels.
-//
-// Each helper protects against a specific class of untrusted-input risk:
-//   - ReadFile reads a bounded, valid UTF-8 regular file without following
-//     symlinks or blocking on special files.
-//   - Sanitize neutralizes @mentions, HTML comments and control characters in
-//     text posted to GitHub or embedded in markdown.
-//   - Wrap strips control characters, escapes embedded <untrusted-content>
-//     tags, bounds length and wraps text in <untrusted-content> delimiters
-//     before it reaches an agent prompt.
-//   - URL accepts only bounded HTTP(S) URLs without whitespace or control
-//     characters, blocking javascript:/data: links and line/control injection.
-//   - Truncate shortens a string to a byte budget without splitting a UTF-8
-//     rune, preserving trailing whitespace for callers such as label hashes.
+// Package untrusted reads files written by microVM guests, and makes text from GitHub or agents safe to put into
+// prompts, comments, issues or labels.
 package untrusted
 
 import (
@@ -38,10 +24,8 @@ var (
 	ErrInvalidUTF8 = errors.New("file is not valid UTF-8")
 )
 
-// ReadFile returns the content of the file an agent wrote at path, or nil when
-// it does not exist. It refuses a symlink or anything else that isn't a
-// regular file, a file larger than maxSize bytes, and one that isn't valid
-// UTF-8.
+// ReadFile returns the content of the file an agent wrote at path, or nil when it doesn't exist. It refuses
+// symlinks, special files (without blocking on them), files larger than maxSize bytes and invalid UTF-8.
 func ReadFile(path string, maxSize int) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -74,24 +58,17 @@ func ReadFile(path string, maxSize int) ([]byte, error) {
 }
 
 var (
-	// mentionRe matches an @ that GitHub could turn into a mention of a user
-	// or a team.
+	// mentionRe matches an @ that GitHub could turn into a mention of a user or a team.
 	mentionRe = regexp.MustCompile(`@([A-Za-z0-9])`)
-	// atEntityRe matches HTML character references to @, which GitHub decodes
-	// before it looks for mentions.
+	// atEntityRe matches character references to @, which GitHub decodes before it looks for mentions.
 	atEntityRe = regexp.MustCompile(`(?i)&(#0*64|#x0*40|commat);?`)
-	// commentRe matches the start of an HTML comment, which hides text or
-	// could forge a hidden marker comment.
+	// commentRe matches the start of an HTML comment, which hides text or could forge a hidden marker.
 	commentRe = regexp.MustCompile(`<!--`)
-	// untrustedTagRe matches opening or closing <untrusted-content> tags
-	// (including whitespace, line breaks, attributes and unclosed forms) that
-	// could break out of a prompt delimiter.
+	// untrustedTagRe matches every form of the tag, even unclosed, that could break out of a prompt delimiter.
 	untrustedTagRe = regexp.MustCompile(`(?i)<[\s\p{Z}]*/*[\s\p{Z}]*untrusted-content[^<>]*>?`)
 )
 
-// stripControl normalizes CRLF to LF and drops control characters and Unicode
-// line/paragraph separators (keeping '\n' and '\t'). This protects against
-// terminal escape sequences, NUL bytes and hidden line breaks.
+// stripControl drops terminal escape sequences, NUL bytes and hidden line breaks, but keeps '\n' and '\t'.
 func stripControl(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	return strings.Map(func(r rune) rune {
@@ -105,11 +82,8 @@ func stripControl(text string) string {
 	}, text)
 }
 
-// Sanitize neutralizes @mentions (including HTML character references to @)
-// and HTML comments in text written by an agent or copied from GitHub, and
-// drops control characters. The result shows the same text on GitHub while
-// preventing unintended notifications, hidden markdown and forged HTML comment
-// markers.
+// Sanitize neutralizes @mentions, HTML comments and control characters in text for GitHub, which still shows
+// the same text.
 func Sanitize(text string) string {
 	text = stripControl(text)
 	text = atEntityRe.ReplaceAllString(text, "&amp;$1;")
@@ -119,11 +93,8 @@ func Sanitize(text string) string {
 	return strings.TrimSpace(text)
 }
 
-// Wrap strips control characters, escapes embedded <untrusted-content> tags,
-// bounds text to maxBytes on a UTF-8 rune boundary (trimming trailing space
-// before appending "… [truncated]"), and wraps non-empty text in
-// <untrusted-content>...</untrusted-content>. It protects prompts against
-// delimiter breakout, control-character injection and unbounded untrusted text.
+// Wrap puts text in <untrusted-content> tags for a prompt. It bounds text to maxBytes, drops control characters
+// and escapes tags inside it that could end the wrapper early. Empty text stays empty.
 func Wrap(text string, maxBytes int) string {
 	text = strings.TrimSpace(stripControl(text))
 	if text == "" {
@@ -141,8 +112,6 @@ func Wrap(text string, maxBytes int) string {
 	return "<untrusted-content>" + text + "</untrusted-content>"
 }
 
-// escapeUntrustedTag neutralizes a matched <untrusted-content> tag by escaping
-// its opening '<' and, when present, its closing '>'.
 func escapeUntrustedTag(match string) string {
 	inner := match[1:]
 	if strings.HasSuffix(inner, ">") {
@@ -151,9 +120,8 @@ func escapeUntrustedTag(match string) string {
 	return "&lt;" + inner
 }
 
-// Truncate shortens s to at most maxBytes without splitting a multi-byte UTF-8
-// rune. It does not trim trailing whitespace. It protects byte-bounded fields
-// (such as GitHub labels and prompt excerpts) against producing invalid UTF-8.
+// Truncate shortens s to at most maxBytes without splitting a rune. It keeps trailing whitespace, for callers
+// such as label hashes.
 func Truncate(s string, maxBytes int) string {
 	if maxBytes <= 0 {
 		return ""
@@ -168,10 +136,8 @@ func Truncate(s string, maxBytes int) string {
 	return s[:n]
 }
 
-// URL validates and trims an untrusted URL, returning "" unless it is an
-// http:// or https:// URL of at most 1024 bytes with no embedded whitespace or
-// control characters. It protects against non-HTTP(S) schemes (such as
-// javascript: or data:) and control/newline injection.
+// URL returns raw trimmed, or "" unless it's an http:// or https:// URL of at most 1024 bytes without whitespace
+// or control characters. That blocks javascript: and data: links and line injection.
 func URL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 1024 {

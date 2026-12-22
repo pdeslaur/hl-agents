@@ -1,11 +1,7 @@
-// Package review defines the schema for pull request review findings written
-// by a microVM, reads and validates them on the host, and publishes them as a
-// GitHub check run.
+// Package review reads the pull request review that a microVM wrote and publishes it as a GitHub check run.
 //
-// Because the microVM is untrusted, the host always decides the check's name
-// and conclusion, refuses symlinks, special files, oversized files, invalid
-// UTF-8, and any file containing the run's GitHub token, and sanitizes all
-// text before publishing it.
+// The microVM is untrusted, so the host always decides the check's name and conclusion, refuses unsafe files and
+// any that contain the run's GitHub token, and sanitizes all text before publishing it.
 package review
 
 import (
@@ -29,40 +25,29 @@ const GuestDir = "/run/hl-agents/review"
 // FileName is the file the review agent writes its findings to, in GuestDir.
 const FileName = "findings.json"
 
-// GuestFile is the full path of the review findings file in the microVM. Runs
-// get it as $HL_AGENTS_REVIEW_FILE.
+// GuestFile is the full path of the findings file in the microVM. Runs get it as $HL_AGENTS_REVIEW_FILE.
 const GuestFile = GuestDir + "/" + FileName
 
 // EnvVar is the variable that tells the agent where to write its findings.
 const EnvVar = "HL_AGENTS_REVIEW_FILE"
 
-// Limits on the untrusted review file and its entries.
+// Limits on the untrusted review file and its entries. Sizes are in bytes.
 const (
-	// MaxSize is the largest review file that's accepted, in bytes.
-	MaxSize = 256 << 10
-	// MaxFindings is the maximum number of findings allowed in one file.
-	MaxFindings = 200
-	// MaxSummarySize is the longest review summary, in bytes.
+	MaxSize        = 256 << 10
+	MaxFindings    = 200
 	MaxSummarySize = 2048
-	// MaxTitleSize is the longest finding title, in bytes.
-	MaxTitleSize = 256
-	// MaxBodySize is the longest finding body, in bytes.
-	MaxBodySize = 32 << 10
-	// MaxPathSize is the longest finding path, in bytes.
-	MaxPathSize = 512
+	MaxTitleSize   = 256
+	MaxBodySize    = 32 << 10
+	MaxPathSize    = 512
 )
 
-// GitHub Check Runs API limits.
+// GitHub Check Runs API limits. Lengths are in runes.
 const (
 	// MaxAnnotations is the maximum number of annotations accepted per request.
-	MaxAnnotations = 50
-	// MaxCheckSummaryChars is the maximum length of a check summary, in runes.
-	MaxCheckSummaryChars = 65535
-	// MaxCheckTextChars is the maximum length of a check text body, in runes.
-	MaxCheckTextChars = 65535
-	// MaxAnnotationTitleChars is the maximum length of an annotation title, in runes.
-	MaxAnnotationTitleChars = 255
-	// MaxAnnotationMessageChars is the maximum length of an annotation message, in runes.
+	MaxAnnotations            = 50
+	MaxCheckSummaryChars      = 65535
+	MaxCheckTextChars         = 65535
+	MaxAnnotationTitleChars   = 255
 	MaxAnnotationMessageChars = 65535
 )
 
@@ -129,8 +114,7 @@ type Check struct {
 	Output     CheckOutput
 }
 
-// ChangedLines maps a repository-relative file path to the set of 1-based line
-// numbers added or modified on the head side of a pull request diff.
+// ChangedLines maps a file path to the 1-based lines that a pull request adds or modifies on its head side.
 type ChangedLines map[string]map[int]struct{}
 
 // Contains reports whether (path, line) is a changed line in c.
@@ -146,11 +130,8 @@ func (c ChangedLines) Contains(path string, line int) bool {
 	return ok
 }
 
-// ReadFile reads and validates FileName in dir, returning (nil, nil) when the
-// file does not exist. It refuses symlinks, non-regular files, files over
-// MaxSize, invalid UTF-8, files containing secret (when non-empty), unknown
-// JSON fields, too many findings, and invalid or oversized fields. Returned
-// error messages never repeat untrusted file content.
+// ReadFile reads and validates FileName in dir, and returns nil when it doesn't exist. It refuses symlinks,
+// special files, files over the limits and files that contain secret. Errors never repeat untrusted content.
 func ReadFile(dir, secret string) (*Result, error) {
 	raw, err := untrusted.ReadFile(filepath.Join(dir, FileName), MaxSize)
 	if err != nil {
@@ -277,15 +258,9 @@ func ContainsSecret(r *Result, secret string) bool {
 	return false
 }
 
-// BuildCheck turns the outcome of ReadFile into a completed GitHub check.
-//
-//   - At least one blocking finding -> Failure
-//   - Only non-blocking findings, or none -> Success
-//   - Missing or invalid file -> Neutral, with the reason
-//
-// Blocking findings are listed first in both Output.Text and
-// Output.Annotations. Annotations are capped at MaxAnnotations and exclude
-// findings outside changed, while Output.Text lists all findings.
+// BuildCheck turns the outcome of ReadFile into a check: Failure with a blocking finding, Success without one,
+// and Neutral with the reason when the file is missing or invalid. Blocking findings come first. Annotations are
+// capped at MaxAnnotations and exclude findings outside changed, while Output.Text lists all findings.
 func BuildCheck(result *Result, readErr error, changed ChangedLines) Check {
 	if readErr != nil {
 		return Check{
@@ -473,9 +448,7 @@ func takeRunes(s string, n int) string {
 	return s
 }
 
-// ParsePatch parses a unified diff patch for a single file (such as the patch
-// field returned by GitHub's pull request files API) and returns the set of
-// 1-based line numbers added or modified on the head side.
+// ParsePatch returns the 1-based head-side lines that a single file's unified diff adds or modifies.
 func ParsePatch(patch string) map[int]struct{} {
 	if patch == "" {
 		return nil
@@ -516,8 +489,7 @@ func ParsePatch(patch string) map[int]struct{} {
 	return changed
 }
 
-// parseHunkNewStart extracts the starting head-side line number from a unified
-// diff hunk header such as "@@ -10,6 +12,8 @@ func foo()".
+// parseHunkNewStart returns 12 for a hunk header such as "@@ -10,6 +12,8 @@ func foo()".
 func parseHunkNewStart(header string) (int, bool) {
 	rest := strings.TrimPrefix(header, "@@ ")
 	end := strings.Index(rest, " @@")
