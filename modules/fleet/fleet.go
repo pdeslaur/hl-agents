@@ -10,6 +10,8 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"strconv"
+	"strings"
 	"text/template"
 
 	"github.com/pdeslaur/hl"
@@ -95,9 +97,11 @@ type Agent struct {
 	// CLI is the program the image runs, harness.Claude when it's empty.
 	CLI string `json:"cli,omitempty"`
 	// Model is the model every run uses, the CLI's default when it's empty.
-	Model         string      `json:"model,omitempty"`
-	Command       []string    `json:"command"`
-	Repos         []string    `json:"repos"`
+	Model   string   `json:"model,omitempty"`
+	Command []string `json:"command"`
+	Repos   []string `json:"repos"`
+	// Memory is the memory of each run's microVM, such as "4g", the runtime's default when it's empty.
+	Memory        string      `json:"memory,omitempty"`
 	TTL           string      `json:"ttl"`
 	DailyCap      int         `json:"dailyCap"`
 	DailyAttempts int         `json:"dailyAttempts,omitempty"`
@@ -155,6 +159,29 @@ func (a Agent) CheckCLI() error {
 		return err
 	}
 	return cli.Check(a.Command, o)
+}
+
+// MemoryMiB returns a's memory in MiB, or zero when it isn't set.
+func (a Agent) MemoryMiB() (int, error) {
+	if a.Memory == "" {
+		return 0, nil
+	}
+	number, gib := strings.CutSuffix(a.Memory, "g")
+	if !gib {
+		number = strings.TrimSuffix(a.Memory, "m")
+	}
+	n, err := strconv.Atoi(number)
+	if err != nil || number == a.Memory {
+		return 0, fmt.Errorf("memory %q isn't a whole number followed by m or g", a.Memory)
+	}
+	if gib {
+		n *= 1024
+	}
+	// crun ignores 128 MiB or less, and uses its default.
+	if n < 256 {
+		return 0, fmt.Errorf("memory %q is less than 256m", a.Memory)
+	}
+	return n, nil
 }
 
 // CheckSkills rejects skills that skill.Check rejects, and skills for a CLI that can't be given any.
@@ -307,6 +334,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 		if err := a.CheckSkills(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
+		if _, err := a.MemoryMiB(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 	}

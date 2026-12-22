@@ -607,9 +607,10 @@ type preparedRun struct {
 	opts    harness.Options
 	command []string
 	// prompt goes after command, empty for runs without one.
-	prompt  string
-	workDir string
-	ttl     time.Duration
+	prompt    string
+	workDir   string
+	memoryMiB int
+	ttl       time.Duration
 	// closeAfter is how long the run stays finished before its session is
 	// closed, zero when closing is off.
 	closeAfter       time.Duration
@@ -663,6 +664,10 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	if err == nil {
 		err = agent.CheckIssuesIdentity()
+	}
+	var memoryMiB int
+	if err == nil {
+		memoryMiB, err = agent.MemoryMiB()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
@@ -753,6 +758,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		command:          cmd,
 		prompt:           req.prompt,
 		workDir:          req.WorkDir,
+		memoryMiB:        memoryMiB,
 		ttl:              ttl,
 		issue:            req.issue,
 		pathWork:         req.pathWork,
@@ -1119,6 +1125,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			Image:         p.agent.Image,
 			Command:       command,
 			WorkDir:       workDir,
+			MemoryMiB:     p.memoryMiB,
 			Network:       s.Config.Network,
 			ProxyURL:      proxyURL,
 			TTL:           p.ttl,
