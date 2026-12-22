@@ -13,7 +13,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"text/template"
 	"time"
 
 	"github.com/pdeslaur/hl"
@@ -168,9 +167,9 @@ func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
 	return cli, o, nil
 }
 
-// CheckCLIs rejects settings that an entry of a's clis can't honor with its command, and entries that no run
+// checkCLIs rejects settings that an entry of a's clis can't honor with its command, and entries that no run
 // would get to.
-func (a Agent) CheckCLIs() error {
+func (a Agent) checkCLIs() error {
 	if len(a.CLIs) == 0 {
 		return errors.New("clis must have at least one entry")
 	}
@@ -281,8 +280,8 @@ func (a Agent) CheckIssuesIdentity() error {
 	return nil
 }
 
-// CheckTrigger rejects a trigger that doesn't set exactly one source, or has invalid settings.
-func (a Agent) CheckTrigger() error {
+// checkTrigger rejects a trigger that doesn't set exactly one source, or has invalid settings.
+func (a Agent) checkTrigger() error {
 	if a.Trigger == nil {
 		return nil
 	}
@@ -376,31 +375,8 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		return fmt.Errorf("agents.fleet requires systemd, host %s uses %s", h.Name, h.Platform.Init)
 	}
 	for name, a := range f.Agents {
-		if a.Prompt != "" {
-			if _, err := template.New("prompt").Parse(a.Prompt); err != nil {
-				return fmt.Errorf("agent %q invalid prompt template: %w", name, err)
-			}
-		}
-		if err := a.CheckQuestionIdentity(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
-		}
-		if err := a.CheckIssuesIdentity(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
-		}
-		if err := a.CheckTrigger(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
-		}
-		if err := a.CheckCLIs(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
-		}
-		if err := a.CheckSkills(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
-		}
-		if _, err := a.MemoryMiB(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
-		}
-		if _, err := a.KeepOpenTime(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
+		if err := a.Check(name); err != nil {
+			return err
 		}
 	}
 

@@ -284,6 +284,42 @@ func TestRenderRejectsInvalidPromptTemplate(t *testing.T) {
 	}
 }
 
+func TestRenderReportsFirstInvalidSetting(t *testing.T) {
+	a := Agent{
+		Prompt:           "{{.Unclosed",
+		STSIdentity:      "agents",
+		QuestionIdentity: "agents",
+		IssuesIdentity:   "agents",
+		Trigger:          &Trigger{},
+		Skills:           map[string]map[string]string{"issue": {}},
+		Memory:           "128m",
+		KeepOpen:         "soon",
+	}
+	// Each step expects the error of the first invalid setting, then fixes that setting.
+	for _, step := range []struct {
+		want string
+		fix  func()
+	}{
+		{`agent "a" invalid prompt template: template: prompt:1: unclosed action`, func() { a.Prompt = "" }},
+		{`agent "a": questionIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.QuestionIdentity = "" }},
+		{`agent "a": issuesIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.IssuesIdentity = "" }},
+		{`agent "a": trigger must set one of githubIssues, githubPaths, or githubPRs`, func() { a.Trigger = nil }},
+		{`agent "a": clis must have at least one entry`, func() { a.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}} }},
+		{`agent "a": skill "issue" has no SKILL.md`, func() { a.Skills = nil }},
+		{`agent "a": memory "128m" is less than 256m`, func() { a.Memory = "" }},
+		{`agent "a": keepOpen "soon" isn't a duration such as 10m`, func() { a.KeepOpen = "" }},
+	} {
+		var bnd bundle.Bundle
+		b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+		f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
+		err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+		if err == nil || err.Error() != step.want {
+			t.Errorf("Render() err = %v, want %s", err, step.want)
+		}
+		step.fix()
+	}
+}
+
 func TestRenderChecksQuestionIdentity(t *testing.T) {
 	trigger := &Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}
 	for name, tc := range map[string]struct {

@@ -105,6 +105,31 @@ func TestRenderChecksKeepOpen(t *testing.T) {
 	}
 }
 
+func TestRenderChecksSettings(t *testing.T) {
+	clis := []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}}
+	for name, tc := range map[string]struct {
+		agent fleet.Agent
+		want  string
+	}{
+		"prompt":           {fleet.Agent{CLIs: clis, Prompt: "{{.Unclosed"}, `agent "worker" invalid prompt template: template: prompt:1: unclosed action`},
+		"questionIdentity": {fleet.Agent{CLIs: clis, QuestionIdentity: "questions"}, `agent "worker": questionIdentity needs a githubIssues trigger`},
+		"issuesIdentity":   {fleet.Agent{CLIs: clis, IssuesIdentity: "audit-issues"}, `agent "worker": issuesIdentity needs a githubPaths trigger`},
+		"trigger":          {fleet.Agent{CLIs: clis, Trigger: &fleet.Trigger{}}, `agent "worker": trigger must set one of githubIssues, githubPaths, or githubPRs`},
+		"clis":             {fleet.Agent{}, `agent "worker": clis must have at least one entry`},
+		"skills":           {fleet.Agent{CLIs: clis, Skills: map[string]map[string]string{"issue": {}}}, `agent "worker": skill "issue" has no SKILL.md`},
+		"memory":           {fleet.Agent{CLIs: clis, Memory: "128m"}, `agent "worker": memory "128m" is less than 256m`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &Agent{Name: "worker", User: "agents", Home: "/var/lib/hl-agents", Agent: tc.agent}
+			b := &bundle.Bundle{Host: "mini01", Scope: "worker"}
+			err := a.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, modules.NewBuilder(b, "worker", map[string]string{}))
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("Render() err = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestSchemaChecksCLIs validates and decodes agents like hl check does.
 func TestSchemaChecksCLIs(t *testing.T) {
 	dir := t.TempDir()

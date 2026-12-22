@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"text/template"
 
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 	"github.com/pdeslaur/hl/bundle"
@@ -40,32 +39,8 @@ func (a *Agent) Render(h modules.Host, b *modules.Builder) error {
 	if a.Name == "" {
 		return fmt.Errorf("agent name must not be empty")
 	}
-	if a.Prompt != "" {
-		if _, err := template.New("prompt").Parse(a.Prompt); err != nil {
-			return fmt.Errorf("agent %q invalid prompt template: %w", a.Name, err)
-		}
-	}
-
-	if err := a.CheckQuestionIdentity(); err != nil {
-		return fmt.Errorf("agent %q: %w", a.Name, err)
-	}
-	if err := a.CheckIssuesIdentity(); err != nil {
-		return fmt.Errorf("agent %q: %w", a.Name, err)
-	}
-	if err := a.CheckTrigger(); err != nil {
-		return fmt.Errorf("agent %q: %w", a.Name, err)
-	}
-	if err := a.CheckCLIs(); err != nil {
-		return fmt.Errorf("agent %q: %w", a.Name, err)
-	}
-	if err := a.CheckSkills(); err != nil {
-		return fmt.Errorf("agent %q: %w", a.Name, err)
-	}
-	if _, err := a.MemoryMiB(); err != nil {
-		return fmt.Errorf("agent %q: %w", a.Name, err)
-	}
-	if _, err := a.KeepOpenTime(); err != nil {
-		return fmt.Errorf("agent %q: %w", a.Name, err)
+	if err := a.Check(a.Name); err != nil {
+		return err
 	}
 
 	raw, err := json.MarshalIndent(a.Agent, "", "  ")
