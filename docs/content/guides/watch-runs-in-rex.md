@@ -41,13 +41,4 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If several sessions have the same label, pass the session ID from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) instead.
 
-**Ending an active session stops the agent.** While `hl-agentd` is waiting for the run, `rex kill` also stops the agent and removes its microVM.
-
-**After a run reaches [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), remove its microVM too.** With `keepOpen: true`, a hanging agent can outlive `ttl`. Find its `containerName` from [`GET /runs`]({{< relref "/reference/http-api" >}}) and remove it on the host:
-
-```bash
-sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
-  podman rm --force --time 0 <containerName>
-```
-
-To close sessions automatically when the agent exits or hits `ttl`, set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}).
+To close sessions automatically when the agent exits or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). To end a hanging agent and remove its microVM, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).

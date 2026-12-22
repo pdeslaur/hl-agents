@@ -11,7 +11,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 |---|---|
 | The clone at `/work` | Read and write. Fresh copy, deleted after the run, except interactive runs keep it for 7 days after last use and runs with no repository keep their `/work` folder. See [Clone]({{< relref "/learn/how-a-run-works#clone" >}}). |
 | The file mounted with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}) | Read only |
-| Its own [transcript]({{< relref "/guides/transcripts" >}}) folder | Read and write. Kept after the run. Includes earlier runs of an interactive session when resumed. |
+| Its own [transcript]({{< relref "/guides/read-a-past-run" >}}) folder | Read and write. Kept after the run. Includes earlier runs of an interactive session when resumed. |
 | Other runs' transcripts | Not mounted |
 | The usage folder, with [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}) on the `claude` plan | Read and write. Shared by every agent on that plan. |
 | Its own question folder, with [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) on an issue run | Read and write. What it writes there can be posted on its issue. Deleted after the run. |
@@ -83,11 +83,11 @@ The proxy always refuses these addresses, for every agent:
 
 **Read only doesn't mean secret.** An agent can't change the file you mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}), but it can read it and send it somewhere.
 
-**`ttl` does not stop the microVM by default.** With [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: true`, an agent that hangs can outlive its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) and keep its credentials and network access until you [end its session and remove its microVM]({{< relref "/guides/watch-runs-in-rex#close-a-session" >}}). Set `keepOpen: false` to do both when `ttl` is reached.
+**`ttl` does not stop the microVM by default.** With [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: true`, an agent that hangs can outlive its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) and keep its credentials and network access until you [end its session and remove its microVM]({{< relref "/guides/stop-a-stuck-agent" >}}). Set `keepOpen: false` to do both when `ttl` is reached.
 
 **The `claude` usage folder is shared.** With [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}) on the `claude` plan, the usage folder is mounted read and write for every agent on that plan, so one agent can change the report that decides whether the others may run.
 
-**Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/transcripts#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
+**Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
 
 **Questions and findings are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}), an audit agent's findings are filed as GitHub issues. `hl-agentd` neutralizes mentions and HTML comments and refuses a question or findings that contain the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
 

@@ -54,4 +54,4 @@ With `-async`, the command returns once a run starts. Without it, it waits for t
 
 **`reconcile` doesn't need a `schedule`.** An agent with a `trigger` and no `schedule` only sweeps when you run this command. Without a `trigger`, `reconcile` always starts a run using `prompt` if set.
 
-**`no actionable work` doesn't always mean an empty queue.** `hl-agentctl reconcile` prints it (and [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) returns `204`) when nothing matches, when the agent is already running, or when one repository failed to poll while at least one other succeeded. If no repository could be read, `reconcile` fails with an error instead. `hl-agentd` logs per-repository errors as warnings.
+**`no actionable work` doesn't always mean an empty queue.** `hl-agentctl reconcile` prints it (and [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) returns `204`) when nothing matches, when the agent is already running, or when one repository failed while another succeeded. See [Why didn't my agent run?]({{< relref "/guides/why-didnt-my-agent-run" >}}) to diagnose skipped runs and work items.

@@ -17,11 +17,14 @@
 /guides/install-hl-agents/
 /guides/interactive-runs/
 /guides/questions/
+/guides/read-a-past-run/
 /guides/run-on-a-schedule/
 /guides/schedules-and-quotas/
 /guides/skills/
+/guides/stop-a-stuck-agent/
 /guides/transcripts/
 /guides/watch-runs-in-rex/
+/guides/why-didnt-my-agent-run/
 /learn/
 /learn/how-a-run-works/
 /learn/what-an-agent-can-reach/
