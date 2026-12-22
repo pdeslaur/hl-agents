@@ -41,7 +41,7 @@ By default, `hl-agentd` creates `agent/<label>` from the repository's default br
 
 ## MicroVM
 
-Each run executes in its own KVM **microVM**, started from the agent's [`image`]({{< relref "/reference/configuration#agent" >}}) (pulled again if newer) in rootless Podman with `crun-krun`. It has its own kernel and routes egress through `hl-agents-proxy`. Podman removes it when the agent exits.
+Each run executes in its own KVM **microVM**, started from the agent's [`image`]({{< relref "/reference/configuration#agent" >}}) (pulled again if newer) in rootless Podman with `crun-krun`. It has its own kernel and routes egress through `hl-agents-proxy`. Podman removes it when the agent exits, and `hl-agentd` removes it when the session closes during a run.
 
 ## Session
 

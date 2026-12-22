@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chainguard-dev/clog"
+
 	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/finish"
 	"github.com/pdeslaur/hl-agents/internal/question"
@@ -69,7 +71,8 @@ type RunRequest struct {
 	// Files mounts each host file read-only at its guest path.
 	Files []FileMount
 	// ContainerName names the container, so its logs can be found after it's
-	// removed. Podman picks a random name when it's empty.
+	// removed, and so Run can remove it once the session is gone. Podman picks
+	// a random name when it's empty, and Run then doesn't remove it.
 	ContainerName string
 	ExtraEnv      map[string]string
 	// OnStart, when set, is called once the run's Rex session is open.
@@ -154,6 +157,9 @@ const defaultPoll = 10 * time.Second
 // closeTimeout bounds the wait for rex wait to return once the session it
 // waits on was closed.
 const closeTimeout = 30 * time.Second
+
+// endTimeout bounds closing a run's session and removing its container.
+const endTimeout = 30 * time.Second
 
 type rexNewResponse struct {
 	SessionID      string `json:"session_id"`
@@ -272,9 +278,7 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		_, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
 	}
 	res.ExitCode = exitCode
-	if !res.Closed && !req.KeepOpen {
-		_, _, _ = execFn(ctx, r.rexBin(), "kill", created.SessionID) // may already be gone
-	}
+	r.end(ctx, execFn, req, res)
 	if res.Closed {
 		return res, nil
 	}
@@ -285,6 +289,42 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		return res, fmt.Errorf("rex wait failed: %w", waitErr)
 	}
 	return res, nil
+}
+
+// end closes the run's session, unless it stays open, and removes the
+// container of a session that's gone. Ending a session doesn't stop its
+// container, and an agent that waits for input never exits by itself.
+//
+// It does nothing once ctx is canceled: hl-agentd is stopping, and the agent
+// may still be working.
+func (r *RexKrunRunner) end(ctx context.Context, execFn ExecFunc, req RunRequest, res RunResult) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
+	log := clog.FromContext(ctx)
+	// The run's own time may be up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancel()
+
+	if !res.Closed && !req.KeepOpen {
+		_, _, _ = execFn(ctx, r.rexBin(), "kill", res.SessionID) // may already be gone
+	}
+	if req.ContainerName == "" {
+		return
+	}
+	if !res.Closed && req.KeepOpen {
+		open, err := r.SessionOpen(ctx, res.SessionID)
+		if err != nil {
+			log.Warn("can't tell if the session is open, leaving its container", "container", req.ContainerName, "err", err)
+			return
+		}
+		if open {
+			return
+		}
+	}
+	if _, _, err := execFn(ctx, r.podmanBin(), "rm", "--force", "--ignore", "--time", "0", req.ContainerName); err != nil {
+		log.Error("remove container failed, its microVM may still be running", "container", req.ContainerName, "err", err)
+	}
 }
 
 // SessionOpen reports whether the Rex session with the ID id is open.

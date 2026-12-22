@@ -367,6 +367,8 @@ func (f *fakeRex) exec(ctx context.Context, name string, args ...string) ([]byte
 		}
 		close(f.killed)
 		return nil, 0, nil
+	case "rm":
+		return nil, 0, nil
 	}
 	return nil, 1, errors.New("unexpected call")
 }
@@ -630,5 +632,87 @@ func TestSessionOpen(t *testing.T) {
 		if got, err := r.SessionOpen(context.Background(), id); err != nil || got != want {
 			t.Errorf("SessionOpen(%s) = %v, %v", id, got, err)
 		}
+	}
+}
+
+// TestRexKrunRunnerRemovesContainer checks that a microVM doesn't outlive its
+// session: ending a Rex session leaves the container running.
+func TestRexKrunRunnerRemovesContainer(t *testing.T) {
+	const (
+		created = `{"session_id":"session:abc","initial_windows":[{"window_id":"w","block_ids":["block:xyz"]}]}`
+		open    = `{"sessions":[{"session_id":"session:abc"}]}`
+		gone    = `{"sessions":[]}`
+	)
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer cancel()
+
+	for _, tc := range []struct {
+		name     string
+		ctx      context.Context
+		keepOpen bool
+		sessions string
+		lsErr    error
+		want     bool
+	}{
+		{name: "session closed after the run", want: true},
+		{name: "session closed by a person", keepOpen: true, sessions: gone, want: true},
+		{name: "session kept open", keepOpen: true, sessions: open},
+		{name: "sessions can't be listed", keepOpen: true, lsErr: errors.New("no server")},
+		{name: "time is up", ctx: expired, want: true},
+		{name: "hl-agentd stops", ctx: canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := tc.ctx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			var ended []string
+			r := &RexKrunRunner{Exec: func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+				switch args[0] {
+				case "new":
+					return []byte(created), 0, nil
+				case "wait":
+					return nil, 1, errors.New("exit status 1")
+				case "ls":
+					return []byte(tc.sessions), 0, tc.lsErr
+				}
+				if err := ctx.Err(); err != nil {
+					t.Errorf("%s called with a done context: %v", args[0], err)
+				}
+				ended = append(ended, strings.Join(append([]string{name}, args...), " "))
+				return nil, 0, nil
+			}}
+			if _, err := r.Run(ctx, RunRequest{Label: "x", Image: "img", KeepOpen: tc.keepOpen, ContainerName: "hl-agents_x"}); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			var want []string
+			if tc.want {
+				if !tc.keepOpen {
+					want = append(want, "/usr/local/bin/rex kill session:abc")
+				}
+				want = append(want, "/usr/bin/podman rm --force --ignore --time 0 hl-agents_x")
+			}
+			if !slices.Equal(ended, want) {
+				t.Errorf("ended with %q, want %q", ended, want)
+			}
+		})
+	}
+}
+
+// TestRexKrunRunnerRemovesContainerOfFinishedAgent covers an agent whose CLI
+// waits for input once it's done, and so never exits by itself.
+func TestRexKrunRunnerRemovesContainerOfFinishedAgent(t *testing.T) {
+	f := newFakeRex()
+	stop := make(chan struct{})
+	close(stop)
+	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
+	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: true, Close: stop, ContainerName: "hl-agents_x"})
+	if err != nil || !res.Closed {
+		t.Fatalf("Run = %+v, %v; want closed", res, err)
+	}
+	if n := f.count("rm"); n != 1 {
+		t.Errorf("container removals = %d, want 1: %v", n, f.calls)
 	}
 }

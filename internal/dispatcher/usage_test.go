@@ -182,6 +182,9 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	if check.WorkDir != "" || len(check.ExtraEnv) != 0 || check.TTL <= 0 || check.KeepOpen || !check.ClearEntrypoint || !strings.Contains(strings.Join(check.Command, " "), "usage --json") {
 		t.Errorf("check request = %+v, want only agy usage --json with ClearEntrypoint", check)
 	}
+	if !strings.HasPrefix(check.ContainerName, "hl-agents_gemini_usage_") {
+		t.Errorf("check container name = %q", check.ContainerName)
+	}
 	if !strings.HasPrefix(check.UsageDir, filepath.Join(stateDir, "usage", "google")+"/") {
 		t.Errorf("check usage folder = %q", check.UsageDir)
 	}
