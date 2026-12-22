@@ -397,6 +397,36 @@ func TestRenderChecksSkills(t *testing.T) {
 	}
 }
 
+func TestRenderChecksMemory(t *testing.T) {
+	for memory, want := range map[string]string{
+		"":     "",
+		"256m": "",
+		"4g":   "",
+		"128m": "less than 256m",
+		"4096": "followed by m or g",
+		"1.5g": "followed by m or g",
+		"g":    "followed by m or g",
+	} {
+		t.Run(memory, func(t *testing.T) {
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {Image: "ghcr.io/pdeslaur/agent-claude:latest", Memory: memory}}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("Render() err = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestMemoryMiB(t *testing.T) {
+	for memory, want := range map[string]int{"": 0, "512m": 512, "4g": 4096} {
+		if got, err := (Agent{Memory: memory}).MemoryMiB(); err != nil || got != want {
+			t.Errorf("MemoryMiB() of %q = %d, %v, want %d", memory, got, err, want)
+		}
+	}
+}
+
 func TestRenderChecksTrigger(t *testing.T) {
 	for name, tc := range map[string]struct {
 		trigger *Trigger

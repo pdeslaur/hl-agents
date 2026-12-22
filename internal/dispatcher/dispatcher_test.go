@@ -424,7 +424,7 @@ func TestDispatchMemory(t *testing.T) {
 	srv := &Server{
 		Config: fleet.Config{
 			WorkDir: t.TempDir(),
-			Agents:  map[string]fleet.Agent{"dev": {Image: "img", DailyCap: 10, MemoryMiB: 4096}},
+			Agents:  map[string]fleet.Agent{"dev": {Image: "img", DailyCap: 10, Memory: "4g"}},
 		},
 		Runner: fr,
 	}

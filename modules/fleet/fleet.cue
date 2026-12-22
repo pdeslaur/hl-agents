@@ -123,8 +123,8 @@ import "github.com/pdeslaur/hl/schema"
 	model?: string & != "" & !~"^-"
 	command: [...string] | *[]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
-	// Memory of each run's microVM, in MiB.
-	memoryMiB: *2048 | (int & >=256)
+	// Memory of each run's microVM, at least "256m", as podman run --memory takes it.
+	memory: *"2g" | =~"^[1-9][0-9]*[mg]$"
 	ttl:      *"30m" | string
 	dailyCap: *10 | (int & >=1)
 	// Most runs per UTC day on one work item found by trigger.
