@@ -50,9 +50,9 @@ agents: "issues": {
 ## What it skips
 
 - **Issues with an open or merged pull request from `agent/issue-<n>`.** A merged pull request counts even if the issue stays open. A pull request closed without merging doesn't count, so the issue is picked again unless you close it or remove its label.
-- **Blocked issues and parents with open sub-issues.** By default, `hl-agentd` skips issues with open "blocked by" dependencies or open sub-issues. Set [`includeBlocked: true`]({{< relref "/reference/configuration#githubissuestrigger" >}}) to include them.
+- **Blocked issues and parents with open sub-issues.** By default, `hl-agentd` skips issues with open "blocked by" dependencies or open sub-issues. Set [`includeBlocked: true`]({{< relref "/reference/triggers#githubissuestrigger" >}}) to include them.
 - **Issues waiting on a question or out of attempts.** Issues with an unanswered [question]({{< relref "/reconcilers/questions-and-answers" >}}) and issues that reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) are skipped.
-- **Issues past the 2,000-item limit.** Each sweep reads at most the oldest 2,000 open issues (and pull requests) matching `label` and the newest 2,000 open pull requests; see [`#GitHubIssuesTrigger`]({{< relref "/reference/configuration#githubissuestrigger" >}}).
+- **Issues past the 2,000-item limit.** Each sweep reads at most the oldest 2,000 open issues (and pull requests) matching `label` and the newest 2,000 open pull requests. The other filters apply after that limit, so issues that they skip still count, and can keep later ones from being seen.
 
 ## After the run
 
@@ -64,6 +64,6 @@ agents: "issues": {
 
 ## Reference
 
-- [`#GitHubIssuesTrigger`]({{< relref "/reference/configuration#githubissuestrigger" >}}) for filter options (`label`, `excludeLabels`, `authors`, `any`, `includeBlocked`)
+- [`#GitHubIssuesTrigger`]({{< relref "/reference/triggers#githubissuestrigger" >}}) for filter options (`label`, `excludeLabels`, `authors`, `any`, `includeBlocked`)
 - [Prompt variables]({{< relref "/reference/prompt-variables#github-issues" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

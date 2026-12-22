@@ -3,7 +3,7 @@ title: How reconcilers work
 weight: 1
 ---
 
-A **reconciler** is the loop that lets an agent pick up work on its own: find work, check limits, run the agent and follow up. You select one on an agent with [`trigger`]({{< relref "/reference/configuration#trigger" >}}).
+A **reconciler** is the loop that lets an agent pick up work on its own: find work, check limits, run the agent and follow up. You select one on an agent with [`trigger`]({{< relref "/reference/triggers#trigger" >}}).
 
 ## Choose a reconciler
 

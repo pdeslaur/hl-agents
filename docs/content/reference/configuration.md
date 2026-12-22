@@ -3,7 +3,7 @@ title: Configuration
 weight: 1
 ---
 
-You configure hl-agents in CUE, by adding `fleet.#Fleet` to a host's modules in your `hl` spec. This page lists every field you can set.
+You configure hl-agents in CUE, by adding `fleet.#Fleet` to a host's modules in your `hl` spec. This page lists the fields for a fleet and its agents. [Triggers]({{< relref "/reference/triggers" >}}) lists the ones that choose an agent's work.
 
 This spec uses a field from each definition:
 
@@ -114,7 +114,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `issues` | [`#Issues`](#issues) | None | Settings for GitHub issues filed from audit findings. Needs `issuesIdentity` and a `githubPaths` trigger. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
-| `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
+| `trigger` | [`#Trigger`]({{< relref "/reference/triggers#trigger" >}}) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
 | `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
 | `skills` | map of skill name to a map of file name to text | None | The [skills](#skills) that the agent can use |
 
@@ -252,87 +252,3 @@ A file on the host that each run can read. Use it for credentials, such as the o
 For an `agy` agent, mount the host's `antigravity-oauth-token-unified` file at `/root/.gemini/antigravity-cli/antigravity-oauth-token-unified`, and allow `*.googleapis.com` in `allowHosts` if you set it.
 
 **The file is mounted read-only.** The agent can't save refreshed credentials to it. It can still [read them and send them somewhere]({{< relref "/reference/security-limits#files-runs-and-host" >}}).
-
-## `#Trigger`
-
-Where `hl-agentd` looks for work before it starts a run. Set one of `githubIssues`, `githubPaths`, or `githubPRs`.
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | None | Which GitHub issues to work on |
-| `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Which repository directory paths to walk in rotation. |
-| `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Which open pull requests to watch for CI failures, merge conflicts, unresolved review threads, or conversation comments. |
-
-## `#GitHubPRsTrigger`
-
-Which open pull requests in the agent's `repos` to watch for failed CI checks, merge conflicts, unresolved review threads, or conversation comments from trusted reviewers. [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}) explains how `hl-agentd` picks one of them.
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `branchPrefix` | string, not empty | None | Only pick PRs whose head branch name starts with this prefix, such as `"agent/"` |
-| `label` | string, not empty | None | Only pick PRs with this label (case-insensitive) |
-| `excludeLabels` | list of strings, not empty | None | Skip PRs with any of these labels (case-insensitive) |
-| `authors` | list of strings, not empty | None | Only pick PRs opened by one of these GitHub users (case-insensitive) |
-| `skipAssigned` | bool | `true` | Skip PRs that have one or more assignees |
-| `maxCommits` | int, >= 1 | `5` | Skip PRs that have reached this many non-merge commits (merge commits don't count) |
-| `includeCI` | bool | `true` | Report failed CI check runs (`failure`, `timed_out`, `cancelled`, `action_required`) as findings; commit statuses aren't read. Running checks are waited for either way. |
-| `includeConflicts` | bool | `true` | Report merge conflicts as findings |
-| `includeReviews` | bool | `true` | Report unresolved review threads whose last reply is from a trusted reviewer as findings |
-| `includeComments` | bool | `false` | Report PR conversation comments from trusted reviewers posted after the last push as findings (comments that `@mention` someone are ignored) |
-| `reviewers` | list of strings, not empty | None | Optional GitHub username allowlist for trusted reviewers (case-insensitive). When unset, repository owners, members, and collaborators are trusted. |
-
-**Fork PRs are always skipped.** `hl-agentd` checks that `head.repo` matches the repository before booting a microVM, because the microVM holds push credentials for the repository.
-
-**Pending CI and unknown mergeability wait for the next sweep.** No microVM boots while GitHub is still computing `mergeable`, while any check run on the head commit is not yet completed, or when a PR has no findings. On private repositories, `githubPRs` needs `checks: read` in the trust policy, whatever `includeCI` is.
-
-## `#GitHubPathsTrigger`
-
-Which directories in the agent's `repos` to walk in rotation. [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) explains how `hl-agentd` expands patterns and skips unchanged paths.
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `paths` | non-empty list of non-empty strings | *required* | Directory patterns on each repo's default branch. Supports exact directory paths (including `"."`) and single-segment `*` globs such as `"internal/*"` and `"cmd/*"`. |
-
-**`hl-agentd` checks tree SHAs through the GitHub API before booting a microVM.** A path whose tree SHA matches its last completed run is skipped. If GitHub returns a truncated recursive tree, the sweep fails instead of guessing.
-
-## `#GitHubIssuesTrigger`
-
-Which open issues in the agent's `repos` to work on. An issue must match every field you set. [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) explains how `hl-agentd` picks one of them.
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `label` | string, not empty | None | Only pick issues with this label. |
-| `excludeLabels` | list of strings, not empty | None | Skip issues with any of these labels. |
-| `authors` | list of strings, not empty | None | Only pick issues opened by one of these GitHub users. |
-| `any` | list of [`#GitHubIssuesRule`](#githubissuesrule) | None | Only pick issues that match at least one of these rules. |
-| `includeBlocked` | bool | `false` | Also pick issues with open "blocked by" dependencies or open sub-issues, which are skipped otherwise |
-
-`excludeLabels`, `authors` and the rules in `any` ignore case. An empty list has no effect.
-
-> [!WARNING]
-> Without `label`, `authors` or `any`, the agent works on every open issue. On a public repository, anyone can open one and so give your agent instructions.
-
-**Each sweep reads at most the oldest 2,000 open issues and pull requests.** `label` applies before that limit. The other fields apply after it, so issues that they skip still count, and can keep later ones from being seen.
-
-## `#GitHubIssuesRule`
-
-One of the rules in `any`. An issue must match every field you set in the rule.
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `label` | string, not empty | None | Match issues with this label |
-| `authors` | list of strings, not empty | None | Match issues opened by one of these GitHub users |
-
-This trigger picks issues that `alice` opened, and issues from anyone that have the label `agent`. It skips both if they have the label `blocked`:
-
-```cue
-trigger: githubIssues: {
-	excludeLabels: ["blocked"]
-	any: [
-		{authors: ["alice"]},
-		{label: "agent"},
-	]
-}
-```
-
-**A rule without fields matches every issue.**
