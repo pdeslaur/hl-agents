@@ -38,10 +38,6 @@ type DispatchRequest struct {
 	WorkDir string   `json:"workDir,omitempty"`
 	Command []string `json:"command,omitempty"`
 	Async   bool     `json:"async,omitempty"`
-	// Interactive starts a run for a person to work in, which can be resumed.
-	Interactive bool `json:"interactive,omitempty"`
-	// Resume is the label of the interactive run to take up again.
-	Resume string `json:"resume,omitempty"`
 
 	// interactive is the session of an interactive run.
 	interactive *interactiveSession
@@ -169,6 +165,9 @@ func (s *Server) Handler(baseCtx context.Context) http.Handler {
 	mux.HandleFunc("GET /runs", s.handleListRuns)
 	mux.HandleFunc("POST /runs", func(w http.ResponseWriter, r *http.Request) {
 		s.handleDispatch(baseCtx, w, r)
+	})
+	mux.HandleFunc("POST /interactive", func(w http.ResponseWriter, r *http.Request) {
+		s.handleInteractive(baseCtx, w, r)
 	})
 	mux.HandleFunc("POST /reconcile", func(w http.ResponseWriter, r *http.Request) {
 		s.handleReconcile(baseCtx, w, r)
@@ -335,17 +334,6 @@ func (s *Server) handleDispatch(baseCtx context.Context, w http.ResponseWriter, 
 	var req DispatchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if req.Interactive || req.Resume != "" {
-		rec, err := s.DispatchInteractive(baseCtx, req)
-		if err != nil {
-			writeDispatchError(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(rec)
 		return
 	}
 

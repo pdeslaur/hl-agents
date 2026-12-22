@@ -122,7 +122,7 @@ func TestInteractiveResume(t *testing.T) {
 	s := newInteractiveServer(t, r)
 	ctx := t.Context()
 
-	rec, err := s.DispatchInteractive(ctx, DispatchRequest{Agent: "claude", Repo: "app", Label: "fix"})
+	rec, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestInteractiveResume(t *testing.T) {
 	}
 
 	// Still open: resuming goes back to it.
-	again, err := s.DispatchInteractive(ctx, DispatchRequest{Agent: "claude", Resume: "fix"})
+	again, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Resume: "fix"})
 	if err != nil || again.SessionID != "session:1" || len(r.reqs) != 1 {
 		t.Fatalf("resume while open = %+v, %v, %d runs", again, err, len(r.reqs))
 	}
@@ -160,7 +160,7 @@ func TestInteractiveResume(t *testing.T) {
 		t.Errorf("run with the session's label = %v, want errInvalidRequest", err)
 	}
 
-	back, err := s.DispatchInteractive(ctx, DispatchRequest{Agent: "claude", Resume: "fix"})
+	back, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Resume: "fix"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,11 +184,11 @@ func TestInteractiveResume(t *testing.T) {
 func TestInteractiveResumeAfterRestart(t *testing.T) {
 	r := &terminalRunner{}
 	s := newInteractiveServer(t, r)
-	if _, err := s.DispatchInteractive(t.Context(), DispatchRequest{Agent: "claude", Repo: "app", Label: "fix"}); err != nil {
+	if _, err := s.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"}); err != nil {
 		t.Fatal(err)
 	}
 	restarted := &Server{Config: s.Config, Runner: r, SessionOpen: r.sessionOpen, Worktrees: &worktree.Manager{Root: s.Config.WorkDir}}
-	rec, err := restarted.DispatchInteractive(t.Context(), DispatchRequest{Agent: "claude", Resume: "fix"})
+	rec, err := restarted.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Resume: "fix"})
 	if err != nil || rec.SessionID != "session:1" || rec.Status != "running" || len(r.reqs) != 1 {
 		t.Errorf("resume = %+v, %v, %d runs", rec, err, len(r.reqs))
 	}
@@ -199,7 +199,7 @@ func TestInteractiveResumeAfterRestart(t *testing.T) {
 func TestInteractiveNotStarted(t *testing.T) {
 	r := &terminalRunner{fail: errors.Join(runner.ErrNotStarted, errors.New("no rex"))}
 	s := newInteractiveServer(t, r)
-	rec, err := s.DispatchInteractive(t.Context(), DispatchRequest{Agent: "claude", Repo: "app", Label: "fix"})
+	rec, err := s.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"})
 	if err != nil || rec.Status != "failed" || !strings.Contains(rec.Error, "no rex") {
 		t.Errorf("run = %+v, %v", rec, err)
 	}
@@ -222,19 +222,18 @@ func TestInteractiveRefused(t *testing.T) {
 		status int
 		want   string
 	}{
-		{`{"agent":"claude","interactive":true}`, 400, "choose a repo: example/app, example/api"},
-		{`{"agent":"claude","interactive":true,"repo":"web"}`, 400, "not allowed"},
-		{`{"agent":"claude","interactive":true,"repo":"app","label":"../x"}`, 400, "can only have"},
-		{`{"agent":"claude","interactive":true,"repo":"app","label":"old"}`, 400, "resume it"},
-		{`{"agent":"claude","interactive":true,"repo":"app","command":["sh"]}`, 400, "can't set command"},
+		{`{"agent":"claude"}`, 400, "choose a repo: example/app, example/api"},
+		{`{"agent":"claude","repo":"web"}`, 400, "not allowed"},
+		{`{"agent":"claude","repo":"app","label":"../x"}`, 400, "can only have"},
+		{`{"agent":"claude","repo":"app","label":"old"}`, 400, "resume it"},
 		{`{"agent":"claude","resume":"nope"}`, 400, "it has old"},
 		{`{"agent":"claude","resume":"old","repo":"app"}`, 400, "keeps the session's repo"},
-		{`{"agent":"print","interactive":true}`, 400, "isn't interactive"},
-		{`{"agent":"agy","interactive":true}`, 400, "runs agy"},
-		{`{"agent":"nope","interactive":true}`, 404, "nope"},
+		{`{"agent":"print"}`, 400, "isn't interactive"},
+		{`{"agent":"agy"}`, 400, "runs agy"},
+		{`{"agent":"nope"}`, 404, "nope"},
 	} {
 		w := httptest.NewRecorder()
-		s.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/runs", bytes.NewBufferString(tc.body)))
+		s.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/interactive", bytes.NewBufferString(tc.body)))
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
 			t.Errorf("%s = %d %s, want %d with %q", tc.body, w.Code, w.Body, tc.status, tc.want)
 		}
@@ -248,7 +247,7 @@ func TestInteractiveHTTP(t *testing.T) {
 	r := &terminalRunner{}
 	s := newInteractiveServer(t, r)
 	w := httptest.NewRecorder()
-	s.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/runs", strings.NewReader(`{"agent":"claude","interactive":true,"repo":"app"}`)))
+	s.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/interactive", strings.NewReader(`{"agent":"claude","repo":"app"}`)))
 	var rec RunRecord
 	if err := json.Unmarshal(w.Body.Bytes(), &rec); err != nil || w.Code != 200 || rec.SessionID != "session:1" || !strings.HasPrefix(rec.Label, "claude-") {
 		t.Errorf("response = %d %+v, %v", w.Code, rec, err)
@@ -264,7 +263,7 @@ func TestPruneInteractive(t *testing.T) {
 	s.now = func() time.Time { return now }
 	ctx := t.Context()
 	for _, label := range []string{"done", "open"} {
-		if _, err := s.DispatchInteractive(ctx, DispatchRequest{Agent: "claude", Repo: "app", Label: label}); err != nil {
+		if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Repo: "app", Label: label}); err != nil {
 			t.Fatal(err)
 		}
 	}

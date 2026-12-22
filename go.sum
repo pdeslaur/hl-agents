@@ -57,8 +57,8 @@ github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJw
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
 github.com/oracle/oci-go-sdk/v65 v65.130.0 h1:TYjsSsOPEFzOiYnl8nr4fgCS7SklSMPZKnFHpQhxUis=
 github.com/oracle/oci-go-sdk/v65 v65.130.0/go.mod h1:87yiCsoPSaOZkpt5KIEEThoSirgT8WolahE3I5/qz78=
-github.com/pdeslaur/hl v0.4.1-0.20261220030300-c1623f6dec06 h1:Aidz7WEAh7NVVyvvIywAxy72rrNH6dPS/Hfq+Ur0SHY=
-github.com/pdeslaur/hl v0.4.1-0.20261220030300-c1623f6dec06/go.mod h1:uOZtwXJ0/L9xP31mtjNMHsc5c94fbXXOVV2S3WiGXVo=
+github.com/pdeslaur/hl v0.5.3-0.20261222020241-59ee1338bcf8 h1:42uJuUDZxPapS76qsYB5A6ZkruSRD29iM/GoOXQ+WdI=
+github.com/pdeslaur/hl v0.5.3-0.20261222020241-59ee1338bcf8/go.mod h1:uOZtwXJ0/L9xP31mtjNMHsc5c94fbXXOVV2S3WiGXVo=
 github.com/pelletier/go-toml/v2 v2.3.1 h1:MYEvvGnQjeNkRF1qUuGolNtNExTDwct51yp7olPtrEc=
 github.com/pelletier/go-toml/v2 v2.3.1/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/protocolbuffers/txtpbfmt v0.0.0-20260420112717-c39628bde8b5 h1:Mckui8l+Wqz2Ve7XQvsE8SbHNmDWu8NA7Xce5NFJ/kM=
