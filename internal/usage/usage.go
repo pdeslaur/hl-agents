@@ -27,6 +27,7 @@ const GuestDir = "/run/hl-agents/usage"
 
 const (
 	reportFile    = "usage.json"
+	modelsFile    = "models.txt"
 	maxReportSize = 1 << 20
 	// maxWindow is longer than any rate limit window, to discard reset times
 	// that can't be right.
@@ -226,13 +227,37 @@ func isGeminiModel(model string) bool {
 	return false
 }
 
-// GoogleCommand returns the command line of a microVM that saves the report
-// of agy usage --json to GuestDir, with program as agy. The report is
-// written next to its final name first, so it's never read half-written.
-func GoogleCommand(program string) []string {
-	return []string{"sh", "-c",
-		`t=` + GuestDir + `/.$$; "$0" usage --json > "$t" && mv "$t" ` + GuestDir + `/` + reportFile,
-		program}
+// GoogleCommand returns the command line of a microVM that saves to GuestDir
+// what agy, run as program, prints: the output of agy models when models is
+// set, and the report of agy usage --json when report is. Models come first, so
+// they're saved even if the report fails, which decides the exit code when both
+// are set. Each file is written next to its final name first, so it's never
+// read half-written.
+func GoogleCommand(program string, models, report bool) []string {
+	var steps []string
+	save := func(args, file string) {
+		steps = append(steps, `"$0" `+args+` > "$t" && mv "$t" `+GuestDir+`/`+file)
+	}
+	if models {
+		save("models", modelsFile)
+	}
+	if report {
+		save("usage --json", reportFile)
+	}
+	return []string{"sh", "-c", `t=` + GuestDir + `/.$$; ` + strings.Join(steps, "; "), program}
+}
+
+// ReadModels returns the output of agy models in dir, saved by GoogleCommand.
+// Missing or empty output is an error: agy couldn't list its models.
+func ReadModels(dir string) (string, error) {
+	raw, err := readReport(filepath.Join(dir, modelsFile))
+	if err != nil {
+		return "", fmt.Errorf("read model list: %w", err)
+	}
+	if strings.TrimSpace(string(raw)) == "" {
+		return "", errors.New("agy listed no models")
+	}
+	return string(raw), nil
 }
 
 // ReadGoogle returns the windows in dir's report, saved by GoogleCommand, that
