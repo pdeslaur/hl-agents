@@ -58,7 +58,7 @@ func (a *Audits) Source(agentName string, agent fleet.Agent) (*Source, error) {
 	if st != nil {
 		src.Lookup = st.Get
 	}
-	src.steps = func(ctx context.Context, repo string, work *Work) (reconcile.Steps, error) {
+	src.hooks = func(ctx context.Context, repo string, work *Work) (reconcile.Hooks, error) {
 		run := &audit{audits: a, agentName: agentName, agent: agent, repo: repo, work: *work}
 		if agent.IssuesIdentity != "" {
 			prior, err := run.listPrior(ctx)
@@ -72,8 +72,8 @@ func (a *Audits) Source(agentName string, agent fleet.Agent) (*Source, error) {
 	return src, nil
 }
 
-// Restore returns the Steps of the audit in state, which its State was saved to, or nil when state has none.
-func (a *Audits) Restore(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Steps, error) {
+// Restore returns the Hooks of the audit in state, which its State was saved to, or nil when state has none.
+func (a *Audits) Restore(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Hooks, error) {
 	var saved auditState
 	if err := json.Unmarshal(state, &saved); err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ func (a *Audits) store(agent string) (*Store, error) {
 	return st, nil
 }
 
-// audit is the reconcile.Steps of one run.
+// audit is the reconcile.Hooks of one run.
 type audit struct {
 	audits    *Audits
 	agentName string

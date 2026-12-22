@@ -211,8 +211,8 @@ type restartFixture struct {
 	// paths has the agent audit paths, with findings, instead of working on
 	// issues, with questions.
 	paths bool
-	// steps, when set, are the steps of every run.
-	steps *fakeSteps
+	// hooks, when set, are the hooks of every run.
+	hooks *fakeHooks
 	// change, when set, changes the agent.
 	change func(*fleet.Agent)
 	// noAgents leaves the config without the agent.
@@ -324,8 +324,8 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	s.ToolBinary = "/usr/bin/hl-agentd"
 	useGitHub(s, f.gh)
 	s.questionPoll = poll
-	if f.steps != nil {
-		s.restoreSteps = f.steps.restore
+	if f.hooks != nil {
+		s.restoreHooks = f.hooks.restore
 	}
 	if f.noAgents {
 		s.Config.Agents = nil
@@ -350,13 +350,13 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
 	if f.paths {
 		var err error
-		req.steps, err = s.stepsFrom("claude", s.Config.Agents["claude"], "example/app", []byte(`{"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"}}`))
+		req.hooks, err = s.hooksFrom("claude", s.Config.Agents["claude"], "example/app", []byte(`{"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"}}`))
 		if err != nil {
 			f.t.Fatal(err)
 		}
 	}
-	if f.steps != nil {
-		req.steps = f.steps
+	if f.hooks != nil {
+		req.hooks = f.hooks
 	}
 	if _, err := s.DispatchAsync(ctx, req); err != nil {
 		f.t.Fatal(err)

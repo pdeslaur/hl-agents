@@ -58,8 +58,8 @@ type DispatchRequest struct {
 	// issue is the issue the run was started for, the only one it can ask a
 	// question on.
 	issue int
-	// steps are what the run's trigger does before and after it, nil for none.
-	steps reconcile.Steps
+	// hooks are what the run's trigger does before and after it, nil for none.
+	hooks reconcile.Hooks
 	// branch is the existing remote branch to check out when checkoutExisting
 	// is set.
 	branch           string
@@ -175,8 +175,8 @@ type Server struct {
 	pauses map[string]Pause
 	// triggers is what the triggers of all agents share.
 	triggers triggers
-	// restoreSteps, when set, replaces stepsFrom.
-	restoreSteps func(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Steps, error)
+	// restoreHooks, when set, replaces hooksFrom.
+	restoreHooks func(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Hooks, error)
 	// now is the clock that pauses and triggers use, time.Now when nil.
 	now func() time.Time
 
@@ -575,7 +575,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 		issue:      issueNumber(item),
 		group:      sessionGroup(agentName, item),
-		steps:      item.Steps,
+		hooks:      item.Hooks,
 
 		itemURL:     itemURL,
 		pullRequest: pullRequest,
@@ -653,7 +653,7 @@ type preparedRun struct {
 	keepOpen         time.Duration
 	issue            int
 	group            *runner.Group
-	steps            reconcile.Steps
+	hooks            reconcile.Hooks
 	branch           string
 	checkoutExisting bool
 	// guestToken is the GitHub token the microVM gets. It's empty when there's
@@ -801,7 +801,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		ttl:              ttl,
 		issue:            req.issue,
 		group:            req.group,
-		steps:            req.steps,
+		hooks:            req.hooks,
 		branch:           req.branch,
 		checkoutExisting: req.checkoutExisting,
 
@@ -906,7 +906,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	// Saved before the run has any file, so a crash never leaves one that
 	// can't be found.
-	wait, err := saveSteps(p.steps)
+	wait, err := saveHooks(p.hooks)
 	if err != nil {
 		s.setupFailed(ctx, p, 1, err)
 		return
@@ -1068,8 +1068,8 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	}
 
 	var extras reconcile.Extras
-	if p.steps != nil {
-		if extras, err = p.steps.Before(ctx); err != nil {
+	if p.hooks != nil {
+		if extras, err = p.hooks.Before(ctx); err != nil {
 			s.setupFailed(ctx, p, 1, err)
 			return
 		}
@@ -1138,7 +1138,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	if p.saved != nil {
 		// Again, since Before can change it.
-		wait, err := saveSteps(p.steps)
+		wait, err := saveHooks(p.hooks)
 		if err != nil {
 			s.setupFailed(ctx, p, 1, err)
 			return
