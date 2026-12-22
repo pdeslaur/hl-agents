@@ -40,6 +40,13 @@ type savedRun struct {
 	// SessionID is empty until the run's Rex session is open.
 	SessionID string    `json:"sessionId,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
+	// EndsAt is when the run reaches its ttl, zero until its Rex session is
+	// open.
+	EndsAt time.Time `json:"endsAt,omitzero"`
+	// Ended is set once the agent exited or the run reached its ttl, so its
+	// microVM has to go. Its session goes too, unless KeepSession is set.
+	Ended       bool `json:"ended,omitempty"`
+	KeepSession bool `json:"keepSession,omitempty"`
 	// Interactive runs outlive hl-agentd, and keep their clone.
 	Interactive bool `json:"interactive,omitempty"`
 	// Clone is set while the run has a clone to delete.
@@ -55,6 +62,9 @@ type savedRun struct {
 	// interrupted is set for a run that an earlier hl-agentd left, unless it's
 	// interactive.
 	interrupted bool
+	// started is set once the microVM was seen. One that's missing before then
+	// may still be pulling its image.
+	started bool
 	// warned is set once a failed cleanup was logged.
 	warned bool
 }
@@ -89,6 +99,15 @@ func (r *savedRun) logAttrs(more ...any) []any {
 		attrs = append(attrs, "issue", r.Issue)
 	}
 	return append(attrs, more...)
+}
+
+// setEnded records how the run ended, if res tells. A nil run is ignored.
+func (r *savedRun) setEnded(res runner.RunResult) {
+	if r == nil {
+		return
+	}
+	r.Ended = res.Closed || res.Exited || res.TimedOut
+	r.KeepSession = res.Exited && r.Wait != nil && r.Wait.KeepOpen
 }
 
 func (s *Server) savedRunsRoot() string {
@@ -180,8 +199,8 @@ func (s *Server) removeRunFolder(ctx context.Context, dir string) {
 }
 
 // runOver forgets run, whose files are deleted, if its microVM is gone too.
-// Otherwise, such as for a run that reached its time limit with its session
-// open, checkRuns removes the microVM later. A nil run is ignored.
+// Otherwise, such as for a run whose starter stopped waiting, checkRuns removes
+// the microVM later. A nil run is ignored.
 func (s *Server) runOver(ctx context.Context, run *savedRun) {
 	if run == nil || s.stopping() {
 		return
@@ -209,8 +228,7 @@ func (s *Server) canCleanUp() bool {
 }
 
 // endRun removes run's microVM and files and forgets it, and reports whether
-// it did. It closes the session of an interrupted run first. For others, it
-// leaves everything as it is while the session is open.
+// it did. It leaves everything as it is while the agent may still work.
 func (s *Server) endRun(ctx context.Context, run *savedRun) bool {
 	if s.canCleanUp() {
 		ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
@@ -238,7 +256,8 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 	switch {
 	case run.SessionID == "":
 		// hl-agentd stopped waiting before it knew the session.
-	case run.interrupted:
+	case run.Ended && run.KeepSession:
+	case run.Ended, run.interrupted:
 		if err := s.CloseSession(ctx, run.SessionID); err != nil {
 			return false, err
 		}
@@ -247,14 +266,25 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 		if err != nil {
 			return false, err
 		}
-		if open && run.Interactive {
+		if !open {
+			break
+		}
+		names, err := s.Containers(ctx)
+		if err != nil {
+			return false, err
+		}
+		exists := slices.Contains(names, run.ContainerName)
+		run.started = run.started || exists
+		timeUp := !run.EndsAt.IsZero() && !time.Now().Before(run.EndsAt)
+		if !exists && !run.Interactive && (run.started || timeUp) {
+			// The session of an agent that exited stays open to show its output.
+			return true, nil
+		}
+		if !timeUp {
 			return false, nil
 		}
-		if open {
-			// The session of an agent that exited stays open to show its
-			// output, without a microVM.
-			names, err := s.Containers(ctx)
-			return err == nil && !slices.Contains(names, run.ContainerName), err
+		if err := s.CloseSession(ctx, run.SessionID); err != nil {
+			return false, err
 		}
 	}
 	if err := s.RemoveContainer(ctx, run.ContainerName); err != nil {
@@ -375,8 +405,8 @@ func readRun(file, container string) (*savedRun, error) {
 
 // RestoreRuns picks up the runs that an earlier hl-agentd left, and cleans up
 // after those that it can't: it closes their sessions, removes their microVMs
-// and deletes their files. Interactive runs that are still open are never
-// closed. Call it before anything can start a run.
+// and deletes their files. Interactive runs that are still open are only closed
+// at their ttl. Call it before anything can start a run.
 //
 // It deletes nothing when a saved run can't be read, since that run's agent
 // may still be using any of the files.
@@ -441,6 +471,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	if run.SessionID == "" || run.Wait == nil || s.SessionAlive == nil || s.WaitRun == nil {
 		return nil, errors.New("there's nothing to wait on")
 	}
+	run.EndsAt = run.Wait.OpenedAt.Add(run.Wait.TTL)
 	checkCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
 	alive, err := s.SessionAlive(checkCtx, run.SessionID, run.Wait.OpenedAt)
@@ -527,7 +558,7 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 		return s.WaitRun(ctx, run.SessionID, wait.BlockID, runner.RunRequest{
 			// Rex refuses a wait that isn't positive. This still gets the
 			// result of an agent that ended before its time limit.
-			TTL:           max(time.Until(wait.OpenedAt.Add(wait.TTL)), time.Second),
+			TTL:           max(time.Until(run.EndsAt), time.Second),
 			KeepOpen:      wait.KeepOpen,
 			FinishDir:     wait.FinishDir,
 			CloseAfter:    wait.CloseAfter,
@@ -646,9 +677,9 @@ func (s *Server) StartRunCheck(ctx context.Context) {
 	}()
 }
 
-// checkRuns removes the microVMs of runs that are over and whose session has
-// closed since, and tries again to pick up or clean up after the runs that an
-// earlier hl-agentd left.
+// checkRuns ends the runs that this process no longer waits on once their
+// session has closed or they reach their ttl, and tries again to pick up or
+// clean up after the runs that an earlier hl-agentd left.
 func (s *Server) checkRuns(ctx context.Context) {
 	s.mu.Lock()
 	var runs []*savedRun

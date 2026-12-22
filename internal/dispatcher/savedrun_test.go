@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/chainguard-dev/clog"
@@ -489,39 +490,144 @@ func (f sourceFunc) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, s
 	return nil, nil
 }
 
+// keepOpen returns a change that sets the agent's keepOpen.
+func keepOpen(v bool) func(*fleet.Agent) {
+	return func(a *fleet.Agent) { a.KeepOpen = v }
+}
+
 func TestTimedOutRun(t *testing.T) {
-	// timedOut returns a server whose run reached its time limit.
-	timedOut := func(t *testing.T) (*restartFixture, *Server, context.Context) {
+	for _, keep := range []bool{true, false} {
+		t.Run(fmt.Sprintf("keepOpen=%t", keep), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t) // ttl is 1h
+				f.change = keepOpen(keep)
+				f.host.sessions["session:mine"] = true
+				s, ctx, _ := f.start()
+				f.run(ctx, s, 7)
+				time.Sleep(59 * time.Minute)
+				f.host.check(t, 2, 1)
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+				f.host.check(t, 1, 0)
+				f.checkFiles(0)
+				if got := f.record(s); got.Status != "failed" || got.ExitCode != 1 {
+					t.Errorf("record = %+v, want failed with exit code 1", got)
+				}
+			})
+		})
+	}
+}
+
+func TestTimedOutRunCleanUpFails(t *testing.T) {
+	for _, tt := range []struct {
+		name                 string
+		fail                 func(*fakeHost) *bool
+		sessions, containers int
+	}{
+		{"session can't be closed", func(h *fakeHost) *bool { return &h.failKill }, 1, 0},
+		{"microVM can't be removed", func(h *fakeHost) *bool { return &h.failRm }, 0, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t)
+				s, ctx, _ := f.start()
+				f.run(ctx, s, 7)
+				f.host.set(func() { *tt.fail(f.host) = true })
+				time.Sleep(61 * time.Minute)
+				synctest.Wait()
+				s.checkRuns(ctx)
+				f.host.check(t, tt.sessions, tt.containers)
+				f.checkFiles(1) // its saved run
+				if log := f.log.String(); !strings.Contains(log, "clean up after run failed") {
+					t.Errorf("failed cleanup not logged: %s", log)
+				}
+
+				f.host.set(func() { *tt.fail(f.host) = false })
+				s.checkRuns(ctx)
+				f.host.check(t, 0, 0)
+				f.checkFiles(0)
+			})
+		})
+	}
+}
+
+// The microVM of an agent that exited is retried without closing its session.
+func TestExitedRunKeepsSession(t *testing.T) {
+	f := newRestartFixture(t)
+	s, ctx, _ := f.start()
+	f.run(ctx, s, 7)
+	f.host.set(func() { f.host.failRm = true })
+	f.host.ended["block:session:1"] <- 0
+	waitEnded(t, s, "claude")
+	f.host.check(t, 1, 1)
+
+	f.host.set(func() { f.host.failRm = false })
+	s.checkRuns(ctx)
+	f.host.check(t, 1, 0)
+	f.checkFiles(0)
+}
+
+// The person who started the run stopped waiting for it.
+func TestCanceledRun(t *testing.T) {
+	// canceled returns a server whose only run was canceled, and pulling
+	// reports whether that was before its microVM started.
+	canceled := func(t *testing.T, pulling bool) (*restartFixture, *Server, context.Context) {
 		f := newRestartFixture(t)
 		s, ctx, _ := f.start()
-		f.run(ctx, s, 7)
-		f.host.ended["block:session:1"] <- 1
+		reqCtx, cancel := context.WithCancel(ctx)
+		f.run(reqCtx, s, 7)
+		if pulling {
+			f.host.set(func() { clear(f.host.containers) })
+		}
+		cancel()
+		synctest.Wait()
 		waitEnded(t, s, "claude")
-		s.checkRuns(ctx)
-		f.host.check(t, 1, 1)
 		f.checkFiles(1) // its saved run
 		return f, s, ctx
 	}
-	t.Run("session closed later", func(t *testing.T) {
-		f, s, ctx := timedOut(t)
-		f.host.set(func() { clear(f.host.sessions) })
-		s.checkRuns(ctx)
-		f.host.check(t, 0, 0)
-		f.checkFiles(0)
-	})
-	t.Run("agent exits later", func(t *testing.T) {
-		f, s, ctx := timedOut(t)
-		f.host.set(func() { clear(f.host.containers) })
-		s.checkRuns(ctx)
-		f.host.check(t, 1, 0) // its output can still be read
-		f.checkFiles(0)
-	})
-	t.Run("restart", func(t *testing.T) {
-		f, _, _ := timedOut(t)
-		f.start()
-		f.host.check(t, 0, 0)
-		f.checkFiles(0)
-	})
+	for name, test := range map[string]func(*testing.T){
+		"reaches its ttl": func(t *testing.T) {
+			f, s, ctx := canceled(t, false)
+			time.Sleep(59 * time.Minute)
+			s.checkRuns(ctx)
+			f.host.check(t, 1, 1)
+			time.Sleep(2 * time.Minute)
+			s.checkRuns(ctx)
+			f.host.check(t, 0, 0)
+			f.checkFiles(0)
+		},
+		"microVM starts later": func(t *testing.T) {
+			f, s, ctx := canceled(t, true)
+			s.checkRuns(ctx)
+			f.host.set(func() { f.host.containers[strings.TrimSuffix(filepath.Base(f.savedRun()), ".json")] = true })
+			time.Sleep(61 * time.Minute)
+			s.checkRuns(ctx)
+			f.host.check(t, 0, 0)
+			f.checkFiles(0)
+		},
+		"agent exits later": func(t *testing.T) {
+			f, s, ctx := canceled(t, false)
+			f.host.set(func() { clear(f.host.containers) })
+			s.checkRuns(ctx)
+			f.host.check(t, 1, 0) // its output can still be read
+			f.checkFiles(0)
+		},
+		"session closed later": func(t *testing.T) {
+			f, s, ctx := canceled(t, false)
+			f.host.set(func() { clear(f.host.sessions) })
+			s.checkRuns(ctx)
+			f.host.check(t, 0, 0)
+			f.checkFiles(0)
+		},
+		"restart": func(t *testing.T) {
+			f, _, _ := canceled(t, false)
+			f.start()
+			f.host.check(t, 0, 0)
+			f.checkFiles(0)
+		},
+	} {
+		t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+	}
 }
 
 func TestFinishedRunIsForgotten(t *testing.T) {
@@ -944,23 +1050,58 @@ func TestPickUpCountsTTLFromStart(t *testing.T) {
 }
 
 func TestPickUpInteractive(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, stop := f.start()
-	if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Label: "fix"}); err != nil {
-		t.Fatal(err)
-	}
-	stop()
-	waitEnded(t, s, "claude")
+	for _, tt := range []struct {
+		name string
+		// down is how long hl-agentd is stopped.
+		down     time.Duration
+		noAgents bool
+		failKill bool
+	}{
+		{name: "ttl passes after the restart", down: time.Minute},
+		{name: "ttl passed before the restart", down: 2 * time.Hour},
+		{name: "agent removed", down: time.Minute, noAgents: true},
+		{name: "session can't be closed at first", down: time.Minute, failKill: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t)
+				s, ctx, stop := f.start()
+				if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Label: "fix"}); err != nil {
+					t.Fatal(err)
+				}
+				stop()
+				waitEnded(t, s, "claude")
+				time.Sleep(tt.down)
 
-	f.openedAgo(2 * time.Hour)
-	s, _, _ = f.start()
-	waitEnded(t, s, "claude")
-	f.host.check(t, 0, 0)
-	if got := f.files(); !slices.Equal(got, []string{"claude/fix"}) {
-		t.Errorf("files = %v, want only the clone", got)
-	}
-	if is, err := s.loadInteractive("claude", "fix"); err != nil || is == nil {
-		t.Errorf("interactive session = %+v, %v, want it kept to resume", is, err)
+				f.noAgents = tt.noAgents
+				s, ctx, _ = f.start()
+				if tt.down < time.Hour {
+					time.Sleep(50 * time.Minute)
+					s.checkRuns(ctx)
+					f.host.check(t, 1, 1)
+				}
+				f.host.set(func() { f.host.failKill = tt.failKill })
+				time.Sleep(10 * time.Minute)
+				synctest.Wait()
+				if tt.failKill {
+					s.checkRuns(ctx)
+					f.host.check(t, 1, 0)
+					f.host.set(func() { f.host.failKill = false })
+				}
+				s.checkRuns(ctx)
+				f.host.check(t, 0, 0)
+				if got := f.files(); !slices.Equal(got, []string{"claude/fix"}) {
+					t.Errorf("files = %v, want only the clone", got)
+				}
+
+				f.noAgents = false
+				s, ctx, _ = f.start()
+				rec, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Resume: "fix"})
+				if err != nil || rec.Status != "running" || rec.SessionID != "session:2" {
+					t.Errorf("resume = %+v, %v, want it running in a second session", rec, err)
+				}
+			})
+		})
 	}
 }
 

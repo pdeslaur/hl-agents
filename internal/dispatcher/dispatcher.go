@@ -1167,6 +1167,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 		return
 	}
 
+	p.saved.setEnded(res)
 	s.mu.Lock()
 	p.record.SessionID = res.SessionID
 	p.record.BlockID = res.BlockID

@@ -56,7 +56,7 @@ agents: "issues": {
 
 **With `questionIdentity`, a stuck agent can ask one question.** Questions are off by default. When enabled, `hl-agentd` posts the question on the issue, skips it until you reply with `/answer`, and then starts a fresh run from a new clone with your answer in the issue's description instead of resuming the earlier session. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}).
 
-**Give each agent its own label.** Two agents with the same label on the same repository can pick the same issue. A run that outlives its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) with `keepOpen: true` (the default) can also overlap with the next attempt.
+**Give each agent its own label.** Two agents with the same label on the same repository can pick the same issue.
 
 ## Reference
 

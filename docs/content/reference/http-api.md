@@ -166,7 +166,7 @@ The response is a [run record](#run-record).
 
 **With `workDir`, the agent changes your directory directly.** `hl-agentd` doesn't clone the repository or create a branch, and doesn't delete the directory afterwards. The fleet user must have access to it. `hl-agentd` doesn't restrict the path, and on a host with SELinux, Podman relabels the directory.
 
-**Closing the connection doesn't stop the agent.** Without `async`, it marks the run as failed and deletes its clone, but the microVM keeps running.
+**Closing the connection doesn't stop the agent.** Without `async`, it marks the run as failed and deletes its clone, but the microVM keeps running until the agent exits or the run reaches its `ttl`.
 
 | Status | Meaning |
 |---|---|

@@ -41,7 +41,7 @@ By default, `hl-agentd` creates `agent/<label>` from the repository's default br
 
 ## MicroVM
 
-Each run executes in its own KVM **microVM**, started from the agent's [`image`]({{< relref "/reference/configuration#agent" >}}) (pulled again if newer) in rootless Podman with `crun-krun`. It has its own kernel and routes egress through `hl-agents-proxy`. Podman removes it when the agent exits, and `hl-agentd` removes it when the session closes during a run.
+Each run executes in its own KVM **microVM**, started from the agent's [`image`]({{< relref "/reference/configuration#agent" >}}) (pulled again if newer) in rootless Podman with `crun-krun`. It has its own kernel and routes egress through `hl-agents-proxy`. Podman removes it when the agent exits, and `hl-agentd` removes it when the session closes during a run or the run reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
 
 **Changes inside the microVM last for one run.** Anything written outside `/work` or the transcript folder — including an interactive sign-in — is removed with the microVM. Unattended agents need credentials mounted from the host with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
 
@@ -49,7 +49,7 @@ Each run executes in its own KVM **microVM**, started from the agent's [`image`]
 
 Each run lives in one [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session** named after its label, so you can watch the agent or type into it.
 
-**Sessions stay open after the agent exits by default.** The microVM and clone are already gone, but you can still read the output. Set [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: false` to close the session on exit or [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}); its output goes with it.
+**Sessions stay open after the agent exits by default.** The microVM and clone are already gone, but you can still read the output. Set [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: false` to close the session on exit; its output goes with it. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its session.
 
 ### Closing finished sessions
 

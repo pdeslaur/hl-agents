@@ -162,12 +162,13 @@ func (s *Server) checkGoogle(ctx context.Context, name string, agent fleet.Agent
 		Mounts:          mounts,
 		ContainerName:   container,
 		OnStart: func(sessionID, _ string) {
-			saved.SessionID = sessionID
+			saved.SessionID, saved.EndsAt = sessionID, time.Now().UTC().Add(usageCheckTimeout)
 			if err := s.saveRun(saved); err != nil {
 				clog.FromContext(ctx).Error("save usage check failed, a restart won't close its session", "agent", name, "session", sessionID, "err", err)
 			}
 		},
 	})
+	saved.setEnded(res)
 	if err != nil {
 		return dir, fmt.Errorf("agy check: %w", err)
 	}

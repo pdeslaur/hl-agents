@@ -67,8 +67,10 @@ type RunRequest struct {
 	ProxyURL        string
 	// MemoryMiB is the microVM's memory, the runtime's default when it's zero.
 	MemoryMiB int
-	TTL       time.Duration
-	KeepOpen  bool
+	// TTL is how long the run can take before its session is closed.
+	TTL time.Duration
+	// KeepOpen leaves the session open when the agent exits by itself.
+	KeepOpen bool
 	// Mounts are bound into the microVM in order, after WorkDir.
 	Mounts []Mount
 	// FinishDir is watched for FinishFileName to tell when the agent has
@@ -98,6 +100,10 @@ type RunResult struct {
 	// Closed is set when the session was closed because the agent had
 	// finished. ExitCode is then whatever closing it made the process return.
 	Closed bool `json:"closed,omitempty"`
+	// Exited is set when the agent exited by itself.
+	Exited bool `json:"exited,omitempty"`
+	// TimedOut is set when the run reached its TTL.
+	TimedOut bool `json:"timedOut,omitempty"`
 }
 
 // ErrNotStarted is wrapped by the errors Run returns when the agent can't have
@@ -143,7 +149,8 @@ type RexKrunRunner struct {
 	// Poll is how often a run's finish folder and session are checked,
 	// defaultPoll when zero.
 	Poll time.Duration
-	// Now is the clock that times the wait before closing, time.Now when nil.
+	// Now is the clock that times the run and the wait before closing, time.Now
+	// when nil.
 	Now func() time.Time
 }
 
@@ -262,13 +269,17 @@ func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req
 	var out []byte
 	var exitCode int
 	var waitErr error
+	started := r.now()
 	if req.FinishDir != "" && req.CloseAfter > 0 || req.Close != nil {
 		out, exitCode, res.Closed, waitErr = r.waitOrClose(ctx, execFn, waitArgs, sessionID, req)
 	} else {
 		out, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
 	}
 	res.ExitCode = exitCode
-	r.end(ctx, execFn, req, res)
+	res.Exited = !res.Closed && (waitErr == nil || hasExitCode(out))
+	res.TimedOut = !res.Closed && !res.Exited &&
+		(req.TTL > 0 && r.now().Sub(started) >= req.TTL || errors.Is(ctx.Err(), context.DeadlineExceeded))
+	r.end(ctx, req, res)
 	if res.Closed {
 		return res, nil
 	}
@@ -285,13 +296,22 @@ func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req
 	return res, nil
 }
 
-// end closes the run's session, unless it stays open, and removes the
-// container of a session that's gone. Ending a session doesn't stop its
-// container, and an agent that waits for input never exits by itself.
+// hasExitCode reports whether out, which rex wait printed, has the exit code of
+// a process that ended. It has none when the wait itself failed or timed out.
+func hasExitCode(out []byte) bool {
+	var ended struct {
+		ExitCode *int `json:"exit_code"`
+	}
+	return json.Unmarshal(out, &ended) == nil && ended.ExitCode != nil
+}
+
+// end closes the run's session, unless KeepOpen applies, and removes its
+// container. Ending a session doesn't stop its container, and an agent that
+// waits for input never exits by itself.
 //
 // It does nothing once ctx is canceled: hl-agentd is stopping, and the agent
 // may still be working.
-func (r *RexKrunRunner) end(ctx context.Context, execFn ExecFunc, req RunRequest, res RunResult) {
+func (r *RexKrunRunner) end(ctx context.Context, req RunRequest, res RunResult) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
@@ -300,13 +320,16 @@ func (r *RexKrunRunner) end(ctx context.Context, execFn ExecFunc, req RunRequest
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 	defer cancel()
 
-	if !res.Closed && !req.KeepOpen {
-		_, _, _ = execFn(ctx, r.rexBin(), "kill", res.SessionID) // may already be gone
+	if !res.Closed && (!req.KeepOpen || res.TimedOut) {
+		if err := r.CloseSession(ctx, res.SessionID); err != nil {
+			log.Error("close session failed", "session", res.SessionID, "err", err)
+		}
 	}
 	if req.ContainerName == "" {
 		return
 	}
-	if !res.Closed && req.KeepOpen {
+	if req.KeepOpen && !res.Closed && !res.Exited && !res.TimedOut {
+		// The wait failed, so the agent may still be working.
 		open, err := r.SessionOpen(ctx, res.SessionID)
 		if err != nil {
 			log.Warn("can't tell if the session is open, leaving its container", "container", req.ContainerName, "err", err)
@@ -422,10 +445,6 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 		done <- waited{out, code, err}
 	}()
 
-	now := r.Now
-	if now == nil {
-		now = time.Now
-	}
 	poll := r.Poll
 	if poll <= 0 {
 		poll = defaultPoll
@@ -442,7 +461,7 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 			return w.out, w.code, false, w.err
 		case <-ticker.C:
 		}
-		if !closeNow(req.Close) && (watch == nil || !watch.due(now())) {
+		if !closeNow(req.Close) && (watch == nil || !watch.due(r.now())) {
 			continue
 		}
 		if _, code, err := execFn(ctx, r.rexBin(), "kill", sessionID); err != nil {
@@ -586,6 +605,13 @@ func (r *RexKrunRunner) execFn() ExecFunc {
 		return r.Exec
 	}
 	return defaultExec
+}
+
+func (r *RexKrunRunner) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 func (r *RexKrunRunner) rexBin() string {

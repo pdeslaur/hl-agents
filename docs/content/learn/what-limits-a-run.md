@@ -52,7 +52,7 @@ See [Schedules and Quotas]({{< relref "/guides/schedules-and-quotas#usage-limit"
 
 By default, [`ttl`]({{< relref "/reference/configuration#agent" >}}) is `"30m"`. The timer starts when the Rex session opens, so it includes pulling the image. When `ttl` is reached, `hl-agentd` marks the run `failed` with exit code 1 and deletes the clone (except for [interactive runs]({{< relref "/guides/interactive-runs" >}})).
 
-**By default, `ttl` doesn't stop the microVM.** With [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: true`, `ttl` only limits how long `hl-agentd` waits (other than [finished runs]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}})), so a hung agent can outlive it until you close its session, which also removes the microVM within a minute. With `keepOpen: false`, or in an [interactive run]({{< relref "/guides/interactive-runs" >}}), `hl-agentd` ends the session and removes the microVM when `ttl` is reached.
+**`ttl` always ends the run.** `hl-agentd` closes the Rex session and removes the microVM, whatever [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) says, so the session's output is gone. The [transcript]({{< relref "/guides/read-a-past-run" >}}) is kept.
 
 ## Pause
 

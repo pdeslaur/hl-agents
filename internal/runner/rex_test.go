@@ -796,13 +796,21 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 		keepOpen bool
 		sessions string
 		lsErr    error
-		want     bool
+		// out is what rex wait prints, and took how long it waits.
+		out  string
+		took time.Duration
+		// kill and want are whether the session is closed and the container
+		// removed.
+		kill, want bool
 	}{
-		{name: "session closed after the run", want: true},
+		{name: "session closed after the run", kill: true, want: true},
 		{name: "session closed by a person", keepOpen: true, sessions: gone, want: true},
 		{name: "session kept open", keepOpen: true, sessions: open},
 		{name: "sessions can't be listed", keepOpen: true, lsErr: errors.New("no server")},
-		{name: "time is up", ctx: expired, want: true},
+		{name: "agent exited", keepOpen: true, sessions: open, out: `{"exit_code":1}`, want: true},
+		{name: "agent exited as time ran out", keepOpen: true, sessions: open, out: `{"exit_code":1}`, took: time.Hour, want: true},
+		{name: "ttl reached", keepOpen: true, sessions: open, took: time.Hour, kill: true, want: true},
+		{name: "context expired", ctx: expired, keepOpen: true, sessions: open, kill: true, want: true},
 		{name: "hl-agentd stops", ctx: canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -811,12 +819,14 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 				ctx = context.Background()
 			}
 			var ended []string
-			r := &RexKrunRunner{Exec: func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+			now := time.Unix(0, 0)
+			r := &RexKrunRunner{Now: func() time.Time { return now }, Exec: func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
 				switch args[0] {
 				case "new":
 					return []byte(created), 0, nil
 				case "wait":
-					return nil, 1, errors.New("exit status 1")
+					now = now.Add(tc.took)
+					return []byte(tc.out), 1, errors.New("exit status 1")
 				case "ls":
 					return []byte(tc.sessions), 0, tc.lsErr
 				}
@@ -826,14 +836,14 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 				ended = append(ended, strings.Join(append([]string{name}, args...), " "))
 				return nil, 0, nil
 			}}
-			if _, err := r.Run(ctx, RunRequest{Label: "x", Image: "img", KeepOpen: tc.keepOpen, ContainerName: "hl-agents_x"}); err != nil {
+			if _, err := r.Run(ctx, RunRequest{Label: "x", Image: "img", TTL: time.Hour, KeepOpen: tc.keepOpen, ContainerName: "hl-agents_x"}); err != nil {
 				t.Fatalf("Run: %v", err)
 			}
 			var want []string
+			if tc.kill {
+				want = append(want, "/usr/local/bin/rex kill session:abc")
+			}
 			if tc.want {
-				if !tc.keepOpen {
-					want = append(want, "/usr/local/bin/rex kill session:abc")
-				}
 				want = append(want, "/usr/bin/podman rm --force --ignore --time 0 hl-agents_x")
 			}
 			if !slices.Equal(ended, want) {
