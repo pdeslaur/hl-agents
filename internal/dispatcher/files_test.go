@@ -10,7 +10,6 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/runner"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 type fakeFilesCLI struct {
@@ -27,16 +26,10 @@ func (f fakeFilesCLI) GuestFiles(o harness.Options) (map[string][]byte, error) {
 
 func TestDispatchGuestFiles(t *testing.T) {
 	stateDir := t.TempDir()
-	workDir := t.TempDir()
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:  workDir,
-			StateDir: stateDir,
-			Agents: map[string]fleet.Agent{
-				"worker": {Image: "img", Command: []string{"claude"}, Model: "opus", DailyCap: 10},
-			},
-		},
-	}
+	agent := testAgent()
+	agent.Model = "opus"
+	srv := newTestServer(t, stateDir, "worker", agent)
+	workDir := srv.Config.WorkDir
 
 	var seen map[string]string
 	var hostPaths []string

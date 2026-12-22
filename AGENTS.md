@@ -40,6 +40,7 @@ Use Go's standard library only: no assertion library, and no scripts in other la
 - Start a bug fix with a test that fails without it.
 - Test what a caller sees, not private details, so refactoring doesn't break the test.
 - Look for a fake or helper in the package's tests before you write one.
+- In `internal/dispatcher`, build the server with `newTestServer` and its agents with `testAgent`. Set only what your test is about.
 - Don't wait with `time.Sleep`. Wait for an event, or run the test in `testing/synctest`, which has its own clock.
 - Use a table when only the data differs. Otherwise, write separate tests.
 - Say what you got and what you wanted in every failure message.

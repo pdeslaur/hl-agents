@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -19,27 +18,11 @@ import (
 
 func TestDispatchUsageLimit(t *testing.T) {
 	stateDir := t.TempDir()
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fr := &fakeRunner{}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:  t.TempDir(),
-			StateDir: stateDir,
-			Agents: map[string]fleet.Agent{
-				"worker": {
-					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:    []string{"claude"},
-					DailyCap:   5,
-					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
-				},
-			},
-		},
-		Runner: fr,
-		Quotas: qs,
-	}
+	agent := testAgent()
+	agent.UsageLimit = &fleet.UsageLimit{Plan: "claude", MaxPercent: 60}
+	srv := newTestServer(t, stateDir, "worker", agent)
+	srv.Runner = fr
 	usageDir := filepath.Join(stateDir, "usage", "claude")
 	report := func(percent int, resetsAt time.Time) {
 		t.Helper()
@@ -72,7 +55,7 @@ func TestDispatchUsageLimit(t *testing.T) {
 	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
 		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
 	}
-	if got := qs.Counts()["worker"]; got != 2 {
+	if got := srv.Quotas.Counts()["worker"]; got != 2 {
 		t.Errorf("quota used = %d, want 2", got)
 	}
 
@@ -133,31 +116,19 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		}
 		runs = append(runs, req)
 	}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:   t.TempDir(),
-			StateDir:  stateDir,
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			Agents: map[string]fleet.Agent{
-				"gemini": {
-					Image:      "ghcr.io/example/agent-agy:latest",
-					CLI:        "agy",
-					Model:      "gemini-3-pro",
-					Command:    []string{"agy", "-p"},
-					Prompt:     "Fix it",
-					OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-					UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
-				},
-				"claude": {
-					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:    []string{"claude"},
-					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
-				},
-			},
-		},
-		Runner: fr,
-	}
+	gemini := testAgent()
+	gemini.Image = "ghcr.io/example/agent-agy:latest"
+	gemini.CLI = "agy"
+	gemini.Model = "gemini-3-pro"
+	gemini.Command = []string{"agy", "-p"}
+	gemini.Prompt = "Fix it"
+	gemini.OAuth = &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"}
+	gemini.UsageLimit = &fleet.UsageLimit{Plan: "google", MaxPercent: 60}
+	claude := testAgent()
+	claude.UsageLimit = &fleet.UsageLimit{Plan: "claude", MaxPercent: 60}
+	srv := newTestServer(t, stateDir, "gemini", gemini)
+	srv.Config.Agents["claude"] = claude
+	srv.Runner = fr
 	// The Claude plan is full, which must not hold back the agy agent.
 	claudeDir := filepath.Join(stateDir, "usage", "claude")
 	if err := os.MkdirAll(claudeDir, 0o750); err != nil {
