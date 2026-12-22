@@ -69,9 +69,6 @@ agents: "issues": {
 
 **`agy` agents support [`questionIdentity`]({{< relref "/guides/questions" >}}) and Google usage limits.** With `questionIdentity`, `hl-agentd` mounts the MCP config at `/root/.gemini/config/mcp_config.json`, allows `ask_question` via `--settings`, and appends the question instructions to the prompt. An `agy` agent's [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) must use plan `"google"`.
 
-> [!NOTE]
-> This page describes the `main` branch. In v0.2.0, the latest release, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
-
 ## How an issue is picked
 
 At each interval, `hl-agentd` does a sweep. It checks the agent's repositories in the order you list them, and stops at the first one with an issue to work on.
@@ -112,8 +109,8 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 | `.Issue.Title` | The issue's title |
 | `.Issue.Body` | The issue's description |
 | `.Issue.HTMLURL` | The issue's address on GitHub |
-| `.Issue.Author` | The GitHub username of whoever opened the issue. Newer than v0.2.0. |
-| `.Issue.Labels` | The list of the issue's labels. Newer than v0.2.0. |
+| `.Issue.Author` | The GitHub username of whoever opened the issue. |
+| `.Issue.Labels` | The list of the issue's labels. |
 | `.Data` | The trigger's data. For `githubIssues`, it's the same as `.Issue`. |
 
 `.Issue` and `.Data` are only set by a trigger. Comments on the issue aren't included.

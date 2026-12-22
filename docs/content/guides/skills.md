@@ -3,7 +3,7 @@ title: Skills
 weight: 8
 ---
 
-A skill is guidance that an agent loads when it needs it, such as how your issues are written. Give an agent skills in its config when several agents, or your own sessions, share the same guidance, instead of copying it into each prompt. This is newer than v0.3.0.
+A skill is guidance that an agent loads when it needs it, such as how your issues are written. Give an agent skills in its config when several agents, or your own sessions, share the same guidance, instead of copying it into each prompt.
 
 ## Load a folder of skills
 

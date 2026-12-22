@@ -3,7 +3,7 @@ title: Run Transcripts
 weight: 5
 ---
 
-`hl-agentd` keeps the session transcript of each run after the run ends, failed or not. Read it when you want to know why a run failed, what it tried or where its tokens went. This is newer than v0.2.0.
+`hl-agentd` keeps the session transcript of each run after the run ends, failed or not. Read it when you want to know why a run failed, what it tried or where its tokens went.
 
 ## Find a run's transcript
 

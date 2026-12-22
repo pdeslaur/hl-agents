@@ -47,7 +47,7 @@ hl-agents isolates agents with two things: a microVM around each run, and a prox
 
 **microVMs aren't isolated from each other's network.** All of a fleet's microVMs are on the same one, and hl-agents doesn't block connections between them. A service that one agent starts can be reachable from another.
 
-**The fleet user holds everything.** Anyone who can act as `agents` on the host can start runs, read the mounted credentials, see GitHub tokens in the process list and use the host's SPIRE identity for the fleet. Code that escapes a microVM would have that user's access.
+**The fleet user holds everything.** Anyone who can act as `agents` on the host can start runs, read the mounted credentials, read the GitHub tokens of current runs and use the host's SPIRE identity for the fleet. Code that escapes a microVM would have that user's access.
 
 **Issues and repositories can carry instructions.** An agent acts on what it reads. With a [`trigger`]({{< relref "/guides/github-issues" >}}), an issue's author can edit its title and body after you label it. Files in the repository and web pages can steer an agent too, and isolation doesn't prevent that.
 

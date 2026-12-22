@@ -3,7 +3,7 @@ title: Finished Runs
 weight: 7
 ---
 
-An interactive Claude Code session doesn't exit when its work is done. `hl-agentd` closes it for you, once the agent has been finished for a short wait, so the agent's next run doesn't wait for its `ttl`. Newer than v0.2.0.
+An interactive Claude Code session doesn't exit when its work is done. `hl-agentd` closes it for you, once the agent has been finished for a short wait, so the agent's next run doesn't wait for its `ttl`.
 
 ```text
 starts ──► pull request open ──► finished for 2 minutes ──► session closes ──► next run
@@ -46,7 +46,7 @@ agents: "claude": {
 
 ## Keep finished sessions open
 
-**Set `closeAfter: "off"` to keep them open.** The run then goes on until the agent exits or reaches its `ttl`, as before:
+**Set `closeAfter: "off"` to keep them open.** The run then goes on until the agent exits or reaches its `ttl`:
 
 ```cue
 agents: "claude": {

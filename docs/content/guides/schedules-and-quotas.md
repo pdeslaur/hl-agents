@@ -35,7 +35,7 @@ agents: "deps": {
 
 **The first run starts one interval after `hl-agentd` does.** With `"6h"`, that's six hours later, not right away. Restarting `hl-agentd` starts the interval again. Changing the fleet with `hl host apply` restarts it.
 
-**A scheduled run uses the agent's `prompt` if it has one.** `hl-agentd` adds it to the end of `command`. See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the fields it can use. In v0.2.0, the latest release, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
+**A scheduled run uses the agent's `prompt` if it has one.** `hl-agentd` adds it to the end of `command`. See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the fields it can use.
 
 **Without a `trigger`, use one repository per scheduled agent.** A schedule can't choose between several, so the run gets an empty `/work` and no GitHub token.
 
@@ -53,7 +53,7 @@ A scheduled run doesn't start when:
 
 `hl-agentd` logs the reason and tries again at the next interval.
 
-**A long scheduled run can be followed by another right away.** If an interval passes while a scheduled run is still going, the next run starts as soon as it ends. It doesn't matter how many intervals passed, only one run is made up. Set `schedule` longer than `ttl` to avoid this.
+**The next interval starts when a scheduled run ends.** An agent with `schedule: "15m"` starts looking for work again 15 minutes after its last scheduled run ended, however long that run took.
 
 **A hung agent can overlap with the next run.** Once a run reaches its `ttl`, or `hl-agentd` restarts, `hl-agentd` no longer counts it as running, even if its microVM is. The schedule can then start another one.
 
