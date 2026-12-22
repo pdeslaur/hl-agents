@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
@@ -16,8 +15,7 @@ const Agy = "agy"
 
 const agyMCPConfigPath = "/root/.gemini/config/mcp_config.json"
 
-// agyQuestionTool is the permission string agy uses for the question tool.
-const agyQuestionTool = "mcp(" + question.ServerName + "/" + question.ToolName + ")"
+func agyToolName(server, tool string) string { return "mcp(" + server + "/" + tool + ")" }
 
 // agy runs once with the prompt, which must directly follow -p, and exits when it's done.
 type agy struct{}
@@ -28,10 +26,10 @@ func (agy) TranscriptPath() string { return "/root/.gemini/antigravity-cli/brain
 func (agy) SkillsPath() string { return "/root/.gemini/antigravity-cli/skills" }
 
 func (agy) GuestFiles(o Options) (map[string][]byte, error) {
-	if !o.Questions {
+	if len(o.MCPServers) == 0 {
 		return nil, nil
 	}
-	raw, err := questionMCPConfig()
+	raw, err := mcpConfig(o.MCPServers)
 	if err != nil {
 		return nil, err
 	}
@@ -55,8 +53,8 @@ func (agy) Check(command []string, o Options) error {
 	if o.UsagePlan != "" {
 		return fmt.Errorf("cli %q can't report usage for plan %q, so its usageLimit must use plan %q", Agy, o.UsagePlan, usage.PlanGoogle)
 	}
-	if o.Questions && hasFlag(command, "--settings") {
-		return fmt.Errorf("questions are on, so the command must not pass --settings")
+	if len(o.MCPServers) > 0 && hasFlag(command, "--settings") {
+		return fmt.Errorf("the run gets MCP tools, so the command must not pass --settings")
 	}
 	return nil
 }
@@ -68,8 +66,8 @@ func (a agy) Command(command []string, prompt string, o Options) ([]string, erro
 	if prompt == "" {
 		return nil, errors.New(`cli "agy" needs a prompt`)
 	}
-	if o.Questions {
-		prompt += "\n\n" + question.Instructions
+	if text := instructions(o.MCPServers); text != "" {
+		prompt += "\n\n" + text
 	}
 	out := append(slices.Clone(command), prompt)
 	// Nobody can answer permission prompts, and the microVM is the isolation boundary.
@@ -80,10 +78,10 @@ func (a agy) Command(command []string, prompt string, o Options) ([]string, erro
 	if o.Model != "" {
 		out = append(out, "--model", o.Model)
 	}
-	if o.Questions {
+	if allow := toolNames(o.MCPServers, agyToolName); len(allow) > 0 {
 		// Allowed explicitly, because a mode such as --mode auto denies MCP tools with -p.
 		raw, err := json.Marshal(map[string]any{
-			"permissions": map[string][]string{"allow": {agyQuestionTool}},
+			"permissions": map[string][]string{"allow": allow},
 		})
 		if err != nil {
 			return nil, err

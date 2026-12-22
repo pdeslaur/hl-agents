@@ -9,6 +9,8 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -128,9 +130,9 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		":/work:Z",
 		"/var/lib/hl-agents/oauth/claude.json:/root/.claude/.credentials.json:ro,z",
 		":" + usage.GuestDir + ":z",
-		":" + question.GuestDir + ":Z",
+		":" + askquestion.GuestDir + ":Z",
 		":" + findings.GuestDir + ":Z",
-		"/opt/hl-agents/bin/hl-agentd:" + question.ToolBinary + ":ro",
+		"/opt/hl-agents/bin/hl-agentd:" + tool.Binary + ":ro",
 		":" + runner.FinishGuestDir + ":Z",
 		":/root/.claude/projects:Z",
 		":/root/.claude/skills/issue:ro,Z",

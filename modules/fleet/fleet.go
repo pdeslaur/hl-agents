@@ -16,6 +16,8 @@ import (
 
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl/bundle"
@@ -160,7 +162,7 @@ func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
 		}
 	}
 	if a.QuestionIdentity != "" {
-		o.Questions = true
+		o.MCPServers = []harness.MCPServer{tool.Server(askquestion.Tool)}
 	}
 	return cli, o, nil
 }

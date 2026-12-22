@@ -12,6 +12,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -190,9 +191,9 @@ func (q *questionRun) check(ctx context.Context) {
 	if q.handled {
 		return
 	}
-	d, err := question.ReadJSON(q.dir)
+	d, err := askquestion.ReadJSON(q.dir)
 	if err != nil && !q.badJSON {
-		log.Warn("ignoring "+question.JSONFileName, "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
+		log.Warn("ignoring "+askquestion.JSONFileName, "agent", q.agentName, "repo", q.repo, "issue", q.issue, "err", err)
 		q.badJSON = true
 	}
 	if d == nil {
@@ -248,7 +249,7 @@ func (q *questionRun) close(ctx context.Context) {
 
 // ask saves the question on repo's issue and posts it. The issue is the one
 // the run was started for: nothing the agent writes chooses it.
-func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw question.Draft, guestToken string) error {
+func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw askquestion.Draft, guestToken string) error {
 	if raw.ContainsFunc(func(text string) bool { return hasGuestToken(text, guestToken) }) {
 		return errors.New("the question contains the run's GitHub token")
 	}

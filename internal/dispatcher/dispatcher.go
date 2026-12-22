@@ -20,6 +20,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -115,8 +117,8 @@ type Server struct {
 	// only ask with it and a questionIdentity.
 	Questions *question.Store
 	// ToolBinary is hl-agentd's own binary on the host, a static Linux one.
-	// It's mounted read-only in the guest of a run with questions, to serve
-	// the question tool there. Questions are off without it.
+	// It's mounted read-only in the guest of a run with MCP tools, to serve
+	// them there. Questions are off without it.
 	ToolBinary string
 	// IssueAPI posts questions and reads answers. It defaults to GitHub.
 	IssueAPI question.API
@@ -974,8 +976,9 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	oauth := oauthMount(p.cliConfig)
 
 	opts := p.opts
-	// Questions are only on for a run that works on an issue.
-	opts.Questions = false
+	// p.opts has every tool the agent can get, but a run only gets those it needs.
+	opts.MCPServers = nil
+	var tools []tool.Tool
 	var usageDir string
 	if p.opts.UsagePlan != "" {
 		usageDir = usage.Dir(s.Config.StateDir, p.opts.UsagePlan)
@@ -987,13 +990,15 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	proxyURL := s.proxyURL(p.record.Agent)
 
-	var questionDir, toolBinary string
+	var questionDir string
 	q := s.openQuestions(ctx, p, ghToken)
 	if q != nil {
 		defer q.close(ctx)
 		questionDir = q.dir
-		toolBinary = s.ToolBinary
-		opts.Questions = true
+		tools = append(tools, askquestion.Tool)
+	}
+	if len(tools) > 0 {
+		opts.MCPServers = []harness.MCPServer{tool.Server(tools...)}
 	}
 
 	finishDir, err := s.openFinish(p)
@@ -1058,7 +1063,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		mounts = append(mounts, runner.Mount{
 			Name:      "question folder",
 			HostPath:  questionDir,
-			GuestPath: question.GuestDir,
+			GuestPath: askquestion.GuestDir,
 			Relabel:   runner.RelabelPrivate,
 		})
 	}
@@ -1074,13 +1079,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}
 		extraEnv[findings.EnvVar] = findings.GuestFile
 	}
-	if toolBinary != "" {
+	if len(tools) > 0 {
 		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
 		// at the same time.
 		mounts = append(mounts, runner.Mount{
-			Name:      "question tool",
-			HostPath:  toolBinary,
-			GuestPath: question.ToolBinary,
+			Name:      "MCP tools",
+			HostPath:  s.ToolBinary,
+			GuestPath: tool.Binary,
 			ReadOnly:  true,
 			Relabel:   runner.RelabelNone,
 		})

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
@@ -81,15 +80,15 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 	if o.FinishFile != "" {
 		maps.Copy(hooks, finishHooks(o.FinishFile))
 	}
-	if o.Questions {
-		hooks["PostToolUse"] = stopAfterQuestion()
+	if stop := stopHooks(o.MCPServers); len(stop) > 0 {
+		hooks["PostToolUse"] = stop
 	}
 	if len(hooks) > 0 {
 		settings["hooks"] = hooks
 	}
-	if o.Questions {
-		// Lets the tool run without --dangerously-skip-permissions. --allowedTools would take every argument after it.
-		settings["permissions"] = map[string][]string{"allow": {questionTool}}
+	if allow := toolNames(o.MCPServers, claudeToolName); len(allow) > 0 {
+		// Lets the tools run without --dangerously-skip-permissions. --allowedTools would take every argument after it.
+		settings["permissions"] = map[string][]string{"allow": allow}
 	}
 	if len(settings) > 0 {
 		raw, err := json.Marshal(settings)
@@ -98,38 +97,36 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 		}
 		out = append(out, "--settings", string(raw))
 	}
-	if o.Questions {
-		raw, err := questionMCPConfig()
+	if len(o.MCPServers) > 0 {
+		raw, err := mcpConfig(o.MCPServers)
 		if err != nil {
 			return nil, err
 		}
 		// --mcp-config takes every argument after it, so its value goes in the same argument.
-		out = append(out, "--mcp-config="+string(raw), "--append-system-prompt", question.Instructions)
+		out = append(out, "--mcp-config="+string(raw))
+	}
+	if text := instructions(o.MCPServers); text != "" {
+		out = append(out, "--append-system-prompt", text)
 	}
 	return out, nil
 }
 
-// questionMCPConfig returns a configuration that both Claude Code and agy accept.
-func questionMCPConfig() ([]byte, error) {
-	return json.Marshal(map[string]any{"mcpServers": map[string]any{
-		question.ServerName: map[string]any{
-			"command": question.ToolBinary,
-			"args":    []string{question.ToolCommand},
-		},
-	}})
-}
+func claudeToolName(server, tool string) string { return "mcp__" + server + "__" + tool }
 
-// questionTool is the name Claude Code gives the question tool.
-const questionTool = "mcp__" + question.ServerName + "__" + question.ToolName
-
-// stopAfterQuestion ends the turn, and with -p the session, so the agent doesn't push after asking.
+// stopHooks end the turn, and with -p the session, after a tool in EndsSession, so the agent does nothing more.
 // A failed call doesn't run PostToolUse, so the agent can try again.
-func stopAfterQuestion() []map[string]any {
-	out := `{"continue":false,"stopReason":"The question was asked, so the session ends."}`
-	return []map[string]any{{
-		"matcher": questionTool,
-		"hooks":   []map[string]string{{"type": "command", "command": "echo '" + out + "'"}},
-	}}
+func stopHooks(servers []MCPServer) []map[string]any {
+	var hooks []map[string]any
+	for _, s := range servers {
+		for _, tool := range s.EndsSession {
+			out := `{"continue":false,"stopReason":"` + tool + ` succeeded, so the session ends."}`
+			hooks = append(hooks, map[string]any{
+				"matcher": claudeToolName(s.Name, tool),
+				"hooks":   []map[string]string{{"type": "command", "command": "echo '" + out + "'"}},
+			})
+		}
+	}
+	return hooks
 }
 
 // finishHooks create file when Claude Code ends its turn with no background or scheduled task left to wake it,

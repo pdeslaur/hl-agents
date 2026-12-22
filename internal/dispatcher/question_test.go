@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -210,14 +212,14 @@ func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRes
 	if onRun != nil {
 		onRun(req)
 	}
-	if m, ok := mountAt(req, question.GuestDir); ok {
+	if m, ok := mountAt(req, askquestion.GuestDir); ok {
 		switch {
 		case write != nil:
 			if err := write(m.HostPath); err != nil {
 				return runner.RunResult{}, err
 			}
 		case ask != "":
-			raw, err := json.Marshal(question.Draft{Question: ask, Options: []string{"Yes", "No"}, Recommendation: 1})
+			raw, err := json.Marshal(askquestion.Draft{Question: ask, Options: []string{"Yes", "No"}, Recommendation: 1})
 			if err != nil {
 				return runner.RunResult{}, err
 			}
@@ -331,17 +333,17 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if strings.Contains(fmt.Sprint(req), "tok-asker") {
 		t.Error("the run request carries the questionIdentity token")
 	}
-	qMount, ok := mountAt(req, question.GuestDir)
+	qMount, ok := mountAt(req, askquestion.GuestDir)
 	if !ok {
 		t.Fatal("no question folder mounted")
 	}
 	// The agent asks with the tool hl-agentd's binary serves in the guest,
 	// and learns when to ask from its system prompt, not its prompt.
-	if tool, ok := mountAt(req, question.ToolBinary); !ok || tool.HostPath != "/opt/hl-agents/bin/hl-agentd" || !tool.ReadOnly || tool.Relabel != runner.RelabelNone {
-		t.Errorf("tool binary mount = %+v (ok=%v)", tool, ok)
+	if bin, ok := mountAt(req, tool.Binary); !ok || bin.HostPath != "/opt/hl-agents/bin/hl-agentd" || !bin.ReadOnly || bin.Relabel != runner.RelabelNone {
+		t.Errorf("tool binary mount = %+v (ok=%v)", bin, ok)
 	}
 	if n := len(req.Command); n < 3 || !strings.HasPrefix(req.Command[n-3], "--mcp-config=") ||
-		req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != question.Instructions {
+		req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != askquestion.Instructions {
 		t.Errorf("command doesn't add the question tool: %q", req.Command)
 	}
 	if !strings.HasPrefix(req.Command[0], "Work on #42.") {
@@ -639,7 +641,7 @@ func TestQuestionEndsRun(t *testing.T) {
 
 func TestQuestionRefused(t *testing.T) {
 	for name, ask := range map[string]string{
-		"too large":    strings.Repeat("a", question.MaxSize+1),
+		"too large":    strings.Repeat("a", askquestion.MaxSize+1),
 		"guest token":  "Is tok-runner the right token?",
 		"only spaces":  " \n\t",
 		"only control": "\x00\x01",
@@ -678,8 +680,8 @@ func TestQuestionsOff(t *testing.T) {
 			}
 			reconcileOnce(t, srv)
 			runs := r.runs()
-			_, hasQ := mountAt(runs[0], question.GuestDir)
-			_, hasTool := mountAt(runs[0], question.ToolBinary)
+			_, hasQ := mountAt(runs[0], askquestion.GuestDir)
+			_, hasTool := mountAt(runs[0], tool.Binary)
 			if len(runs) != 1 || hasQ || hasTool ||
 				slices.Contains(runs[0].Command, "--append-system-prompt") || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
 				t.Fatalf("runs = %+v, want one without a question folder, tool or instructions", runs)
@@ -698,8 +700,8 @@ func TestQuestionsOff(t *testing.T) {
 			t.Fatal(err)
 		}
 		runs := r.runs()
-		_, hasQ := mountAt(runs[0], question.GuestDir)
-		_, hasTool := mountAt(runs[0], question.ToolBinary)
+		_, hasQ := mountAt(runs[0], askquestion.GuestDir)
+		_, hasTool := mountAt(runs[0], tool.Binary)
 		if hasQ || hasTool || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
 			t.Fatal("a run without an issue got a question folder or tool")
 		}
@@ -712,7 +714,7 @@ func isMCPConfig(arg string) bool { return strings.HasPrefix(arg, "--mcp-config"
 // run's question.json.
 func writeJSON(content string) func(dir string) error {
 	return func(dir string) error {
-		return os.WriteFile(filepath.Join(dir, question.JSONFileName), []byte(content), 0o644)
+		return os.WriteFile(filepath.Join(dir, askquestion.JSONFileName), []byte(content), 0o644)
 	}
 }
 
@@ -882,7 +884,7 @@ func TestQuestionWithOptionsRefused(t *testing.T) {
 			if err := os.WriteFile(secret, []byte(optionsJSON), 0o600); err != nil {
 				return err
 			}
-			return os.Symlink(secret, filepath.Join(dir, question.JSONFileName))
+			return os.Symlink(secret, filepath.Join(dir, askquestion.JSONFileName))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -928,18 +930,18 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	}
 
 	req := r.runs()[0]
-	if tool, ok := mountAt(req, question.ToolBinary); !ok || tool.HostPath != "/opt/hl-agents/bin/hl-agentd" {
-		t.Errorf("tool binary mount = %+v (ok=%v)", tool, ok)
+	if bin, ok := mountAt(req, tool.Binary); !ok || bin.HostPath != "/opt/hl-agents/bin/hl-agentd" {
+		t.Errorf("tool binary mount = %+v (ok=%v)", bin, ok)
 	}
 	if req.Close == nil {
 		t.Error("Close channel is nil, want host-side close on question")
 	}
-	if !strings.Contains(seenMCP, `"hl-agents"`) || !strings.Contains(seenMCP, question.ToolBinary) {
+	if !strings.Contains(seenMCP, `"hl-agents"`) || !strings.Contains(seenMCP, tool.Binary) || !strings.Contains(seenMCP, `["mcp","ask_question"]`) {
 		t.Errorf("mounted mcp_config.json = %q", seenMCP)
 	}
 	if len(req.Command) != 6 || req.Command[0] != "agy" || req.Command[1] != "-p" ||
 		!strings.HasPrefix(req.Command[2], "Work on #42.") ||
-		!strings.HasSuffix(req.Command[2], "\n\n"+question.Instructions) ||
+		!strings.HasSuffix(req.Command[2], "\n\n"+askquestion.Instructions) ||
 		req.Command[3] != "--dangerously-skip-permissions" ||
 		req.Command[4] != "--settings" || !strings.Contains(req.Command[5], "mcp(hl-agents/ask_question)") {
 		t.Errorf("command = %q", req.Command)

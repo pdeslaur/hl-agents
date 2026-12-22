@@ -1,56 +1,19 @@
-// Package question lets an agent ask one question on the GitHub issue it
+// Package question posts the question an agent asked on the GitHub issue it
 // works on, and reads the answer back from the issue's comments.
 //
-// The agent asks with the ask_question tool, which writes the question to a
-// file in a folder mounted from the host. Everything written there is
-// untrusted: this package reads the file only if it's a regular file, caps its
-// size and neutralizes what could notify people or hide text before the
-// question is posted.
+// The agent asks with the tool in the askquestion package. What it wrote is
+// untrusted: it's sanitized to neutralize what could notify people or hide
+// text before the question is posted.
 package question
 
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
-
-// GuestDir is where a run's question folder is mounted in the microVM.
-const GuestDir = "/run/hl-agents/question"
-
-// Instructions tell the agent when to ask a question with the ask_question
-// tool. hl-agentd adds them to the agent's system prompt, so prompts don't
-// have to explain it. The tool's description says how it works.
-const Instructions = `You are working on a GitHub issue, and you can ask its maintainers one question about it with the ` + ToolName + ` tool.
-
-Ask only when you can't go on without a decision that's theirs to make, such as a choice between designs or a scope you'd otherwise guess at. Don't ask about something you can find out from the code, the issue or the tools you have. Ask one question only: say what you found, list the options and give your recommendation. Then stop working on the issue and end the session, without pushing or opening a pull request.
-
-The question is posted as a comment on the issue, where anyone who can read the issue can see it. Never include secrets, tokens, credentials, private data or long logs.
-
-When a maintainer answers, a fresh run starts on the issue, and the answer is in the issue's description under "## Decisions". Follow the decisions recorded there.`
-
-// MaxSize is the largest question file that's posted, in bytes.
-const MaxSize = 8 << 10
-
-// ErrTooLarge is returned for a question file over MaxSize.
-var ErrTooLarge = fmt.Errorf("question is larger than %d bytes", MaxSize)
-
-// readUntrusted returns the content of the file an agent wrote at path, or
-// nil when there's none. It refuses a symlink or anything else that isn't a
-// regular file, a file over MaxSize and one that isn't UTF-8.
-func readUntrusted(path string) ([]byte, error) {
-	raw, err := untrusted.ReadFile(path, MaxSize)
-	if errors.Is(err, untrusted.ErrTooLarge) {
-		return nil, ErrTooLarge
-	}
-	if errors.Is(err, untrusted.ErrInvalidUTF8) {
-		return nil, errors.New("question is not valid UTF-8")
-	}
-	return raw, err
-}
 
 // NewNonce returns a random token that marks one question's comment.
 func NewNonce() (string, error) {
