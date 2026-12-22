@@ -98,12 +98,7 @@ The microVM and the egress proxy are the isolation boundary. Know their limits b
 
 ## Development
 
-```bash
-gofmt -d .
-go vet ./...
-go test -race ./...
-cd example && HL_SPEC=. go run ../cmd/hl check
-```
+[`AGENTS.md`](AGENTS.md) has the checks to run and the rules for code, comments, tests and docs.
 
 | Path | Contents |
 |---|---|
@@ -117,7 +112,7 @@ cd example && HL_SPEC=. go run ../cmd/hl check
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run the checks above first. If a change affects options, commands or behavior, update [`docs/`](docs) in the same pull request, following the [docs style guide](docs/STYLE.md). Use [Conventional Commits](https://www.conventionalcommits.org) for commit messages: [release-please](https://github.com/googleapis/release-please) builds the [changelog](CHANGELOG.md) and releases from them.
+Issues and pull requests are welcome. Please follow [`AGENTS.md`](AGENTS.md), and run its checks first.
 
 ## License
 
