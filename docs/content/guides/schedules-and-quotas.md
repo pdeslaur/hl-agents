@@ -39,7 +39,7 @@ agents: "deps": {
 
 **Without a `trigger`, use one repository per scheduled agent.** A schedule can't choose between several, so the run gets an empty `/work` and no GitHub token.
 
-**With a `trigger`, the schedule looks for work first.** It only starts a run when it finds some. See [Working From GitHub Issues]({{< relref "/guides/github-issues" >}}).
+**With a `trigger`, the schedule looks for work first.** It only starts a run when it finds some. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
 
 ## When a run is skipped
 

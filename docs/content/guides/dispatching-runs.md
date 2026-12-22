@@ -51,7 +51,7 @@ Everything after `--` replaces the agent's `command` for one run. The image and 
 hl-agentctl run claude -label tests -- claude -p "Run the tests and explain any failure."
 ```
 
-**`run` ignores the agent's `prompt` and `trigger`.** It starts the agent's `command` as it is. To start a run with the prompt, use [`hl-agentctl reconcile`]({{< relref "/guides/github-issues#sweep-now" >}}).
+**`run` ignores the agent's `prompt` and `trigger`.** It starts the agent's `command` as it is. To start a run with the prompt, use [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}).
 
 ## Watch a run in Rex
 

@@ -107,4 +107,4 @@ The run fails before the microVM starts, and it counts against the agent's `dail
 | `fetch SPIRE JWT-SVID` | The host's SPIRE agent isn't running, or doesn't know the fleet user |
 | `octo-sts exchange` | The policy's name, `issuer`, `subject` or `repositories`, or the app's access |
 
-With a `trigger`, a failure while looking for issues doesn't start a run. `hl-agentctl reconcile` prints `no actionable work`, and the reason is in `hl-agentd`'s log.
+With a `trigger`, a failure while looking for work doesn't start a run; see [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) for how `hl-agentctl reconcile` reports repository errors.

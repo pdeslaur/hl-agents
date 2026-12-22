@@ -10,7 +10,7 @@ An agent that works on a GitHub issue can ask you one question on it, and wait f
 3. You reply with `/answer`, followed by your answer.
 4. `hl-agentd` adds the answer to the issue's description, and starts a fresh run.
 
-Questions are off by default. They work for an agent with a [`githubIssues` trigger]({{< relref "/guides/github-issues" >}}), running Claude Code or `agy`.
+Questions are off by default. They work for an agent with a [`githubIssues` trigger]({{< relref "/reconcilers/github-issues" >}}), running Claude Code or `agy`.
 
 ## Turn on questions
 
