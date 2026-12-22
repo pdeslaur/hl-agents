@@ -16,8 +16,8 @@ Resume it with: hl agent run claude --resume claude-1797729120
 
 ## Before you start
 
-- Your `hl` binary includes the hl-agents modules, as in [Installation]({{< relref "/getting-started/installation" >}}).
-- The Rex app is running on your machine and is [connected to the agents' Rex server]({{< relref "/getting-started/your-first-agent#connect-to-the-rex-server" >}}).
+- Your `hl` binary includes the hl-agents modules, as in [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
+- The Rex app is running on your machine and is [connected to the agents' Rex server]({{< relref "/guides/watch-runs-in-rex#connect-to-the-rex-server" >}}).
 - That server's label in `rex hosts` is `hl-agents`. For another label, set `HL_AGENTS_REX_HOST`.
 
 `hl agent run` reaches `hl-agentd` through Rex, so it doesn't use SSH.

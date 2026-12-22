@@ -55,7 +55,7 @@
 
 ## Quick Start
 
-You need an amd64 systemd host with KVM, managed by `hl`, and a container image with your agent and its tools. See [Installation](https://pdeslaur.github.io/hl-agents/getting-started/installation/) for the full requirements.
+You need an amd64 systemd host with KVM, managed by `hl`, and a container image with your agent and its tools. See [Install hl-agents](https://pdeslaur.github.io/hl-agents/guides/install-hl-agents/) for the full requirements.
 
 `hl` modules are compiled in, so build an `hl` binary that includes `hl-agents`:
 
@@ -84,7 +84,7 @@ Apply it with `hl host apply srv01`, then start a run on the host:
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude -async
 ```
 
-[Your first agent](https://pdeslaur.github.io/hl-agents/getting-started/your-first-agent/) walks through a complete spec. For every option and command, see [Configuration](https://pdeslaur.github.io/hl-agents/reference/configuration/), [Dispatching runs](https://pdeslaur.github.io/hl-agents/guides/dispatching-runs/) and the [`hl-agentctl` reference](https://pdeslaur.github.io/hl-agents/reference/hl-agentctl/).
+[Run your first agent](https://pdeslaur.github.io/hl-agents/quick-start/run-your-first-agent/) walks through a complete spec. For every option and command, see [Configuration](https://pdeslaur.github.io/hl-agents/reference/configuration/), [Dispatching runs](https://pdeslaur.github.io/hl-agents/guides/dispatching-runs/) and the [`hl-agentctl` reference](https://pdeslaur.github.io/hl-agents/reference/hl-agentctl/).
 
 ## Security Model
 
