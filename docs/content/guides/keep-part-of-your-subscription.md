@@ -71,7 +71,7 @@ Repeat step 1 for every agent on the plan. One without a `usageLimit` keeps star
 
 Set up the agent as in [Use agy]({{< relref "/guides/use-agy" >}}), then add a limit with plan `"google"` to its CLI:
 
-```cue
+```cue {partial=true}
 agents: "readme-check": clis: [{
 	cli:        "agy"
 	command:    ["agy", "-p"]

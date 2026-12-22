@@ -31,7 +31,7 @@ Every run gets a **label** that names its clone and branch, and its session if y
 
 Each run on a repository gets a fresh, self-contained **clone** mounted at `/work`. When the run ends or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), `hl-agentd` deletes the clone, so the agent must commit and push before then. [Transcripts]({{< relref "/guides/read-a-past-run" >}}) are kept.
 
-**Two cases keep `/work`.** An [interactive run]({{< relref "/reference/http-api#interactive-runs" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
+**Two cases keep `/work`.** An [interactive run]({{< relref "/reference/http-api#post-interactive" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
 
 ## Branch
 

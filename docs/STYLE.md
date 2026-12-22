@@ -54,6 +54,20 @@ Write every page so it stays true without anyone coming back to it. Describe wha
 
 `TestDocsAreEvergreen` in [`docs_test.go`](../docs_test.go) fails on version numbers and on the most common of these words.
 
+## Config options and examples
+
+`TestDocsOptions` in [`docs_config_test.go`](../docs_config_test.go) fails if a config option has no row in a `| Field |` table in Reference, or if a row has no option. Put the table directly under the heading of its definition, such as `` ## `#Agent` ``.
+
+`TestDocsExamples` checks every `cue` block as `hl check` does. A block can be a whole file, or a fragment that starts with `workloads`, `modules`, `trigger`, `prompt` or an option of `#Fleet`, such as `agents`. If a block leaves out required options on purpose, mark it as partial:
+
+````markdown
+```cue {partial=true}
+agents: "issue-worker": clis: [{model: "claude-opus"}]
+```
+````
+
+The mark doesn't show on the page. The test still fails if a partial block has an unknown option or a value of the wrong type.
+
 ## Links
 
 Write internal links with `relref`, so a broken one fails the build:
@@ -61,6 +75,8 @@ Write internal links with `relref`, so a broken one fails the build:
 ```markdown
 See [Why hl-agents]({{< relref "/learn/why-hl-agents" >}}).
 ```
+
+`relref` doesn't check headings. `TestDocsLinks` in [`docs_links_test.go`](../docs_links_test.go) fails if a link points to a heading that doesn't exist, on the same page or another one.
 
 `relref` doesn't follow Hugo aliases. When a page moves, update every `relref` that pointed to its old path, or the Hugo build fails.
 
