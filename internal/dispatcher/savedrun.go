@@ -183,22 +183,6 @@ func tempRoots(stateDir string) []string {
 	)
 }
 
-// runFolders lists the temporary folders of a run, without those it doesn't
-// have.
-func runFolders(finishDir string, extra []reconcile.Folder, skills *runSkills, files *runFiles) []string {
-	dirs := []string{finishDir}
-	for _, folder := range extra {
-		dirs = append(dirs, folder.HostPath)
-	}
-	if skills != nil {
-		dirs = append(dirs, skills.dir)
-	}
-	if files != nil {
-		dirs = append(dirs, files.dir)
-	}
-	return slices.DeleteFunc(dirs, func(d string) bool { return d == "" })
-}
-
 // saveNewRun saves run as going, or returns nil when the fleet has no state
 // directory. Call runOver once it's over.
 func (s *Server) saveNewRun(run savedRun) (*savedRun, error) {

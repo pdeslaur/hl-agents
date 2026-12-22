@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -252,6 +254,75 @@ func TestSetupFailsAfterBefore(t *testing.T) {
 				t.Errorf("folder is still there after the run: %v", err)
 			}
 		})
+	}
+}
+
+// unsavedHooks have a state that can't be encoded once Before has run.
+type unsavedHooks struct {
+	*fakeHooks
+	// failing is called when encoding is about to fail.
+	failing func()
+}
+
+func (u unsavedHooks) State() any {
+	if _, err := os.Stat(u.folder); err != nil {
+		return u.fakeHooks.State()
+	}
+	u.failing()
+	return make(chan int)
+}
+
+func TestLastSetupStepFails(t *testing.T) {
+	stateDir := t.TempDir()
+	agent := testAgent()
+	agent.Skills = skill.Skills{"issue": {"SKILL.md": "Read the issue."}}
+	s := newTestServer(t, stateDir, "dev", agent)
+	s.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("the run started, want it to fail before") }}
+	left := func() map[string]int {
+		counts := map[string]int{}
+		for _, name := range []string{"finish", "skills", "files", "runs"} {
+			entries, err := os.ReadDir(filepath.Join(stateDir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			counts[name] = len(entries)
+		}
+		return counts
+	}
+	var before map[string]int
+	hooks := &fakeHooks{folder: filepath.Join(t.TempDir(), "fake")}
+	p, err := s.prepare(t.Context(), DispatchRequest{Agent: "dev", Label: "item-1", hooks: unsavedHooks{hooks, func() { before = left() }}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.cli = fakeFilesCLI{CLI: p.cli, files: func(harness.Options) (map[string][]byte, error) {
+		return map[string][]byte{"/etc/agent/extra.txt": []byte("hi")}, nil
+	}}
+
+	s.execute(t.Context(), p)
+
+	if p.record.Status != "failed" || !strings.Contains(p.record.Error, "save the trigger's state") {
+		t.Errorf("status = %q, err = %q, want failed to save the trigger's state", p.record.Status, p.record.Error)
+	}
+	if want := map[string]int{"finish": 1, "skills": 1, "files": 1, "runs": 1}; !maps.Equal(before, want) {
+		t.Errorf("files before the last step = %v, want %v", before, want)
+	}
+	if got, want := left(), map[string]int{"finish": 0, "skills": 0, "files": 0, "runs": 0}; !maps.Equal(got, want) {
+		t.Errorf("files after the run = %v, want %v", got, want)
+	}
+	hooks.checkEnds(t, reconcile.End{Result: reconcile.NotStarted, ExitCode: 1})
+	hooks.checkWatched(t, nil, nil)
+	if hooks.folderGone {
+		t.Error("the trigger's folder was deleted before After")
+	}
+	if _, err := os.Stat(hooks.folder); !os.IsNotExist(err) {
+		t.Errorf("the trigger's folder is still there after the run: %v", err)
+	}
+	if _, ok := s.paused("dev"); !ok {
+		t.Error("the agent isn't paused, want it paused after a failed setup")
+	}
+	if s.isRunning("dev") {
+		t.Error("the agent still counts as running")
 	}
 }
 
