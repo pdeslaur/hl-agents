@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
@@ -98,8 +99,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	srv.Runner = recRunner
 	srv.GitHubAuth = identMinter{}
 	srv.Questions = store
-	srv.IssueAPI = newFakeIssues()
-	srv.FindingsAPI = newFakeFindingsAPI()
+	useGitHub(srv, githubtest.New(t, "example/app", ""))
 	srv.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
 
 	ctx := context.Background()

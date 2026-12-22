@@ -31,6 +31,9 @@ func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
+// BotLogin is the author of the comments that requests create.
+const BotLogin = "hl-agents[bot]"
+
 // defaultBranch is the name of the repository's default branch.
 const defaultBranch = "main"
 
@@ -51,10 +54,67 @@ type Issue struct {
 	OpenBlockers int
 	// IsPullRequest marks a pull request, which GitHub also lists as an issue.
 	IsPullRequest bool
-	// Branch is the branch that a pull request comes from, in the repository itself.
+	// Branch is the branch that a pull request comes from.
 	Branch string
 	// MergedAt is zero for a pull request that isn't merged.
 	MergedAt time.Time
+
+	// The fields below are only for pull requests.
+
+	Assignees []string
+	HeadSHA   string
+	// HeadRepo is the fork that has Branch. When empty, it's the repository itself.
+	HeadRepo string
+	// HeadRepoDeleted marks a pull request from a fork that no longer exists.
+	HeadRepoDeleted bool
+	// Mergeable is nil while GitHub works it out.
+	Mergeable      *bool
+	MergeableState string
+	// Commits are oldest first.
+	Commits []Commit
+	// CheckRuns are those of the commit HeadSHA.
+	CheckRuns     []CheckRun
+	ReviewThreads []ReviewThread
+}
+
+// Commit is a commit of a pull request.
+type Commit struct {
+	// Parents counts the parent commits. A merge commit has more than one.
+	Parents     int
+	CommittedAt time.Time
+}
+
+// CheckRun is a check run on a commit.
+type CheckRun struct {
+	Name   string
+	Status string
+	// Conclusion is empty until the run is completed.
+	Conclusion string
+	HTMLURL    string
+	Title      string
+	Summary    string
+	Text       string
+}
+
+// ReviewThread is a thread of review comments on a pull request.
+type ReviewThread struct {
+	Resolved bool
+	Path     string
+	// Line is 0 when the thread isn't on a line of the current diff.
+	Line int
+	// Comments are oldest first.
+	Comments []ReviewComment
+}
+
+// ReviewComment is a comment in a ReviewThread.
+type ReviewComment struct {
+	// Author is empty when the account was deleted.
+	Author string
+	// AuthorType is User or Bot, among others.
+	AuthorType        string
+	AuthorAssociation string
+	Body              string
+	URL               string
 }
 
 // TreeEntry is a file or directory in the repository.
@@ -67,9 +127,16 @@ type TreeEntry struct {
 
 // Comment is a comment on an issue.
 type Comment struct {
-	ID        int64
-	Body      string
-	CreatedAt time.Time
+	ID   int64
+	Body string
+	// Author is empty when the account was deleted.
+	Author string
+	// AuthorType is User or Bot, among others.
+	AuthorType        string
+	AuthorAssociation string
+	CreatedAt         time.Time
+	// UpdatedAt is what a list's since parameter compares with.
+	UpdatedAt time.Time
 }
 
 // Request is a request that the fake received.
@@ -77,6 +144,19 @@ type Request struct {
 	Method string
 	Path   string
 	Query  url.Values
+	// Token is empty for a request without one.
+	Token string
+}
+
+// Failure makes requests fail with a 502.
+type Failure struct {
+	// Method and Path are those of the Request.
+	Method string
+	Path   string
+	// Times is how many requests fail.
+	Times int
+	// AfterEffect has a request do its work before it fails, as after a timeout.
+	AfterEffect bool
 }
 
 // GitHub is a fake GitHub with one repository. It fails the test on a request
@@ -94,8 +174,15 @@ type GitHub struct {
 	commit        string                 // that the default branch points to
 	trees         map[string][]TreeEntry // by commit
 	requests      []Request
+	failures      []*Failure
+	waiters       []waiter
 	lastIssue     int
 	lastCommentID int64
+}
+
+type waiter struct {
+	method, path string
+	done         chan struct{}
 }
 
 // New returns a fake GitHub with an empty repo, in "owner/name" form. When
@@ -116,6 +203,9 @@ func New(t testing.TB, repo, token string) *GitHub {
 	g.mux.HandleFunc("GET "+base+"/git/ref/heads/{branch...}", g.getBranch)
 	g.mux.HandleFunc("GET "+base+"/git/trees/{commit}", g.getTree)
 	g.mux.HandleFunc("GET "+base+"/pulls", g.listPullRequests)
+	g.mux.HandleFunc("GET "+base+"/pulls/{number}", g.getPullRequest)
+	g.mux.HandleFunc("GET "+base+"/pulls/{number}/commits", g.listCommits)
+	g.mux.HandleFunc("GET "+base+"/commits/{sha}/check-runs", g.listCheckRuns)
 	g.mux.HandleFunc("GET "+base+"/issues", g.listIssues)
 	g.mux.HandleFunc("POST "+base+"/issues", g.createIssue)
 	g.mux.HandleFunc("GET "+base+"/issues/{number}", g.getIssue)
@@ -126,6 +216,7 @@ func New(t testing.TB, repo, token string) *GitHub {
 	g.mux.HandleFunc("GET "+base+"/issues/comments/{id}", g.getComment)
 	g.mux.HandleFunc("GET "+base+"/labels/{name}", g.getLabel)
 	g.mux.HandleFunc("POST "+base+"/labels", g.createLabel)
+	g.mux.HandleFunc("POST /graphql", g.graphQL)
 	g.mux.HandleFunc("/", g.unknown)
 	return g
 }
@@ -137,11 +228,56 @@ func (g *GitHub) HTTPClient() *http.Client {
 }
 
 // AddIssue adds an issue and returns its number. It picks the next number and
-// the state open when they aren't set.
+// the state open when they aren't set. It replaces an issue that has
+// the same number.
 func (g *GitHub) AddIssue(issue Issue) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.addIssue(issue).Number
+}
+
+// AddComment adds a comment to an issue or pull request. It picks the next ID,
+// and uses CreatedAt for UpdatedAt, when they aren't set.
+func (g *GitHub) AddComment(number int, c Comment) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.addComment(number, c)
+}
+
+// EditComment replaces the body of a comment, and stops the test if there is none with this ID.
+func (g *GitHub) EditComment(id int64, body string) {
+	g.t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	number, i := g.findComment(id)
+	c := &g.comments[number][i]
+	c.Body, c.UpdatedAt = body, now()
+}
+
+// DeleteComment deletes a comment, and stops the test if there is none with this ID.
+func (g *GitHub) DeleteComment(id int64) {
+	g.t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	number, i := g.findComment(id)
+	g.comments[number] = slices.Delete(g.comments[number], i, i+1)
+}
+
+// Fail makes the next requests that match f fail.
+func (g *GitHub) Fail(f Failure) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.failures = append(g.failures, &f)
+}
+
+// Handled returns a channel that closes after the next request with this
+// method and path that doesn't fail because of Fail.
+func (g *GitHub) Handled(method, path string) <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	done := make(chan struct{})
+	g.waiters = append(g.waiters, waiter{method, path, done})
+	return done
 }
 
 // Push points the default branch, main, to a commit with these files and
@@ -207,12 +343,38 @@ func (g *GitHub) Writes() []Request {
 func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.token != "" && r.Header.Get("Authorization") != "Bearer "+g.token {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if g.token != "" && token != g.token {
 		reply(w, http.StatusUnauthorized, object{"message": "Bad credentials"})
 		return
 	}
-	g.requests = append(g.requests, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query()})
+	g.requests = append(g.requests, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Token: token})
+	if f := g.nextFailure(r); f != nil {
+		if f.AfterEffect {
+			g.mux.ServeHTTP(httptest.NewRecorder(), r)
+		}
+		reply(w, http.StatusBadGateway, object{"message": "Bad Gateway"})
+		return
+	}
 	g.mux.ServeHTTP(w, r)
+	g.waiters = slices.DeleteFunc(g.waiters, func(wait waiter) bool {
+		if wait.method != r.Method || wait.path != r.URL.Path {
+			return false
+		}
+		close(wait.done)
+		return true
+	})
+}
+
+// nextFailure returns the failure for r and counts it, or nil when r doesn't fail.
+func (g *GitHub) nextFailure(r *http.Request) *Failure {
+	for _, f := range g.failures {
+		if f.Times > 0 && f.Method == r.Method && f.Path == r.URL.Path {
+			f.Times--
+			return f
+		}
+	}
+	return nil
 }
 
 func (g *GitHub) unknown(w http.ResponseWriter, r *http.Request) {
@@ -265,8 +427,67 @@ func (g *GitHub) listPullRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.replyIssues(w, r, func(issue *Issue) bool {
-		return issue.IsPullRequest && (branch == "" || issue.Branch == branch)
-	}, pullRequestJSON)
+		return issue.IsPullRequest && (branch == "" || issue.Branch == branch && g.headRepo(issue) == g.repo)
+	}, g.pullRequestJSON)
+}
+
+func (g *GitHub) getPullRequest(w http.ResponseWriter, r *http.Request) {
+	pr, ok := g.findPullRequest(w, r)
+	if !ok {
+		return
+	}
+	out := g.pullRequestJSON(pr)
+	// Lists don't have these.
+	out["mergeable"] = pr.Mergeable
+	out["mergeable_state"] = pr.MergeableState
+	reply(w, http.StatusOK, out)
+}
+
+func (g *GitHub) listCommits(w http.ResponseWriter, r *http.Request) {
+	if !onlyHas(r, "page", "per_page") {
+		g.unknown(w, r)
+		return
+	}
+	pr, ok := g.findPullRequest(w, r)
+	if !ok {
+		return
+	}
+	var out []object
+	for _, c := range pr.Commits {
+		parents := []object{}
+		for i := range c.Parents {
+			parents = append(parents, object{"sha": fmt.Sprintf("parent-%d", i+1)})
+		}
+		out = append(out, object{
+			"commit":  object{"committer": object{"date": c.CommittedAt}},
+			"parents": parents,
+		})
+	}
+	replyPage(w, r, out)
+}
+
+func (g *GitHub) listCheckRuns(w http.ResponseWriter, r *http.Request) {
+	if !onlyHas(r, "filter", "page", "per_page") || cmp.Or(r.URL.Query().Get("filter"), "latest") != "latest" {
+		g.unknown(w, r)
+		return
+	}
+	sha := r.PathValue("sha")
+	found := false
+	var runs []object
+	for _, issue := range g.issues {
+		if issue.HeadSHA != sha {
+			continue
+		}
+		found = true
+		for _, run := range issue.CheckRuns {
+			runs = append(runs, checkRunJSON(run))
+		}
+	}
+	if !found {
+		reply(w, http.StatusUnprocessableEntity, object{"message": "No commit found for SHA: " + sha})
+		return
+	}
+	reply(w, http.StatusOK, object{"total_count": len(runs), "check_runs": pageItems(w, r, runs)})
 }
 
 func (g *GitHub) listIssues(w http.ResponseWriter, r *http.Request) {
@@ -368,8 +589,8 @@ func (g *GitHub) listComments(w http.ResponseWriter, r *http.Request) {
 	}
 	var out []object
 	for _, c := range g.comments[issue.Number] {
-		if !c.CreatedAt.Before(since) {
-			out = append(out, commentJSON(c))
+		if !c.UpdatedAt.Before(since) {
+			out = append(out, g.commentJSON(issue, c))
 		}
 	}
 	replyPage(w, r, out)
@@ -386,18 +607,21 @@ func (g *GitHub) createComment(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	g.lastCommentID++
-	// GitHub's times are in whole seconds.
-	c := Comment{ID: g.lastCommentID, Body: in.Body, CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	g.comments[issue.Number] = append(g.comments[issue.Number], c)
-	reply(w, http.StatusCreated, commentJSON(c))
+	c := g.addComment(issue.Number, Comment{
+		Body:              in.Body,
+		Author:            BotLogin,
+		AuthorType:        "Bot",
+		AuthorAssociation: "NONE",
+		CreatedAt:         now(),
+	})
+	reply(w, http.StatusCreated, g.commentJSON(issue, c))
 }
 
 func (g *GitHub) getComment(w http.ResponseWriter, r *http.Request) {
-	for _, comments := range g.comments {
+	for number, comments := range g.comments {
 		for _, c := range comments {
 			if strconv.FormatInt(c.ID, 10) == r.PathValue("id") {
-				reply(w, http.StatusOK, commentJSON(c))
+				reply(w, http.StatusOK, g.commentJSON(g.issues[number], c))
 				return
 			}
 		}
@@ -442,6 +666,30 @@ func (g *GitHub) addIssue(issue Issue) *Issue {
 	return &issue
 }
 
+func (g *GitHub) addComment(number int, c Comment) Comment {
+	c.ID = cmp.Or(c.ID, g.lastCommentID+1)
+	if c.UpdatedAt.IsZero() {
+		c.UpdatedAt = c.CreatedAt
+	}
+	g.lastCommentID = max(g.lastCommentID, c.ID)
+	g.comments[number] = append(g.comments[number], c)
+	return c
+}
+
+func (g *GitHub) findComment(id int64) (number, index int) {
+	g.t.Helper()
+	for number, comments := range g.comments {
+		if i := slices.IndexFunc(comments, func(c Comment) bool { return c.ID == id }); i >= 0 {
+			return number, i
+		}
+	}
+	g.t.Fatalf("fake GitHub: %s has no comment %d", g.repo, id)
+	return 0, 0
+}
+
+// now is the current time in whole seconds, as GitHub's times are.
+func now() time.Time { return time.Now().UTC().Truncate(time.Second) }
+
 // addLabels adds labels to the repository, as GitHub does for an issue's new labels.
 func (g *GitHub) addLabels(names []string) {
 	for _, name := range names {
@@ -462,20 +710,34 @@ func (g *GitHub) findIssue(w http.ResponseWriter, r *http.Request) (*Issue, bool
 	return issue, ok
 }
 
+func (g *GitHub) findPullRequest(w http.ResponseWriter, r *http.Request) (*Issue, bool) {
+	pr, ok := g.findIssue(w, r)
+	if ok && !pr.IsPullRequest {
+		notFound(w)
+		return nil, false
+	}
+	return pr, ok
+}
+
+// headRepo returns the repository that has a pull request's branch, and
+// nothing when it was deleted.
+func (g *GitHub) headRepo(pr *Issue) string {
+	if pr.HeadRepoDeleted {
+		return ""
+	}
+	return cmp.Or(pr.HeadRepo, g.repo)
+}
+
 type object = map[string]any
 
 func (g *GitHub) issueJSON(issue *Issue) object {
-	labels := []object{}
-	for _, name := range issue.Labels {
-		labels = append(labels, object{"name": name})
-	}
 	out := object{
 		"number":   issue.Number,
 		"title":    issue.Title,
 		"body":     issue.Body,
 		"state":    issue.State,
-		"labels":   labels,
-		"html_url": fmt.Sprintf("https://github.com/%s/issues/%d", g.repo, issue.Number),
+		"labels":   labelsJSON(issue.Labels),
+		"html_url": g.htmlURL(issue),
 		"user":     object{"login": issue.Author},
 
 		"sub_issues_summary":         object{"total": issue.SubIssues, "completed": issue.CompletedSubIssues},
@@ -485,17 +747,39 @@ func (g *GitHub) issueJSON(issue *Issue) object {
 		out["state_reason"] = issue.StateReason
 	}
 	if issue.IsPullRequest {
-		out["html_url"] = fmt.Sprintf("https://github.com/%s/pull/%d", g.repo, issue.Number)
 		out["pull_request"] = object{"html_url": out["html_url"]}
 	}
 	return out
 }
 
-func pullRequestJSON(pr *Issue) object {
+func (g *GitHub) htmlURL(issue *Issue) string {
+	kind := "issues"
+	if issue.IsPullRequest {
+		kind = "pull"
+	}
+	return fmt.Sprintf("https://github.com/%s/%s/%d", g.repo, kind, issue.Number)
+}
+
+func (g *GitHub) pullRequestJSON(pr *Issue) object {
+	assignees := []object{}
+	for _, login := range pr.Assignees {
+		assignees = append(assignees, object{"login": login})
+	}
+	head := object{"ref": pr.Branch, "sha": pr.HeadSHA, "repo": nil}
+	if repo := g.headRepo(pr); repo != "" {
+		head["repo"] = object{"full_name": repo}
+	}
 	out := object{
 		"number":    pr.Number,
+		"title":     pr.Title,
+		"body":      pr.Body,
 		"state":     pr.State,
-		"head":      object{"ref": pr.Branch},
+		"labels":    labelsJSON(pr.Labels),
+		"assignees": assignees,
+		"html_url":  g.htmlURL(pr),
+		"user":      object{"login": pr.Author},
+		"head":      head,
+		"base":      object{"ref": defaultBranch, "repo": object{"full_name": g.repo}},
 		"merged_at": nil,
 	}
 	if !pr.MergedAt.IsZero() {
@@ -504,13 +788,51 @@ func pullRequestJSON(pr *Issue) object {
 	return out
 }
 
-func commentJSON(c Comment) object {
-	return object{"id": c.ID, "body": c.Body, "created_at": c.CreatedAt}
+func labelsJSON(names []string) []object {
+	labels := []object{}
+	for _, name := range names {
+		labels = append(labels, object{"name": name})
+	}
+	return labels
+}
+
+func checkRunJSON(run CheckRun) object {
+	out := object{
+		"name":       run.Name,
+		"status":     run.Status,
+		"conclusion": nil,
+		"html_url":   run.HTMLURL,
+		"output":     object{"title": run.Title, "summary": run.Summary, "text": run.Text},
+	}
+	if run.Conclusion != "" {
+		out["conclusion"] = run.Conclusion
+	}
+	return out
+}
+
+func (g *GitHub) commentJSON(issue *Issue, c Comment) object {
+	out := object{
+		"id":                 c.ID,
+		"body":               c.Body,
+		"html_url":           fmt.Sprintf("%s#issuecomment-%d", g.htmlURL(issue), c.ID),
+		"user":               nil,
+		"author_association": c.AuthorAssociation,
+		"created_at":         c.CreatedAt,
+		"updated_at":         c.UpdatedAt,
+	}
+	if c.Author != "" {
+		out["user"] = object{"login": c.Author, "type": c.AuthorType}
+	}
+	return out
 }
 
 func copyIssue(issue *Issue) Issue {
 	out := *issue
 	out.Labels = slices.Clone(issue.Labels)
+	out.Assignees = slices.Clone(issue.Assignees)
+	out.Commits = slices.Clone(issue.Commits)
+	out.CheckRuns = slices.Clone(issue.CheckRuns)
+	out.ReviewThreads = slices.Clone(issue.ReviewThreads)
 	return out
 }
 
@@ -556,6 +878,11 @@ func reply(w http.ResponseWriter, status int, body any) {
 
 // replyPage replies with the page of items that r asks for, and links to the next one.
 func replyPage(w http.ResponseWriter, r *http.Request, items []object) {
+	reply(w, http.StatusOK, pageItems(w, r, items))
+}
+
+// pageItems returns the page of items that r asks for, and adds the link to the next one to w.
+func pageItems(w http.ResponseWriter, r *http.Request, items []object) []object {
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
 	page = max(page, 1)
@@ -570,5 +897,5 @@ func replyPage(w http.ResponseWriter, r *http.Request, items []object) {
 		next.RawQuery = q.Encode()
 		w.Header().Set("Link", fmt.Sprintf(`<%s>; rel="next"`, next.String()))
 	}
-	reply(w, http.StatusOK, append([]object{}, items[start:end]...))
+	return append([]object{}, items[start:end]...)
 }

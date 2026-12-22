@@ -41,6 +41,36 @@ jobs:
                   HL_SPEC: .
               run: go run ../cmd/hl check
 
+    integration:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+              with:
+                  go-version-file: go.mod
+
+            - name: Install the Rex release that fleet.cue pins
+              run: |
+                  url=$(sed -n 's|.*"\(https://[^"]*/rex-linux-amd64\.tar\.gz\)".*|\1|p' modules/fleet/fleet.cue)
+                  sha256=$(grep -A1 -F "\"${url}\"" modules/fleet/fleet.cue | sed -n 's|.*sha256: *"\([0-9a-f]*\)".*|\1|p')
+                  archive="${RUNNER_TEMP}/rex.tar.gz"
+                  curl -fsSL -o "${archive}" "${url}"
+                  echo "${sha256}  ${archive}" | sha256sum --check
+                  mkdir -p "${RUNNER_TEMP}/rex"
+                  tar -C "${RUNNER_TEMP}/rex" -xzf "${archive}" rex
+                  echo "${RUNNER_TEMP}/rex" >> "${GITHUB_PATH}"
+
+            # Plain containers: the runner's Ubuntu has no crun-krun package.
+            - name: Vet and test with Rex and Podman
+              env:
+                  HL_TEST_RUNTIME: crun
+              run: |
+                  go vet -tags integration ./internal/runner
+                  go test -tags integration -run Integration -count=1 -v ./internal/runner
+
     proxy:
         if: github.event_name != 'pull_request'
         needs: test

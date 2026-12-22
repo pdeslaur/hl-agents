@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,27 +18,6 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 )
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-// nextPageLink is the Link header that GitHub sends when r's list has another page.
-func nextPageLink(r *http.Request) string {
-	next := *r.URL
-	q := next.Query()
-	q.Set("page", strconv.Itoa(pageOf(r)+1))
-	next.RawQuery = q.Encode()
-	return fmt.Sprintf(`<%s>; rel="next"`, next.String())
-}
-
-func pageOf(r *http.Request) int {
-	page, err := strconv.Atoi(r.URL.Query().Get("page"))
-	if err != nil {
-		return 1
-	}
-	return page
-}
 
 func newTestPoller(h http.Handler) *GitHubPoller {
 	return &GitHubPoller{Client: &github.Client{

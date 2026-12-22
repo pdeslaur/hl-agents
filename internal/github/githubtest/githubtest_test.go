@@ -38,6 +38,9 @@ func TestUnknownRequestFailsTheTest(t *testing.T) {
 		"pull sort":    {http.MethodGet, "/repos/o/r/pulls?sort=updated"},
 		"fork's head":  {http.MethodGet, "/repos/o/r/pulls?head=fork:fix"},
 		"one level":    {http.MethodGet, "/repos/o/r/git/trees/main"},
+		"all checks":   {http.MethodGet, "/repos/o/r/commits/abc/check-runs?filter=all"},
+		"commit sort":  {http.MethodGet, "/repos/o/r/pulls/1/commits?sort=created"},
+		"GraphQL read": {http.MethodGet, "/graphql"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -60,6 +63,21 @@ func TestUnknownRequestFailsTheTest(t *testing.T) {
 				t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusNotImplemented)
 			}
 		})
+	}
+}
+
+func TestUnknownGraphQLQueryFailsTheTest(t *testing.T) {
+	tb := &recordingTB{TB: t}
+	gh := githubtest.New(tb, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	if err := c.GraphQL(t.Context(), "", "query { viewer { login } }", nil, nil); err == nil {
+		t.Error("GraphQL() err = nil, want an error")
+	}
+	if _, err := c.ListReviewThreads(t.Context(), "", "o/other", 1); err == nil {
+		t.Error("ListReviewThreads() of another repository: err = nil, want an error")
+	}
+	if len(tb.errors) != 2 {
+		t.Errorf("reported errors = %q, want one for each query", tb.errors)
 	}
 }
 
@@ -130,6 +148,73 @@ func TestPullRequests(t *testing.T) {
 	}
 }
 
+func TestPullRequestDetails(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	pushed := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	number := gh.AddIssue(githubtest.Issue{
+		IsPullRequest: true, Branch: "fix", HeadSHA: "abc", Assignees: []string{"alice"},
+		Mergeable: new(false), MergeableState: "dirty",
+		Commits:   slices.Repeat([]githubtest.Commit{{Parents: 2, CommittedAt: pushed}}, 101),
+		CheckRuns: append(slices.Repeat([]githubtest.CheckRun{{Name: "test", Status: "completed", Conclusion: "failure", Text: "FAIL"}}, 100), githubtest.CheckRun{Name: "last", Status: "queued"}),
+	})
+	fork := gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "fix", HeadRepo: "fork/r"})
+	deleted := gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "fix", HeadRepoDeleted: true})
+
+	pr, err := c.GetPullRequest(t.Context(), "", "o/r", number)
+	if err != nil || pr.Head != (github.BranchRef{Ref: "fix", SHA: "abc", Repo: "o/r"}) || pr.Base.Repo != "o/r" || pr.Assignees != 1 ||
+		pr.Mergeable == nil || *pr.Mergeable || pr.MergeableState != "dirty" {
+		t.Errorf("GetPullRequest() = %+v, %v, want a conflict from fix on o/r with one assignee", pr, err)
+	}
+	for number, repo := range map[int]string{fork: "fork/r", deleted: ""} {
+		pr, err := c.GetPullRequest(t.Context(), "", "o/r", number)
+		if err != nil || pr.Head.Repo != repo || pr.Mergeable != nil {
+			t.Errorf("GetPullRequest(%d) = %+v, %v, want head repository %q and unknown mergeability", number, pr, err, repo)
+		}
+	}
+	own, err := c.ListPullRequests(t.Context(), "", "o/r", github.PullRequestQuery{State: "open", Branch: "fix"})
+	if err != nil || len(own) != 1 || own[0].Number != number || own[0].Mergeable != nil {
+		t.Errorf("open pull requests from fix = %+v, %v, want only #%d, without mergeability", own, err, number)
+	}
+
+	commits, err := c.ListPullRequestCommits(t.Context(), "", "o/r", number)
+	if err != nil || len(commits) != 101 || commits[100] != (github.Commit{Parents: 2, CommittedAt: pushed}) {
+		t.Errorf("ListPullRequestCommits() = %+v, %v, want 101 merges", commits, err)
+	}
+	runs, err := c.ListCheckRuns(t.Context(), "", "o/r", "abc")
+	if err != nil || len(runs) != 101 || runs[0].Text != "FAIL" || runs[100] != (github.CheckRun{Name: "last", Status: "queued"}) {
+		t.Errorf("ListCheckRuns() = %+v, %v, want 100 failures, then a queued run", runs, err)
+	}
+	if _, err := c.ListCheckRuns(t.Context(), "", "o/r", "missing"); err == nil || !strings.Contains(err.Error(), "422") {
+		t.Errorf("ListCheckRuns() of a missing commit: err = %v, want a 422", err)
+	}
+}
+
+func TestReviewThreads(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	last := githubtest.ReviewThread{Resolved: true, Path: "a.go", Line: 7, Comments: append(
+		make([]githubtest.ReviewComment, 20),
+		githubtest.ReviewComment{Author: "alice", AuthorType: "User", AuthorAssociation: "OWNER", Body: "b", URL: "u"},
+	)}
+	number := gh.AddIssue(githubtest.Issue{IsPullRequest: true, ReviewThreads: append(make([]githubtest.ReviewThread, 100), last)})
+
+	threads, err := c.ListReviewThreads(t.Context(), "", "o/r", number)
+	if err != nil || len(threads) != 101 {
+		t.Fatalf("ListReviewThreads() = %d threads, %v, want 101", len(threads), err)
+	}
+	want := github.ReviewThread{Resolved: true, Path: "a.go", Line: 7, Comments: append(
+		make([]github.ReviewComment, 19),
+		github.ReviewComment{Author: "alice", AuthorType: "User", AuthorAssociation: "OWNER", Body: "b", HTMLURL: "u"},
+	)}
+	if !reflect.DeepEqual(threads[100], want) {
+		t.Errorf("last thread = %+v, want %+v", threads[100], want)
+	}
+	if _, err := c.ListReviewThreads(t.Context(), "", "o/r", number+1); err == nil || !strings.Contains(err.Error(), "Could not resolve") {
+		t.Errorf("ListReviewThreads() of a missing pull request: err = %v, want one that says so", err)
+	}
+}
+
 func TestTree(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "")
 	c := &github.Client{HTTPClient: gh.HTTPClient()}
@@ -183,4 +268,104 @@ func TestComments(t *testing.T) {
 			t.Errorf("GetComment() = %+v, %v, want %+v", got, err, second)
 		}
 	})
+}
+
+func TestCommentsSinceUsesTheLastUpdate(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	since := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	old := since.Add(-time.Hour)
+	number := gh.AddIssue(githubtest.Issue{IsPullRequest: true})
+	gh.AddComment(number, githubtest.Comment{Body: "old", CreatedAt: old})
+	gh.AddComment(number, githubtest.Comment{Body: "edited", Author: "alice", AuthorType: "User", AuthorAssociation: "OWNER", CreatedAt: old, UpdatedAt: since})
+
+	got, err := c.ListComments(t.Context(), "", "o/r", number, since)
+	want := []github.Comment{{
+		ID: 2, Body: "edited", HTMLURL: "https://github.com/o/r/pull/1#issuecomment-2",
+		Author: "alice", AuthorType: "User", AuthorAssociation: "OWNER", CreatedAt: old,
+	}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("ListComments() = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestEditAndDeleteComment(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	number := gh.AddIssue(githubtest.Issue{})
+	old := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	gh.AddComment(number, githubtest.Comment{ID: 7, Body: "first", CreatedAt: old})
+	gh.AddComment(number, githubtest.Comment{ID: 8, Body: "second", CreatedAt: old})
+
+	gh.EditComment(7, "edited")
+	got, err := c.ListComments(t.Context(), "", "o/r", number, old.Add(time.Second))
+	if err != nil || len(got) != 1 || got[0].Body != "edited" || !got[0].CreatedAt.Equal(old) {
+		t.Errorf("ListComments() since the edit = %+v, %v, want the edited comment", got, err)
+	}
+	gh.DeleteComment(7)
+	if _, err := c.GetComment(t.Context(), "", "o/r", 7); !errors.Is(err, github.ErrNotFound) {
+		t.Errorf("GetComment() of a deleted comment: err = %v, want ErrNotFound", err)
+	}
+	if got := gh.Comments(number); len(got) != 1 || got[0].ID != 8 {
+		t.Errorf("Comments() = %+v, want only comment 8", got)
+	}
+}
+
+func TestFail(t *testing.T) {
+	for _, afterEffect := range []bool{false, true} {
+		t.Run(fmt.Sprintf("afterEffect=%t", afterEffect), func(t *testing.T) {
+			gh := githubtest.New(t, "o/r", "")
+			c := &github.Client{HTTPClient: gh.HTTPClient()}
+			number := gh.AddIssue(githubtest.Issue{})
+			const path = "/repos/o/r/issues/1/comments"
+			gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: path, Times: 1, AfterEffect: afterEffect})
+			handled := gh.Handled(http.MethodPost, path)
+
+			if _, err := c.ListComments(t.Context(), "", "o/r", number, time.Time{}); err != nil {
+				t.Errorf("ListComments() err = %v, want only posts to fail", err)
+			}
+			var statusErr *github.StatusError
+			if _, err := c.CreateComment(t.Context(), "", "o/r", number, "one"); !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusBadGateway {
+				t.Errorf("CreateComment() err = %v, want a 502", err)
+			}
+			want := 0
+			if afterEffect {
+				want = 1
+			}
+			if got := gh.Comments(number); len(got) != want {
+				t.Errorf("comments after the failure = %+v, want %d", got, want)
+			}
+			select {
+			case <-handled:
+				t.Error("Handled() closed after a failed request")
+			default:
+			}
+
+			if _, err := c.CreateComment(t.Context(), "", "o/r", number, "two"); err != nil {
+				t.Errorf("CreateComment() after the failure: err = %v", err)
+			}
+			select {
+			case <-handled:
+			default:
+				t.Error("Handled() still open after a request that succeeded")
+			}
+			if got := len(gh.Writes()); got != 2 {
+				t.Errorf("writes = %d, want 2 with the failed one", got)
+			}
+		})
+	}
+}
+
+func TestRequestToken(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	number := gh.AddIssue(githubtest.Issue{})
+	for _, token := range []string{"tok-1", ""} {
+		if _, err := c.GetIssue(t.Context(), token, "o/r", number); err != nil {
+			t.Fatalf("GetIssue() err = %v", err)
+		}
+	}
+	if got := gh.Requests(); len(got) != 2 || got[0].Token != "tok-1" || got[1].Token != "" {
+		t.Errorf("Requests() = %+v, want one with tok-1 and one without a token", got)
+	}
 }

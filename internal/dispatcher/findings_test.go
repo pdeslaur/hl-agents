@@ -3,179 +3,20 @@ package dispatcher
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
-	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
-
-type fakeFindingsAPI struct {
-	mu          sync.Mutex
-	nextNumber  int
-	issues      map[int]*github.Issue
-	closed      map[int]bool
-	comments    map[int][]string
-	tokens      []string
-	writeCalls  int
-	failCreate  error
-	failList    error
-	ensuredLbls []string
-}
-
-func newFakeFindingsAPI() *fakeFindingsAPI {
-	return &fakeFindingsAPI{
-		nextNumber: 1,
-		issues:     map[int]*github.Issue{},
-		closed:     map[int]bool{},
-		comments:   map[int][]string{},
-	}
-}
-
-func (f *fakeFindingsAPI) seed(iss github.Issue) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if iss.Number == 0 {
-		iss.Number = f.nextNumber
-	}
-	if iss.Number >= f.nextNumber {
-		f.nextNumber = iss.Number + 1
-	}
-	if iss.HTMLURL == "" {
-		iss.HTMLURL = fmt.Sprintf("https://github.com/example/app/issues/%d", iss.Number)
-	}
-	cp := iss
-	cp.Labels = slices.Clone(iss.Labels)
-	f.issues[cp.Number] = &cp
-	return cp.Number
-}
-
-func (f *fakeFindingsAPI) ListOpenIssues(_ context.Context, token, _ string, label string) ([]github.Issue, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens = append(f.tokens, token)
-	if f.failList != nil {
-		return nil, f.failList
-	}
-	var out []github.Issue
-	for num := 1; num < f.nextNumber; num++ {
-		iss, ok := f.issues[num]
-		if !ok || f.closed[num] {
-			continue
-		}
-		if label != "" {
-			matched := false
-			for _, l := range iss.Labels {
-				if strings.EqualFold(l, label) {
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
-		}
-		cp := *iss
-		cp.Labels = slices.Clone(iss.Labels)
-		out = append(out, cp)
-	}
-	return out, nil
-}
-
-func (f *fakeFindingsAPI) EnsureLabel(_ context.Context, token, _ string, name, _, _ string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens = append(f.tokens, token)
-	f.writeCalls++
-	f.ensuredLbls = append(f.ensuredLbls, name)
-	return nil
-}
-
-func (f *fakeFindingsAPI) CreateIssue(_ context.Context, token, repo, title, body string, labels []string) (github.Issue, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens = append(f.tokens, token)
-	f.writeCalls++
-	if f.failCreate != nil {
-		return github.Issue{}, f.failCreate
-	}
-	num := f.nextNumber
-	f.nextNumber++
-	iss := github.Issue{
-		Number:  num,
-		Title:   title,
-		Body:    body,
-		HTMLURL: fmt.Sprintf("https://github.com/%s/issues/%d", repo, num),
-		Labels:  slices.Clone(labels),
-	}
-	f.issues[num] = &iss
-	return iss, nil
-}
-
-func (f *fakeFindingsAPI) UpdateIssue(_ context.Context, token, _ string, number int, title, body string, labels []string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens = append(f.tokens, token)
-	f.writeCalls++
-	iss, ok := f.issues[number]
-	if !ok {
-		return github.ErrNotFound
-	}
-	iss.Title = title
-	iss.Body = body
-	iss.Labels = slices.Clone(labels)
-	return nil
-}
-
-func (f *fakeFindingsAPI) CreateComment(_ context.Context, token, _ string, number int, body string) (github.Comment, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens = append(f.tokens, token)
-	f.writeCalls++
-	f.comments[number] = append(f.comments[number], body)
-	return github.Comment{Body: body}, nil
-}
-
-func (f *fakeFindingsAPI) CloseIssue(_ context.Context, token, _ string, number int) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens = append(f.tokens, token)
-	f.writeCalls++
-	f.closed[number] = true
-	return nil
-}
-
-func fakeTreeClient(treeJSON string) *http.Client {
-	return &http.Client{
-		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			body := `{"default_branch": "main"}`
-			if strings.HasSuffix(r.URL.Path, "/git/ref/heads/main") {
-				body = `{"object": {"type": "commit", "sha": "commit-1"}}`
-			}
-			if strings.HasSuffix(r.URL.Path, "/git/trees/commit-1") {
-				body = treeJSON
-			}
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Status:     http.StatusText(http.StatusOK),
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(body)),
-			}, nil
-		}),
-	}
-}
 
 func TestAuditFindingsEndToEnd(t *testing.T) {
 	stateDir := t.TempDir()
@@ -188,7 +29,8 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		auditPath      = "internal/dispatcher"
 	)
 
-	api := newFakeFindingsAPI()
+	gh := githubtest.New(t, repo, "")
+	gh.Push("commit-1", githubtest.TreeEntry{Path: auditPath, Type: "tree", SHA: "sha-disp-1"})
 	managedLbl := findings.ManagedLabel(agentName, auditPath)
 
 	// Seed two prior open managed issues: one will be resolved, one updated.
@@ -197,22 +39,15 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	num1 := api.seed(github.Issue{Title: t1, Body: b1, Labels: []string{"audit", managedLbl}})
 
 	prior2 := findings.Finding{ID: "keep-finding", Title: "Still present", Body: "Original body.", Path: auditPath}
 	t2, b2, err := findings.RenderIssue(prior2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	num2 := api.seed(github.Issue{Title: t2, Body: b2, Labels: []string{"audit", "triage", managedLbl}})
-
-	treeJSON := `{
-		"sha": "root-1",
-		"truncated": false,
-		"tree": [
-			{"path": "internal/dispatcher", "type": "tree", "sha": "sha-disp-1"}
-		]
-	}`
+	// GitHub lists the newest issue first.
+	num2 := gh.AddIssue(githubtest.Issue{Title: t2, Body: b2, Labels: []string{"audit", "triage", managedLbl}})
+	num1 := gh.AddIssue(githubtest.Issue{Title: t1, Body: b1, Labels: []string{"audit", managedLbl}})
 
 	var (
 		gotPrompt      string
@@ -253,18 +88,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	srv := newTestServer(t, stateDir, agentName, agent)
 	srv.Runner = fr
 	srv.GitHubAuth = identMinter{}
-	srv.FindingsAPI = api
-	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-		return &reconcile.GitHubPathsSource{
-			Paths: tr.GitHubPaths.Paths,
-			Poller: &reconcile.GitHubPoller{
-				Client: &github.Client{
-					APIURL:     "https://api.github.example",
-					HTTPClient: fakeTreeClient(treeJSON),
-				},
-			},
-		}, nil
-	}
+	useGitHub(srv, gh)
 	srv.now = func() time.Time { return now }
 
 	rec, err := srv.Reconcile(context.Background(), agentName, false)
@@ -304,33 +128,34 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		t.Fatalf("expected findings folder %s to be removed, stat err = %v", gotFindingsDir, err)
 	}
 
-	// 4. All FindingsAPI calls used the host-only issuesIdentity token.
-	if len(api.tokens) == 0 {
-		t.Fatal("expected FindingsAPI calls")
+	// 4. All requests for issues used the host-only issuesIdentity token.
+	issueRequests := slices.DeleteFunc(gh.Requests(), func(r githubtest.Request) bool {
+		return !strings.Contains(r.Path, "/issues") && !strings.Contains(r.Path, "/labels")
+	})
+	if len(issueRequests) == 0 {
+		t.Fatal("expected requests for issues")
 	}
-	for _, tok := range api.tokens {
-		if tok != "tok-"+issuesIdentity {
-			t.Fatalf("FindingsAPI called with token %q, want %q", tok, "tok-"+issuesIdentity)
+	for _, r := range issueRequests {
+		if r.Token != "tok-"+issuesIdentity {
+			t.Fatalf("%s %s used token %q, want %q", r.Method, r.Path, r.Token, "tok-"+issuesIdentity)
 		}
 	}
 
 	// 5. GitHub issues match findings.json: num1 closed, num2 updated (preserving triage label), num3 created with only configured labels + managed label.
-	if !api.closed[num1] {
-		t.Errorf("expected stale finding #%d to be closed", num1)
+	if got := gh.Issue(num1).State; got != "closed" {
+		t.Errorf("stale finding #%d is %s, want closed", num1, got)
 	}
-	if api.closed[num2] {
-		t.Errorf("expected keep-finding #%d to remain open", num2)
+	kept := gh.Issue(num2)
+	if kept.State != "open" {
+		t.Errorf("keep-finding #%d is %s, want open", num2, kept.State)
 	}
-	if !strings.Contains(api.issues[num2].Body, "Updated body.") {
-		t.Errorf("expected #%d body updated, got %q", num2, api.issues[num2].Body)
+	if !strings.Contains(kept.Body, "Updated body.") {
+		t.Errorf("expected #%d body updated, got %q", num2, kept.Body)
 	}
-	if !slices.Contains(api.issues[num2].Labels, "triage") {
-		t.Errorf("expected #%d to preserve human label triage, got %v", num2, api.issues[num2].Labels)
+	if !slices.Contains(kept.Labels, "triage") {
+		t.Errorf("expected #%d to preserve human label triage, got %v", num2, kept.Labels)
 	}
-	created, ok := api.issues[3]
-	if !ok {
-		t.Fatalf("expected new issue #3 to be created, issues = %+v", api.issues)
-	}
+	created := gh.Issue(3)
 	if created.Title != "New leak" {
 		t.Errorf("created title = %q, want %q", created.Title, "New leak")
 	}
@@ -357,7 +182,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 	for name, tc := range map[string]struct {
 		write      func(dir string)
-		failCreate error
+		failCreate bool
 		exitCode   int
 		wantWrites int
 	}{
@@ -366,8 +191,8 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(dir, findings.FileName),
 					[]byte(`{"findings":[{"id":"a","title":"A","body":"B"}]}`), 0o644)
 			},
-			failCreate: errors.New("github 502"),
-			wantWrites: 2, // EnsureLabel + failed CreateIssue
+			failCreate: true,
+			wantWrites: 2, // the managed label + the failed issue
 		},
 		"invalid findings json": {
 			write: func(dir string) {
@@ -398,9 +223,11 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			stateDir := t.TempDir()
 
-			api := newFakeFindingsAPI()
-			api.failCreate = tc.failCreate
-			treeJSON := `{"sha":"root-1","truncated":false,"tree":[{"path":"internal/a","type":"tree","sha":"sha-a"}]}`
+			gh := githubtest.New(t, "example/app", "")
+			if tc.failCreate {
+				gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: "/repos/example/app/issues", Times: 1})
+			}
+			gh.Push("commit-1", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
 
 			fr := &fakeRunner{
 				result: runner.RunResult{SessionID: "s1", BlockID: "b1", ExitCode: tc.exitCode},
@@ -420,25 +247,14 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 			srv := newTestServer(t, stateDir, "auditor", agent)
 			srv.Runner = fr
 			srv.GitHubAuth = identMinter{}
-			srv.FindingsAPI = api
-			srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-				return &reconcile.GitHubPathsSource{
-					Paths: tr.GitHubPaths.Paths,
-					Poller: &reconcile.GitHubPoller{
-						Client: &github.Client{
-							APIURL:     "https://api.github.example",
-							HTTPClient: fakeTreeClient(treeJSON),
-						},
-					},
-				}, nil
-			}
+			useGitHub(srv, gh)
 
 			rec, err := srv.Reconcile(context.Background(), "auditor", false)
 			if err != nil || rec == nil {
 				t.Fatalf("Reconcile: rec=%+v err=%v", rec, err)
 			}
-			if api.writeCalls != tc.wantWrites {
-				t.Errorf("writeCalls = %d, want %d", api.writeCalls, tc.wantWrites)
+			if got := gh.Writes(); len(got) != tc.wantWrites {
+				t.Errorf("writes = %+v, want %d", got, tc.wantWrites)
 			}
 			st, err := reconcile.OpenPathStore(PathsFile(stateDir, "auditor"))
 			if err != nil {
@@ -454,8 +270,8 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 	stateDir := t.TempDir()
 
-	api := newFakeFindingsAPI()
-	treeJSON := `{"sha":"root-1","truncated":false,"tree":[{"path":"internal/a","type":"tree","sha":"sha-a"}]}`
+	gh := githubtest.New(t, "example/app", "")
+	gh.Push("commit-1", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
 
 	var gotExtraEnv map[string]string
 	fr := &fakeRunner{
@@ -476,18 +292,7 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 	srv := newTestServer(t, stateDir, "auditor", agent)
 	srv.Runner = fr
 	srv.GitHubAuth = identMinter{}
-	srv.FindingsAPI = api
-	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-		return &reconcile.GitHubPathsSource{
-			Paths: tr.GitHubPaths.Paths,
-			Poller: &reconcile.GitHubPoller{
-				Client: &github.Client{
-					APIURL:     "https://api.github.example",
-					HTTPClient: fakeTreeClient(treeJSON),
-				},
-			},
-		}, nil
-	}
+	useGitHub(srv, gh)
 
 	rec, err := srv.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {

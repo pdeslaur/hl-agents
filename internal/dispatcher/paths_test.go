@@ -2,52 +2,25 @@ package dispatcher
 
 import (
 	"context"
-	"io"
-	"net/http"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 	stateDir := t.TempDir()
 
-	treeJSON := `{
-		"sha": "root-1",
-		"truncated": false,
-		"tree": [
-			{"path": "cmd/hl-agentd", "type": "tree", "sha": "sha-cmd-1"},
-			{"path": "internal/dispatcher", "type": "tree", "sha": "sha-disp-1"}
-		]
-	}`
-
-	httpClient := &http.Client{
-		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			body := `{"default_branch": "main"}`
-			if strings.HasSuffix(r.URL.Path, "/git/ref/heads/main") {
-				body = `{"object": {"type": "commit", "sha": "commit-1"}}`
-			}
-			if strings.HasSuffix(r.URL.Path, "/git/trees/commit-1") {
-				body = treeJSON
-			}
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Status:     http.StatusText(http.StatusOK),
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(body)),
-			}, nil
-		}),
-	}
+	gh := githubtest.New(t, "pdeslaur/hl-agents", "")
+	gh.Push("commit-1",
+		githubtest.TreeEntry{Path: "cmd/hl-agentd", Type: "tree", SHA: "sha-cmd-1"},
+		githubtest.TreeEntry{Path: "internal/dispatcher", Type: "tree", SHA: "sha-disp-1"},
+	)
 
 	var prompts []string
 	fr := &fakeRunner{
@@ -67,17 +40,7 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 		agent.Prompt = "Audit {{.Data.Path}}@{{.Data.TreeSHA}} on {{.Branch}}"
 		srv := newTestServer(t, stateDir, "auditor", agent)
 		srv.Runner = fr
-		srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-			return &reconcile.GitHubPathsSource{
-				Paths: tr.GitHubPaths.Paths,
-				Poller: &reconcile.GitHubPoller{
-					Client: &github.Client{
-						APIURL:     "https://api.github.example",
-						HTTPClient: httpClient,
-					},
-				},
-			}, nil
-		}
+		useGitHub(srv, gh)
 		srv.now = func() time.Time { return now }
 		return srv
 	}
@@ -117,14 +80,10 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 	}
 
 	// Tree SHA changes for internal/dispatcher -> audits again.
-	treeJSON = `{
-		"sha": "root-2",
-		"truncated": false,
-		"tree": [
-			{"path": "cmd/hl-agentd", "type": "tree", "sha": "sha-cmd-1"},
-			{"path": "internal/dispatcher", "type": "tree", "sha": "sha-disp-2"}
-		]
-	}`
+	gh.Push("commit-2",
+		githubtest.TreeEntry{Path: "cmd/hl-agentd", Type: "tree", SHA: "sha-cmd-1"},
+		githubtest.TreeEntry{Path: "internal/dispatcher", Type: "tree", SHA: "sha-disp-2"},
+	)
 	rec, err = srv2.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {
 		t.Fatalf("after change: rec=%+v err=%v", rec, err)
@@ -143,30 +102,11 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 	stateDir := t.TempDir()
 
-	httpClient := &http.Client{
-		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			body := `{"default_branch": "main"}`
-			if strings.HasSuffix(r.URL.Path, "/git/ref/heads/main") {
-				body = `{"object": {"type": "commit", "sha": "commit-1"}}`
-			}
-			if strings.HasSuffix(r.URL.Path, "/git/trees/commit-1") {
-				body = `{
-					"sha": "root-1",
-					"truncated": false,
-					"tree": [
-						{"path": "internal/a", "type": "tree", "sha": "sha-a"},
-						{"path": "internal/b", "type": "tree", "sha": "sha-b"}
-					]
-				}`
-			}
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Status:     http.StatusText(http.StatusOK),
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(body)),
-			}, nil
-		}),
-	}
+	gh := githubtest.New(t, "pdeslaur/hl-agents", "")
+	gh.Push("commit-1",
+		githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"},
+		githubtest.TreeEntry{Path: "internal/b", Type: "tree", SHA: "sha-b"},
+	)
 
 	var seenLabels []string
 	fr := &fakeRunner{
@@ -183,17 +123,7 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 	agent.Prompt = "Audit {{.Data.Path}}"
 	srv := newTestServer(t, stateDir, "auditor", agent)
 	srv.Runner = fr
-	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-		return &reconcile.GitHubPathsSource{
-			Paths: tr.GitHubPaths.Paths,
-			Poller: &reconcile.GitHubPoller{
-				Client: &github.Client{
-					APIURL:     "https://api.github.example",
-					HTTPClient: httpClient,
-				},
-			},
-		}, nil
-	}
+	useGitHub(srv, gh)
 
 	// Poll 1: internal/a fails (exit 1) -> SHA is NOT recorded, attempt 1/1 used for internal/a.
 	rec, err := srv.Reconcile(context.Background(), "auditor", false)
@@ -223,24 +153,10 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 func TestReconcileGitHubPathsPreviousCommit(t *testing.T) {
 	stateDir := t.TempDir()
 
+	gh := githubtest.New(t, "example/app", "")
 	// Every commit changes the folder.
-	branchCommit := "c1"
-	httpClient := &http.Client{
-		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			body := `{"default_branch": "main"}`
-			if strings.HasSuffix(r.URL.Path, "/git/ref/heads/main") {
-				body = `{"object": {"type": "commit", "sha": "` + branchCommit + `"}}`
-			}
-			if _, commit, ok := strings.Cut(r.URL.Path, "/git/trees/"); ok {
-				body = `{"sha": "` + commit + `", "tree": [{"path": "docs", "type": "tree", "sha": "tree-` + commit + `"}]}`
-			}
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Status:     http.StatusText(http.StatusOK),
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(body)),
-			}, nil
-		}),
+	push := func(commit string) {
+		gh.Push(commit, githubtest.TreeEntry{Path: "docs", Type: "tree", SHA: "tree-" + commit})
 	}
 
 	var prompt, duringRun string
@@ -249,7 +165,7 @@ func TestReconcileGitHubPathsPreviousCommit(t *testing.T) {
 		run: func(req runner.RunRequest) {
 			prompt = req.Command[2]
 			if duringRun != "" {
-				branchCommit = duringRun
+				push(duringRun)
 			}
 		},
 	}
@@ -259,17 +175,7 @@ func TestReconcileGitHubPathsPreviousCommit(t *testing.T) {
 	agent.Prompt = "{{if .Data.PreviousCommit}}{{.Data.PreviousCommit}}..{{.Data.Commit}}{{else}}first {{.Data.Commit}}{{end}}"
 	srv := newTestServer(t, stateDir, "docs", agent)
 	srv.Runner = fr
-	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-		return &reconcile.GitHubPathsSource{
-			Paths: tr.GitHubPaths.Paths,
-			Poller: &reconcile.GitHubPoller{
-				Client: &github.Client{
-					APIURL:     "https://api.github.example",
-					HTTPClient: httpClient,
-				},
-			},
-		}, nil
-	}
+	useGitHub(srv, gh)
 
 	for _, step := range []struct {
 		name       string
@@ -284,7 +190,8 @@ func TestReconcileGitHubPathsPreviousCommit(t *testing.T) {
 		{name: "failed run", branch: "c3", exitCode: 1, wantPrompt: "c2..c3"},
 		{name: "after the failed run", branch: "c4", wantPrompt: "c2..c4"},
 	} {
-		branchCommit, duringRun, fr.result.ExitCode = step.branch, step.duringRun, step.exitCode
+		push(step.branch)
+		duringRun, fr.result.ExitCode = step.duringRun, step.exitCode
 		prompt = ""
 		wantStatus := "succeeded"
 		if step.exitCode != 0 {
