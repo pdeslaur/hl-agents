@@ -7,6 +7,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubprs"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -36,10 +37,7 @@ func sourceFor(t *fleet.Trigger, client *http.Client) (reconcile.Source, error) 
 		if len(t.GitHubPaths.Paths) == 0 {
 			return nil, errors.New("githubPaths trigger requires at least one path pattern")
 		}
-		return &reconcile.GitHubPathsSource{
-			Paths:  t.GitHubPaths.Paths,
-			Poller: &reconcile.GitHubPoller{Client: &github.Client{HTTPClient: client}},
-		}, nil
+		return githubpaths.New(t.GitHubPaths, &github.Client{HTTPClient: client}), nil
 	}
 	if t.GitHubPRs != nil {
 		if t.GitHubPRs.MaxCommits < 0 {

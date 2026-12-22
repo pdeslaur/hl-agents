@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
-
-	"github.com/pdeslaur/hl-agents/internal/github"
 )
 
 // TokenFunc mints a short-lived auth token scoped to repo when configured.
@@ -69,16 +67,4 @@ func RenderPrompt(tmplStr string, data PromptData) (string, error) {
 		return "", fmt.Errorf("execute prompt template: %w", err)
 	}
 	return strings.TrimSpace(buf.String()), nil
-}
-
-// GitHubPoller finds actionable paths.
-type GitHubPoller struct {
-	Client *github.Client
-}
-
-func (p *GitHubPoller) client() *github.Client {
-	if p != nil && p.Client != nil {
-		return p.Client
-	}
-	return &github.Client{}
 }

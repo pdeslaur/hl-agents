@@ -14,7 +14,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
@@ -86,9 +86,9 @@ type savedWait struct {
 	FinishDir     string        `json:"finishDir,omitempty"`
 	FindingsDir   string        `json:"findingsDir,omitempty"`
 	// PathWork is saved without its prior findings.
-	PathWork   *reconcile.PathWork `json:"pathWork,omitempty"`
-	AttemptKey string              `json:"attemptKey,omitempty"`
-	AttemptDay string              `json:"attemptDay,omitempty"`
+	PathWork   *githubpaths.Work `json:"pathWork,omitempty"`
+	AttemptKey string            `json:"attemptKey,omitempty"`
+	AttemptDay string            `json:"attemptDay,omitempty"`
 	// CloseAfter is what an hl-agentd that didn't save KeepOpen saved instead.
 	CloseAfter time.Duration `json:"closeAfter,omitempty"`
 }

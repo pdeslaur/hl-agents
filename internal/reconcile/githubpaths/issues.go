@@ -1,4 +1,4 @@
-package findings
+package githubpaths
 
 import (
 	"context"
@@ -72,12 +72,12 @@ type IssuesAPI interface {
 	CloseIssue(ctx context.Context, token, repo string, number int) error
 }
 
-// Reconciler reconciles audit findings against open GitHub issues.
-type Reconciler struct {
+// FindingsReconciler reconciles audit findings against open GitHub issues.
+type FindingsReconciler struct {
 	API IssuesAPI
 }
 
-func (r *Reconciler) api() IssuesAPI {
+func (r *FindingsReconciler) api() IssuesAPI {
 	if r != nil && r.API != nil {
 		return r.API
 	}
@@ -127,7 +127,7 @@ func RenderIssue(f Finding) (title, body string, err error) {
 		Body:  untrusted.Sanitize(f.Body),
 		Path:  untrusted.Sanitize(f.Path),
 	}
-	encoded, err := Encode(sanitized)
+	encoded, err := EncodeFinding(sanitized)
 	if err != nil {
 		return "", "", err
 	}
@@ -138,7 +138,7 @@ func RenderIssue(f Finding) (title, body string, err error) {
 // ListOpen returns all currently open managed findings for opts's repo,
 // identity, and path. Open issues without a valid embedded finding comment are
 // ignored.
-func (r *Reconciler) ListOpen(ctx context.Context, token, repo, identity, auditPath string) ([]OpenFinding, error) {
+func (r *FindingsReconciler) ListOpen(ctx context.Context, token, repo, identity, auditPath string) ([]OpenFinding, error) {
 	if repo == "" {
 		return nil, errors.New("repo is required")
 	}
@@ -154,7 +154,7 @@ func (r *Reconciler) ListOpen(ctx context.Context, token, repo, identity, auditP
 	var out []OpenFinding
 	seen := make(map[string]struct{}, len(issues))
 	for _, iss := range issues {
-		f, ok, err := Decode(iss.Body)
+		f, ok, err := DecodeFinding(iss.Body)
 		if err != nil || !ok || f.ID == "" {
 			continue
 		}
@@ -181,7 +181,7 @@ func (r *Reconciler) ListOpen(ctx context.Context, token, repo, identity, auditP
 //   - New findings are created with opts.Labels + the managed label, up to
 //     opts.MaxOpenIssues (counted after closes).
 //   - Issues carrying skip:<identity> are left alone.
-func (r *Reconciler) Reconcile(ctx context.Context, opts ReconcileOptions, latest []Finding) (ReconcileResult, error) {
+func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOptions, latest []Finding) (ReconcileResult, error) {
 	if opts.Repo == "" {
 		return ReconcileResult{}, errors.New("repo is required")
 	}
@@ -218,7 +218,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, opts ReconcileOptions, lates
 	var openTracked []tracked
 	byID := make(map[string]tracked, len(issues))
 	for _, iss := range issues {
-		f, ok, err := Decode(iss.Body)
+		f, ok, err := DecodeFinding(iss.Body)
 		if err != nil || !ok || f.ID == "" {
 			continue
 		}
@@ -297,7 +297,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, opts ReconcileOptions, lates
 			return res, err
 		}
 		res.Updated++
-		decoded, _, _ := Decode(body)
+		decoded, _, _ := DecodeFinding(body)
 		res.Open = append(res.Open, OpenFinding{
 			IssueNumber: tr.issue.Number,
 			HTMLURL:     tr.issue.HTMLURL,
@@ -332,7 +332,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, opts ReconcileOptions, lates
 		}
 		openCount++
 		res.Created++
-		decoded, _, _ := Decode(body)
+		decoded, _, _ := DecodeFinding(body)
 		res.Open = append(res.Open, OpenFinding{
 			IssueNumber: created.Number,
 			HTMLURL:     created.HTMLURL,

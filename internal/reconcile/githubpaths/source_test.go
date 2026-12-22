@@ -1,10 +1,11 @@
-package reconcile
+package githubpaths
 
 import (
 	"context"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,8 +13,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
+
+func testClient(h http.Handler) *github.Client {
+	return &github.Client{
+		APIURL:     "https://api.github.example",
+		HTTPClient: &http.Client{Transport: githubtest.Transport(h)},
+	}
+}
+
+// queriesTo returns the queries of the requests that gh received for path.
+func queriesTo(gh *githubtest.GitHub, path string) []url.Values {
+	var out []url.Values
+	for _, r := range gh.Requests() {
+		if r.Path == path {
+			out = append(out, r.Query)
+		}
+	}
+	return out
+}
 
 func TestExpandPaths(t *testing.T) {
 	trees := []TreeEntry{
@@ -31,7 +52,7 @@ func TestExpandPaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ExpandPaths() error = %v", err)
 		}
-		want := []PathWork{
+		want := []Work{
 			{Path: "internal/dispatcher", TreeSHA: "sha-disp"},
 			{Path: "internal/reconcile", TreeSHA: "sha-rec"},
 			{Path: "cmd/hl", TreeSHA: "sha-cmd-hl"},
@@ -47,7 +68,7 @@ func TestExpandPaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ExpandPaths(*) error = %v", err)
 		}
-		want := []PathWork{
+		want := []Work{
 			{Path: "cmd", TreeSHA: "sha-cmd"},
 			{Path: "internal", TreeSHA: "sha-internal"},
 		}
@@ -59,7 +80,7 @@ func TestExpandPaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ExpandPaths(.) error = %v", err)
 		}
-		wantRoot := []PathWork{{Path: ".", TreeSHA: "sha-root"}}
+		wantRoot := []Work{{Path: ".", TreeSHA: "sha-root"}}
 		if !reflect.DeepEqual(gotRoot, wantRoot) {
 			t.Fatalf("ExpandPaths(.) = %+v, want %+v", gotRoot, wantRoot)
 		}
@@ -70,7 +91,7 @@ func TestExpandPaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ExpandPaths() error = %v", err)
 		}
-		want := []PathWork{
+		want := []Work{
 			{Path: "cmd/hl", TreeSHA: "sha-cmd-hl"},
 			{Path: "cmd/hl-agentd", TreeSHA: "sha-cmd-agentd"},
 		}
@@ -87,28 +108,28 @@ func TestExpandPaths(t *testing.T) {
 	})
 }
 
-func TestPathLabel(t *testing.T) {
-	a := PathLabel("internal/dispatcher")
-	b := PathLabel("internal/dispatcher")
+func TestRunLabel(t *testing.T) {
+	a := RunLabel("internal/dispatcher")
+	b := RunLabel("internal/dispatcher")
 	if a != b {
-		t.Fatalf("PathLabel not deterministic: %q != %q", a, b)
+		t.Fatalf("RunLabel not deterministic: %q != %q", a, b)
 	}
 	// Distinct paths that collapse to the same slug must still get distinct labels.
-	if PathLabel("a/b-c") == PathLabel("a-b/c") {
-		t.Fatalf("PathLabel collision for a/b-c and a-b/c: %q", PathLabel("a/b-c"))
+	if RunLabel("a/b-c") == RunLabel("a-b/c") {
+		t.Fatalf("RunLabel collision for a/b-c and a-b/c: %q", RunLabel("a/b-c"))
 	}
 	for _, p := range []string{"internal/dispatcher", ".", "cmd/hl-agentd", "a..b/c:d e"} {
-		lbl := PathLabel(p)
+		lbl := RunLabel(p)
 		if !strings.HasPrefix(lbl, "path-") {
-			t.Errorf("PathLabel(%q) = %q, want path- prefix", p, lbl)
+			t.Errorf("RunLabel(%q) = %q, want path- prefix", p, lbl)
 		}
 		if strings.ContainsAny(lbl, "/\\: .") {
-			t.Errorf("PathLabel(%q) = %q contains unsafe characters", p, lbl)
+			t.Errorf("RunLabel(%q) = %q contains unsafe characters", p, lbl)
 		}
 	}
 }
 
-func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
+func TestSourceRotationAndSkipping(t *testing.T) {
 	// The fake rejects requests without this token.
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	gh.Push("commit-1",
@@ -120,11 +141,11 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 		githubtest.TreeEntry{Path: "internal/reconcile/source.go", Type: "blob", SHA: "sha-blob"},
 	)
 
-	audits := map[string]PathAudit{}
-	src := &GitHubPathsSource{
+	audits := map[string]Audit{}
+	src := &Source{
 		Paths:  []string{"internal/*", "cmd/*"},
-		Poller: newTestPoller(gh),
-		Lookup: func(repo, p string) (PathAudit, bool) {
+		Client: testClient(gh),
+		Lookup: func(repo, p string) (Audit, bool) {
 			rec, ok := audits[repo+" "+p]
 			return rec, ok
 		},
@@ -149,14 +170,14 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 		if item == nil {
 			t.Fatalf("poll %d: Next() = nil, want %s", i+1, want.path)
 		}
-		pw, ok := item.Data.(*PathWork)
+		pw, ok := item.Data.(*Work)
 		if !ok || pw.Path != want.path || pw.TreeSHA != want.sha {
 			t.Fatalf("poll %d: Data = %#v, want %+v", i+1, item.Data, want)
 		}
-		if item.Branch != "main" || item.Label != PathLabel(want.path) {
+		if item.Branch != "main" || item.Label != RunLabel(want.path) {
 			t.Errorf("poll %d: Branch=%q Label=%q", i+1, item.Branch, item.Label)
 		}
-		audits[item.Repo+" "+pw.Path] = PathAudit{
+		audits[item.Repo+" "+pw.Path] = Audit{
 			Repo:      item.Repo,
 			Path:      pw.Path,
 			TreeSHA:   pw.TreeSHA,
@@ -186,22 +207,22 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 	if item == nil {
 		t.Fatal("poll 5: Next() = nil, want internal/reconcile")
 	}
-	pw := item.Data.(*PathWork)
+	pw := item.Data.(*Work)
 	if pw.Path != "internal/reconcile" || pw.TreeSHA != "sha-rec-2" {
 		t.Fatalf("poll 5: got %+v, want internal/reconcile@sha-rec-2", pw)
 	}
 
 	item, err = src.Next(context.Background(), []string{"pdeslaur/hl-agents"}, tokenFor, func(_, label string) bool {
-		return label == PathLabel("internal/reconcile")
+		return label == RunLabel("internal/reconcile")
 	})
 	if err != nil {
 		t.Fatalf("poll 6: Next() error = %v", err)
 	}
-	if item == nil || item.Data.(*PathWork).Path != "cmd/hl-agentd" {
+	if item == nil || item.Data.(*Work).Path != "cmd/hl-agentd" {
 		t.Fatalf("poll 6: got %+v, want cmd/hl-agentd", item)
 	}
 
-	prompt, err := RenderPrompt("Audit {{.Data.Path}} at {{.Data.TreeSHA}} on {{.Branch}} in {{.Repo}}", PromptData{
+	prompt, err := reconcile.RenderPrompt("Audit {{.Data.Path}} at {{.Data.TreeSHA}} on {{.Branch}} in {{.Repo}}", reconcile.PromptData{
 		Agent:  "auditor",
 		Repo:   item.Repo,
 		Label:  item.Label,
@@ -229,7 +250,7 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 	}
 }
 
-func TestGitHubPathsSourceTruncatedTree(t *testing.T) {
+func TestSourceTruncatedTree(t *testing.T) {
 	gh := githubtest.New(t, "o/big", "")
 	gh.Push("commit-1")
 	mux := http.NewServeMux()
@@ -237,7 +258,7 @@ func TestGitHubPathsSourceTruncatedTree(t *testing.T) {
 	mux.HandleFunc("/repos/o/big/git/trees/commit-1", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"sha": "root", "truncated": true, "tree": []}`)
 	})
-	src := &GitHubPathsSource{Paths: []string{"internal/*"}, Poller: newTestPoller(mux)}
+	src := &Source{Paths: []string{"internal/*"}, Client: testClient(mux)}
 
 	item, err := src.Next(context.Background(), []string{"o/big"}, nil, nil)
 	if item != nil || !errors.Is(err, ErrTreeTruncated) {
@@ -245,12 +266,12 @@ func TestGitHubPathsSourceTruncatedTree(t *testing.T) {
 	}
 }
 
-func TestPathStoreRoundTrip(t *testing.T) {
+func TestStoreRoundTrip(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "paths", "audit.json")
 
-	st, err := OpenPathStore(file)
+	st, err := OpenStore(file)
 	if err != nil {
-		t.Fatalf("OpenPathStore(new) error = %v", err)
+		t.Fatalf("OpenStore(new) error = %v", err)
 	}
 	if _, ok := st.Get("o/r", "internal/a"); ok {
 		t.Fatal("expected missing record in empty store")
@@ -271,9 +292,9 @@ func TestPathStoreRoundTrip(t *testing.T) {
 		t.Fatalf("path audit file mode = %v, %v, want 0600", fi, err)
 	}
 
-	reopened, err := OpenPathStore(file)
+	reopened, err := OpenStore(file)
 	if err != nil {
-		t.Fatalf("OpenPathStore(reopen) error = %v", err)
+		t.Fatalf("OpenStore(reopen) error = %v", err)
 	}
 	recA, ok := reopened.Get("o/r", "internal/a")
 	if !ok || recA.TreeSHA != "sha-a" || recA.Commit != "commit-2" || !recA.AuditedAt.Equal(t2) {
@@ -288,9 +309,9 @@ func TestPathStoreRoundTrip(t *testing.T) {
 	if err := reopened.Record("o/r", "internal/a", "sha-a-2", "commit-3", t3); err != nil {
 		t.Fatalf("Record(a update) error = %v", err)
 	}
-	reopened2, err := OpenPathStore(file)
+	reopened2, err := OpenStore(file)
 	if err != nil {
-		t.Fatalf("OpenPathStore(reopen2) error = %v", err)
+		t.Fatalf("OpenStore(reopen2) error = %v", err)
 	}
 	recA2, ok := reopened2.Get("o/r", "internal/a")
 	if !ok || recA2.TreeSHA != "sha-a-2" || recA2.Commit != "commit-3" || !recA2.AuditedAt.Equal(t3) {
@@ -298,7 +319,7 @@ func TestPathStoreRoundTrip(t *testing.T) {
 	}
 }
 
-func TestPathStoreLoadsCurrentFormat(t *testing.T) {
+func TestStoreLoadsCurrentFormat(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "audit.json")
 	raw := `[
   {
@@ -312,9 +333,9 @@ func TestPathStoreLoadsCurrentFormat(t *testing.T) {
 	if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err := OpenPathStore(file)
+	st, err := OpenStore(file)
 	if err != nil {
-		t.Fatalf("OpenPathStore() = %v", err)
+		t.Fatalf("OpenStore() = %v", err)
 	}
 	rec, ok := st.Get("o/r", "internal/a")
 	wantTime := time.Date(2026, 12, 21, 6, 0, 0, 0, time.UTC)
@@ -323,7 +344,7 @@ func TestPathStoreLoadsCurrentFormat(t *testing.T) {
 	}
 }
 
-func TestGitHubPathsSourceStateWithoutCommits(t *testing.T) {
+func TestSourceStateWithoutCommits(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "audit.json")
 	raw := `[
 		{"repo": "o/r", "path": ".", "treeSha": "commit-1", "auditedAt": "2026-12-21T06:00:00Z"},
@@ -332,14 +353,14 @@ func TestGitHubPathsSourceStateWithoutCommits(t *testing.T) {
 	if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st, err := OpenPathStore(file)
+	st, err := OpenStore(file)
 	if err != nil {
-		t.Fatalf("OpenPathStore() error = %v", err)
+		t.Fatalf("OpenStore() error = %v", err)
 	}
 
 	gh := githubtest.New(t, "o/r", "")
 	gh.Push("commit-1", githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-cmd-1"})
-	src := &GitHubPathsSource{Paths: []string{".", "cmd"}, Lookup: st.Get, Poller: newTestPoller(gh)}
+	src := &Source{Paths: []string{".", "cmd"}, Lookup: st.Get, Client: testClient(gh)}
 
 	item, err := src.Next(context.Background(), []string{"o/r"}, nil, nil)
 	if err != nil || item != nil {
@@ -347,17 +368,17 @@ func TestGitHubPathsSourceStateWithoutCommits(t *testing.T) {
 	}
 
 	gh.Push("commit-2", githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-cmd-2"})
-	for _, want := range []PathWork{
+	for _, want := range []Work{
 		{Path: ".", TreeSHA: "commit-2", Commit: "commit-2"},
 		{Path: "cmd", TreeSHA: "sha-cmd-2", Commit: "commit-2"},
 	} {
 		item, err := src.Next(context.Background(), []string{"o/r"}, nil, func(_, label string) bool {
-			return label != PathLabel(want.Path)
+			return label != RunLabel(want.Path)
 		})
 		if err != nil || item == nil {
 			t.Fatalf("changed %s: Next() = %+v, %v, want an item", want.Path, item, err)
 		}
-		if got := item.Data.(*PathWork); !reflect.DeepEqual(*got, want) {
+		if got := item.Data.(*Work); !reflect.DeepEqual(*got, want) {
 			t.Errorf("changed %s: Data = %+v, want %+v", want.Path, *got, want)
 		}
 	}
