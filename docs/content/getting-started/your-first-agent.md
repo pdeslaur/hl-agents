@@ -132,7 +132,7 @@ LABEL      AGENT   MODEL  REPO         STATUS   EXIT  SESSION  ERROR
 first-run  claude  -      example/app  running  0
 ```
 
-The `SESSION` column stays empty until the run is finished. Use the label to find the session.
+The `SESSION` column stays empty until the session is open.
 
 **The list doesn't survive a restart.** `hl-agentd` keeps the last 100 runs in memory, so restarting it clears them.
 
