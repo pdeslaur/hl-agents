@@ -18,6 +18,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -824,7 +825,7 @@ func TestPickUpPostsQuestion(t *testing.T) {
 	f.run(ctx, s, qIssue)
 	stop()
 	waitEnded(t, s, "claude")
-	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
 
 	s, _, _ = f.start()
 	waitEnded(t, s, "claude")
@@ -846,7 +847,7 @@ func TestPickUpRunThatAsked(t *testing.T) {
 	f.change = func(a *fleet.Agent) { a.CloseAfter = "off" }
 	s, ctx, stop := f.start()
 	f.run(ctx, s, qIssue)
-	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
 	<-f.issues.posted
 	for range 1000 {
 		if qs := s.Questions.List("claude"); len(qs) == 1 && qs[0].Posted() {
@@ -875,7 +876,7 @@ func TestPickUpNeverPostsToken(t *testing.T) {
 	f.run(ctx, s, qIssue)
 	stop()
 	waitEnded(t, s, "claude")
-	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Is ghs_0123456789abcdefghijABCDEFGHIJ012345 right?"))
+	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Is ghs_0123456789abcdefghijABCDEFGHIJ012345 right?"))
 	f.host.ended["block:session:1"] <- 0
 
 	s, _, _ = f.start()

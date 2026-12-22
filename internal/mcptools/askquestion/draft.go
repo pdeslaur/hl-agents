@@ -1,4 +1,4 @@
-package question
+package askquestion
 
 import (
 	"bytes"
@@ -23,6 +23,26 @@ const (
 	// MaxOptionSize is the longest option, in bytes.
 	MaxOptionSize = 300
 )
+
+// MaxSize is the largest question file that's posted, in bytes.
+const MaxSize = 8 << 10
+
+// ErrTooLarge is returned for a question file over MaxSize.
+var ErrTooLarge = fmt.Errorf("question is larger than %d bytes", MaxSize)
+
+// readUntrusted returns the content of the file an agent wrote at path, or
+// nil when there's none. It refuses a symlink or anything else that isn't a
+// regular file, a file over MaxSize and one that isn't UTF-8.
+func readUntrusted(path string) ([]byte, error) {
+	raw, err := untrusted.ReadFile(path, MaxSize)
+	if errors.Is(err, untrusted.ErrTooLarge) {
+		return nil, ErrTooLarge
+	}
+	if errors.Is(err, untrusted.ErrInvalidUTF8) {
+		return nil, errors.New("question is not valid UTF-8")
+	}
+	return raw, err
+}
 
 // Draft is a question as an agent wrote it, before it's sanitized.
 type Draft struct {
