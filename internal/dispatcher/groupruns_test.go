@@ -59,7 +59,7 @@ func newGroupServer(t *testing.T, stateDir string) (*Server, *githubtest.GitHub)
 	t.Helper()
 	agent := testAgent()
 	agent.Prompt = "Work"
-	agent.Trigger = &fleet.Trigger{}
+	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
 	agent.STSIdentity = "agents"
 	s := newTestServer(t, stateDir, "dev", agent)
 	s.GitHubAuth = identMinter{}

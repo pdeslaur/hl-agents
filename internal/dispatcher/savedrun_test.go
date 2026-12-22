@@ -299,7 +299,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	agent.Skills = map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}}
 	if f.paths {
 		agent.IssuesIdentity = "issues"
-		agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{}}
+		agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal"}}}
 	} else {
 		agent.QuestionIdentity = "questions"
 		agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}

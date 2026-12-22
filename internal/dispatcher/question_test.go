@@ -549,9 +549,8 @@ func TestQuestionRefused(t *testing.T) {
 
 func TestQuestionsOff(t *testing.T) {
 	for name, edit := range map[string]func(*fleet.Agent){
-		"no questionIdentity":        func(a *fleet.Agent) { a.QuestionIdentity = "" },
-		"same identity as the run's": func(a *fleet.Agent) { a.QuestionIdentity = a.STSIdentity },
-		"no tool binary":             nil,
+		"no questionIdentity": func(a *fleet.Agent) { a.QuestionIdentity = "" },
+		"no tool binary":      nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			agent := questionAgent()
@@ -577,6 +576,23 @@ func TestQuestionsOff(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("same identity as the run's", func(t *testing.T) {
+		agent := questionAgent()
+		agent.QuestionIdentity = agent.STSIdentity
+		gh := newQuestionGitHub(t)
+		r := &askRunner{ask: "Which flag?"}
+		srv := newQuestionServer(t, t.TempDir(), agent, gh, r)
+		if _, err := srv.Reconcile(t.Context(), "worker", false); !errors.Is(err, errInvalidRequest) {
+			t.Errorf("Reconcile() = %v, want errInvalidRequest", err)
+		}
+		if runs := r.runs(); len(runs) != 0 {
+			t.Errorf("runs = %+v, want none", runs)
+		}
+		if posts := questionPosts(gh); len(posts) != 0 || len(questionRequests(gh)) != 0 {
+			t.Errorf("GitHub used: posts %q, requests %v, want neither", posts, questionRequests(gh))
+		}
+	})
 
 	t.Run("runs started by hand", func(t *testing.T) {
 		gh := newQuestionGitHub(t)

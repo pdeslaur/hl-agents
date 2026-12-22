@@ -60,9 +60,6 @@ func (s *Server) chooseCLI(ctx context.Context, req DispatchRequest, agent fleet
 
 // usableCLIs returns the entries of agent's clis that req can use, in order.
 func usableCLIs(req DispatchRequest, agent fleet.Agent) ([]fleet.CLI, error) {
-	if len(agent.CLIs) == 0 {
-		return nil, fmt.Errorf("agent %q has no clis", req.Agent)
-	}
 	is := req.interactive
 	if is != nil && is.CLI != "" {
 		same := slices.DeleteFunc(slices.Clone(agent.CLIs), func(c fleet.CLI) bool { return c.Name() != is.CLI })

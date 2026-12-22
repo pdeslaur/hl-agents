@@ -143,7 +143,7 @@ func TestHooksAfterRun(t *testing.T) {
 			agent := testAgent()
 			agent.STSIdentity = "agents"
 			agent.Prompt = "Work"
-			agent.Trigger = &fleet.Trigger{}
+			agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
 			s := newTestServer(t, t.TempDir(), "dev", agent)
 			hooks := &fakeHooks{folder: filepath.Join(t.TempDir(), "fake"), beforeErr: tt.beforeErr, worked: tt.worked}
 			s.GitHubAuth = &fakeMinter{token: "tok", err: tt.mintErr}
