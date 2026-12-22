@@ -368,6 +368,19 @@ func TestRexKrunRunnerTranscriptsAndName(t *testing.T) {
 	}
 }
 
+func TestRexKrunRunnerMemory(t *testing.T) {
+	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img", MemoryMiB: 4096}, "")
+	i := slices.Index(args, "--annotation")
+	if i < 0 || args[i+1] != "krun.ram_mib=4096" || i > slices.Index(args, "img") {
+		t.Errorf("args = %v, want --annotation krun.ram_mib=4096 before the image", args)
+	}
+
+	args = (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "")
+	if slices.Contains(args, "--annotation") {
+		t.Errorf("args = %v, want no --annotation without MemoryMiB", args)
+	}
+}
+
 func TestRexKrunRunnerNoNameOrMountsByDefault(t *testing.T) {
 	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "")
 	if slices.Contains(args, "--name") {

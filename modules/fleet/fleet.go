@@ -95,9 +95,11 @@ type Agent struct {
 	// CLI is the program the image runs, harness.Claude when it's empty.
 	CLI string `json:"cli,omitempty"`
 	// Model is the model every run uses, the CLI's default when it's empty.
-	Model         string      `json:"model,omitempty"`
-	Command       []string    `json:"command"`
-	Repos         []string    `json:"repos"`
+	Model   string   `json:"model,omitempty"`
+	Command []string `json:"command"`
+	Repos   []string `json:"repos"`
+	// MemoryMiB is the memory of each run's microVM, the runtime's default when it's zero.
+	MemoryMiB     int         `json:"memoryMiB,omitempty"`
 	TTL           string      `json:"ttl"`
 	DailyCap      int         `json:"dailyCap"`
 	DailyAttempts int         `json:"dailyAttempts,omitempty"`

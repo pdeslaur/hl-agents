@@ -419,6 +419,23 @@ func TestDispatchModel(t *testing.T) {
 	}
 }
 
+func TestDispatchMemory(t *testing.T) {
+	fr := &fakeRunner{}
+	srv := &Server{
+		Config: fleet.Config{
+			WorkDir: t.TempDir(),
+			Agents:  map[string]fleet.Agent{"dev": {Image: "img", DailyCap: 10, MemoryMiB: 4096}},
+		},
+		Runner: fr,
+	}
+	if _, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	if fr.lastReq.MemoryMiB != 4096 {
+		t.Errorf("MemoryMiB = %d, want 4096", fr.lastReq.MemoryMiB)
+	}
+}
+
 func TestDispatchCloseAfter(t *testing.T) {
 	state := t.TempDir()
 	fr := &fakeRunner{}

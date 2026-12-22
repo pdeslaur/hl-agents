@@ -1125,6 +1125,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		Image:         p.agent.Image,
 		Command:       command,
 		WorkDir:       workDir,
+		MemoryMiB:     p.agent.MemoryMiB,
 		Network:       s.Config.Network,
 		ProxyURL:      proxyURL,
 		TTL:           p.ttl,

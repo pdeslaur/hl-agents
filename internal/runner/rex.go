@@ -65,8 +65,10 @@ type RunRequest struct {
 	WorkDir         string
 	Network         string
 	ProxyURL        string
-	TTL             time.Duration
-	KeepOpen        bool
+	// MemoryMiB is the microVM's memory, the runtime's default when it's zero.
+	MemoryMiB int
+	TTL       time.Duration
+	KeepOpen  bool
 	// Mounts are bound into the microVM in order, after WorkDir.
 	Mounts []Mount
 	// FinishDir is watched for FinishFileName to tell when the agent has
@@ -436,6 +438,10 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 		args = append(args, "--name", req.ContainerName)
 	}
 
+	if req.MemoryMiB > 0 {
+		// Not --memory, which also limits the host process that holds the microVM, so a full one could be killed.
+		args = append(args, "--annotation", fmt.Sprintf("krun.ram_mib=%d", req.MemoryMiB))
+	}
 	if req.Network != "" {
 		args = append(args, "--network", req.Network)
 	}
