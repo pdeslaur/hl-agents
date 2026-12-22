@@ -1,6 +1,7 @@
 package githubtest_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -39,6 +40,7 @@ func TestUnknownRequestFailsTheTest(t *testing.T) {
 		"fork's head":  {http.MethodGet, "/repos/o/r/pulls?head=fork:fix"},
 		"one level":    {http.MethodGet, "/repos/o/r/git/trees/main"},
 		"all checks":   {http.MethodGet, "/repos/o/r/commits/abc/check-runs?filter=all"},
+		"suite filter": {http.MethodGet, "/repos/o/r/commits/abc/check-suites?app_id=1"},
 		"commit sort":  {http.MethodGet, "/repos/o/r/pulls/1/commits?sort=created"},
 		"GraphQL read": {http.MethodGet, "/graphql"},
 	}
@@ -152,18 +154,21 @@ func TestPullRequestDetails(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "")
 	c := &github.Client{HTTPClient: gh.HTTPClient()}
 	pushed := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	updated := pushed.Add(time.Hour)
 	number := gh.AddIssue(githubtest.Issue{
-		IsPullRequest: true, Branch: "fix", HeadSHA: "abc", Assignees: []string{"alice"},
+		IsPullRequest: true, Branch: "fix", HeadSHA: "abc", Assignees: []string{"alice"}, UpdatedAt: updated,
 		Mergeable: new(false), MergeableState: "dirty",
 		Commits:   slices.Repeat([]githubtest.Commit{{Parents: 2, CommittedAt: pushed}}, 101),
-		CheckRuns: append(slices.Repeat([]githubtest.CheckRun{{Name: "test", Status: "completed", Conclusion: "failure", Text: "FAIL"}}, 100), githubtest.CheckRun{Name: "last", Status: "queued"}),
+		CheckRuns: append(slices.Repeat([]githubtest.CheckRun{{Name: "test", Status: "completed", Conclusion: "failure", Text: "FAIL"}}, 100), githubtest.CheckRun{Name: "last", App: "ci", Status: "queued"}),
+		CheckSuites: append(make([]githubtest.CheckSuite, 100),
+			githubtest.CheckSuite{App: "ci", Status: "completed", Conclusion: "success", CheckRuns: 3, CreatedAt: pushed}),
 	})
 	fork := gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "fix", HeadRepo: "fork/r"})
 	deleted := gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "fix", HeadRepoDeleted: true})
 
 	pr, err := c.GetPullRequest(t.Context(), "", "o/r", number)
 	if err != nil || pr.Head != (github.BranchRef{Ref: "fix", SHA: "abc", Repo: "o/r"}) || pr.Base.Repo != "o/r" || pr.Assignees != 1 ||
-		pr.Mergeable == nil || *pr.Mergeable || pr.MergeableState != "dirty" {
+		pr.Mergeable == nil || *pr.Mergeable || pr.MergeableState != "dirty" || !pr.UpdatedAt.Equal(updated) {
 		t.Errorf("GetPullRequest() = %+v, %v, want a conflict from fix on o/r with one assignee", pr, err)
 	}
 	for number, repo := range map[int]string{fork: "fork/r", deleted: ""} {
@@ -173,7 +178,7 @@ func TestPullRequestDetails(t *testing.T) {
 		}
 	}
 	own, err := c.ListPullRequests(t.Context(), "", "o/r", github.PullRequestQuery{State: "open", Branch: "fix"})
-	if err != nil || len(own) != 1 || own[0].Number != number || own[0].Mergeable != nil {
+	if err != nil || len(own) != 1 || own[0].Number != number || own[0].Mergeable != nil || !own[0].UpdatedAt.Equal(updated) {
 		t.Errorf("open pull requests from fix = %+v, %v, want only #%d, without mergeability", own, err, number)
 	}
 
@@ -182,11 +187,34 @@ func TestPullRequestDetails(t *testing.T) {
 		t.Errorf("ListPullRequestCommits() = %+v, %v, want 101 merges", commits, err)
 	}
 	runs, err := c.ListCheckRuns(t.Context(), "", "o/r", "abc")
-	if err != nil || len(runs) != 101 || runs[0].Text != "FAIL" || runs[100] != (github.CheckRun{Name: "last", Status: "queued"}) {
+	if err != nil || len(runs) != 101 || runs[0].Text != "FAIL" || runs[100] != (github.CheckRun{Name: "last", App: "ci", Status: "queued"}) {
 		t.Errorf("ListCheckRuns() = %+v, %v, want 100 failures, then a queued run", runs, err)
 	}
 	if _, err := c.ListCheckRuns(t.Context(), "", "o/r", "missing"); err == nil || !strings.Contains(err.Error(), "422") {
 		t.Errorf("ListCheckRuns() of a missing commit: err = %v, want a 422", err)
+	}
+	suites, err := c.ListCheckSuites(t.Context(), "", "o/r", "abc")
+	want := github.CheckSuite{App: "ci", Status: "completed", Conclusion: "success", CheckRuns: 3, CreatedAt: pushed}
+	if err != nil || len(suites) != 101 || suites[100] != want {
+		t.Errorf("ListCheckSuites() = %+v, %v, want 101 suites, the last %+v", suites, err, want)
+	}
+	if _, err := c.ListCheckSuites(t.Context(), "", "o/r", "missing"); err == nil || !strings.Contains(err.Error(), "422") {
+		t.Errorf("ListCheckSuites() of a missing commit: err = %v, want a 422", err)
+	}
+}
+
+// The client doesn't read the number of commits, so this reads GitHub's answer itself.
+func TestPullRequestCountsCommits(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	gh.AddIssue(githubtest.Issue{IsPullRequest: true, Commits: make([]githubtest.Commit, 6)})
+	resp, err := gh.HTTPClient().Get("https://api.example/repos/o/r/pulls/1")
+	if err != nil {
+		t.Fatalf("Get() err = %v", err)
+	}
+	defer resp.Body.Close()
+	var got struct{ Commits int }
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || got.Commits != 6 {
+		t.Errorf("commits = %d, %v, want 6", got.Commits, err)
 	}
 }
 
