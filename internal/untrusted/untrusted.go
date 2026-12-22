@@ -82,6 +82,18 @@ func stripControl(text string) string {
 	}, text)
 }
 
+// Line puts text on one line, without control or invisible formatting characters, and shortens it to at most
+// maxBytes.
+func Line(text string, maxBytes int) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, stripControl(text))
+	return strings.TrimSpace(Truncate(strings.Join(strings.Fields(text), " "), maxBytes))
+}
+
 // Sanitize neutralizes @mentions, HTML comments and control characters in text for GitHub, which still shows
 // the same text.
 func Sanitize(text string) string {

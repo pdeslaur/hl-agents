@@ -17,6 +17,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -343,26 +344,27 @@ func (s *Server) openClone(ctx context.Context, p *preparedRun, ghToken string) 
 	}, nil
 }
 
-// sessionOpened records the Rex session of p's run once it's open.
-func (s *Server) sessionOpened(ctx context.Context, p *preparedRun, sessionID, blockID string) {
+// tabOpened records the Rex tab of p's run once it's open.
+func (s *Server) tabOpened(ctx context.Context, p *preparedRun, tab runner.Tab) {
 	if p.saved != nil {
-		p.saved.SessionID = sessionID
-		p.saved.Wait.BlockID, p.saved.Wait.OpenedAt = blockID, time.Now().UTC()
+		p.saved.SessionID, p.saved.WindowID = tab.SessionID, tab.WindowID
+		p.saved.Wait.BlockID, p.saved.Wait.OpenedAt = tab.BlockID, time.Now().UTC()
 		p.saved.EndsAt = p.saved.Wait.OpenedAt.Add(p.saved.Wait.TTL)
 		if err := s.saveRun(p.saved); err != nil {
-			clog.FromContext(ctx).Error("save run failed, a restart won't close its session", "label", p.label, "session", sessionID, "err", err)
+			clog.FromContext(ctx).Error("save run failed, a restart won't close its tab", "label", p.label, "session", tab.SessionID, "err", err)
 		}
 	}
 	if p.interactive != nil {
-		p.interactive.SessionID, p.interactive.BlockID = sessionID, blockID
+		p.interactive.SessionID, p.interactive.BlockID = tab.SessionID, tab.BlockID
 		if err := s.saveInteractive(p.interactive); err != nil {
 			clog.FromContext(ctx).Warn("save interactive session failed", "label", p.label, "err", err)
 		}
 	}
 	// Only now, so a restart finds any session that the record names.
 	s.mu.Lock()
-	p.record.SessionID = sessionID
-	p.record.BlockID = blockID
+	p.record.SessionID = tab.SessionID
+	p.record.WindowID = tab.WindowID
+	p.record.BlockID = tab.BlockID
 	s.mu.Unlock()
 	if p.opened != nil {
 		close(p.opened)

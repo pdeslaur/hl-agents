@@ -94,10 +94,11 @@ func main() {
 	}
 
 	rexRunner := &runner.RexKrunRunner{
-		RexBin:    env.RexBin,
-		PodmanBin: env.PodmanBin,
-		KrunBin:   env.KrunBin,
-		EnvDir:    dispatcher.EnvDir(stateDir),
+		RexBin:     env.RexBin,
+		PodmanBin:  env.PodmanBin,
+		KrunBin:    env.KrunBin,
+		EnvDir:     dispatcher.EnvDir(stateDir),
+		GroupsFile: filepath.Join(stateDir, "sessions.json"),
 	}
 	srv := &dispatcher.Server{
 		Config:      cfg,
@@ -107,7 +108,8 @@ func main() {
 		SessionAlive: rexRunner.SessionAlive,
 		WaitRun:      rexRunner.Wait,
 
-		CloseSession:    rexRunner.CloseSession,
+		TabOpen:         rexRunner.TabOpen,
+		CloseTab:        rexRunner.CloseTab,
 		RemoveContainer: rexRunner.RemoveContainer,
 		Containers:      rexRunner.Containers,
 

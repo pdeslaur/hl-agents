@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/chainguard-dev/clog"
@@ -112,6 +113,15 @@ func RunLabel(number int) string {
 // BranchName returns the git branch created by worktree.Manager for an issue.
 func BranchName(number int) string {
 	return "agent/" + RunLabel(number)
+}
+
+// IssueOfBranch returns the number of the issue whose BranchName is branch, or 0 when it's another kind of branch.
+func IssueOfBranch(branch string) int {
+	number, err := strconv.Atoi(branch[strings.LastIndex(branch, "-")+1:])
+	if err != nil || BranchName(number) != branch {
+		return 0
+	}
+	return number
 }
 
 // NextIssue returns the oldest open issue in repo that matches filter, that skip doesn't pass over, and that has

@@ -18,13 +18,28 @@ func TestCommands(t *testing.T) {
 		want   []string
 	}{
 		{"new", Client{Bin: "/bin/rex"}, func(ctx context.Context, c Client) error {
-			_, err := c.New(ctx, "a b", false, "sleep", "1")
+			_, err := c.New(ctx, "a b", "", false, "sleep", "1")
 			return err
 		}, []string{"/bin/rex", "new", "a b", "--shell=none", "--json", "--", "sleep", "1"}},
 		{"new, kept open", Client{}, func(ctx context.Context, c Client) error {
-			_, err := c.New(ctx, "a", true, "sleep", "1")
+			_, err := c.New(ctx, "a", "", true, "sleep", "1")
 			return err
 		}, []string{"rex", "new", "a", "--shell=none", "--json", "--keep-open", "--", "sleep", "1"}},
+		{"new, with a named window", Client{}, func(ctx context.Context, c Client) error {
+			_, err := c.New(ctx, "a", "w", false, "sleep", "1")
+			return err
+		}, []string{"rex", "new", "a", "--shell=none", "--json", "--window", "w", "--", "sleep", "1"}},
+		{"new window", Client{}, func(ctx context.Context, c Client) error {
+			_, err := c.NewWindow(ctx, "session:1", "w", true, "sleep", "1")
+			return err
+		}, []string{"rex", "window", "new", "w", "-s", "session:1", "--shell=none", "--focus=false", "--json", "--keep-open", "--", "sleep", "1"}},
+		{"windows", Client{}, func(ctx context.Context, c Client) error {
+			_, err := c.Windows(ctx, "session:1")
+			return err
+		}, []string{"rex", "window", "ls", "-s", "session:1", "--json"}},
+		{"close window", Client{}, func(ctx context.Context, c Client) error {
+			return c.CloseWindow(ctx, "session:1", "window:1")
+		}, []string{"rex", "window", "close", "-s", "session:1", "window:1"}},
 		{"wait", Client{}, func(ctx context.Context, c Client) error {
 			return c.Wait(ctx, "block:1", 0)
 		}, []string{"rex", "wait", "--json", "block:1"}},

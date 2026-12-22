@@ -43,7 +43,7 @@ func TestIntegrationFinish(t *testing.T) {
 	r, ctx := newRealRunner(t)
 	req := realRequest(t, r, "touch "+FinishGuestFile+"; sleep 300")
 	req.FinishDir = mountFinishDir(t, &req)
-	req.CloseAfter = time.Second
+	req.KeepOpen = time.Second
 
 	res, err := r.Run(ctx, req)
 	if err != nil {
@@ -204,7 +204,7 @@ func realRequest(t *testing.T, r *RexKrunRunner, script string) RunRequest {
 		Command: []string{"sh", "-c", script},
 		TTL:     time.Minute,
 		// Rex can otherwise forget a command that fails at once before rex wait asks for its exit code.
-		KeepOpen:      true,
+		KeepOpen:      time.Minute,
 		ContainerName: name,
 	}
 }

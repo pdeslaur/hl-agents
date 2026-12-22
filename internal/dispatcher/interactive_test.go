@@ -44,7 +44,7 @@ func (r *terminalRunner) Run(_ context.Context, req runner.RunRequest) (runner.R
 	}
 	r.open[id] = done
 	r.mu.Unlock()
-	req.OnStart(id, "block:1")
+	req.OnStart(runner.Tab{SessionID: id, BlockID: "block:1"})
 	<-done
 	return runner.RunResult{SessionID: id, BlockID: "block:1"}, nil
 }

@@ -161,10 +161,10 @@ func (s *Server) checkGoogle(ctx context.Context, name string, c fleet.CLI, comm
 		TTL:             usageCheckTimeout,
 		Mounts:          mounts,
 		ContainerName:   container,
-		OnStart: func(sessionID, _ string) {
-			saved.SessionID, saved.EndsAt = sessionID, time.Now().UTC().Add(usageCheckTimeout)
+		OnStart: func(tab runner.Tab) {
+			saved.SessionID, saved.EndsAt = tab.SessionID, time.Now().UTC().Add(usageCheckTimeout)
 			if err := s.saveRun(saved); err != nil {
-				clog.FromContext(ctx).Error("save usage check failed, a restart won't close its session", "agent", name, "session", sessionID, "err", err)
+				clog.FromContext(ctx).Error("save usage check failed, a restart won't close its session", "agent", name, "session", tab.SessionID, "err", err)
 			}
 		},
 	})

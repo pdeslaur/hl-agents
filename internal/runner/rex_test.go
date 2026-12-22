@@ -763,7 +763,7 @@ func TestWaitResult(t *testing.T) {
 			}
 			return nil, 0, nil
 		}}
-		res, err := r.Wait(t.Context(), "session:a", "block:a", RunRequest{TTL: time.Hour})
+		res, err := r.Wait(t.Context(), Tab{SessionID: "session:a", BlockID: "block:a"}, RunRequest{TTL: time.Hour})
 		if res.ExitCode != tt.code || errors.Is(err, errResultUnknown) != tt.unknown {
 			t.Errorf("%s: Wait = %+v, %v, want exit code %d, unknown %t", tt.name, res, err, tt.code, tt.unknown)
 		}
@@ -777,7 +777,7 @@ func TestRexKrunRunnerKeepsEnvFileWhenCanceled(t *testing.T) {
 	r := &RexKrunRunner{Exec: newFakeRex().exec, EnvDir: dir}
 	_, _ = r.Run(ctx, RunRequest{
 		Label: "x", Image: "img", ContainerName: "c", ExtraEnv: map[string]string{"A": "b"},
-		OnStart: func(string, string) { cancel() },
+		OnStart: func(Tab) { cancel() },
 	})
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
 		t.Errorf("env files = %v, %v, want one", files, err)

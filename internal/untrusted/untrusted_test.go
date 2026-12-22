@@ -105,6 +105,23 @@ func TestReadFile(t *testing.T) {
 	})
 }
 
+func TestLine(t *testing.T) {
+	for _, tt := range []struct {
+		in   string
+		max  int
+		want string
+	}{
+		{" Fix\r\n  the\tlogin ", 100, "Fix the login"},
+		{"a\x1b[31m\x00b\u202ec\u200bd\u2028e", 100, "a[31mbcde"},
+		{"Fix the login", 8, "Fix the"},
+		{"éé", 3, "é"},
+	} {
+		if got := Line(tt.in, tt.max); got != tt.want {
+			t.Errorf("Line(%q, %d) = %q, want %q", tt.in, tt.max, got, tt.want)
+		}
+	}
+}
+
 func TestSanitize(t *testing.T) {
 	for in, want := range map[string]string{
 		"ask @octocat or @org/team":     "ask @\u200boctocat or @\u200borg/team",

@@ -40,7 +40,7 @@ Everything runs on the host as one dedicated user, `agents` by default.
 | `hl-agentd` | The dispatcher. It checks quotas, clones repositories, mints GitHub tokens, starts runs and records how they ended. |
 | `hl-agentctl` | The command line for `hl-agentd`. It lists agents and runs, and starts runs, over a Unix socket. |
 | `hl-agents-proxy` | The egress proxy. It carries all traffic between the microVMs and the internet. |
-| Rex server | The [Rex](https://www.superlogical.com/rex/docs/what-is-rex) terminal server. It holds one session per run, so you can watch an agent work, over Tailscale by default. |
+| Rex server | The [Rex](https://www.superlogical.com/rex/docs/what-is-rex) terminal server. It holds one session per issue or pull request, with a tab per run, so you can watch an agent work, over Tailscale by default. |
 
 ```text
  host (rootless "agents" user)
@@ -48,7 +48,7 @@ Everything runs on the host as one dedicated user, `agents` by default.
 │ hl-agentctl ──unix socket──▶ hl-agentd                        │
 │                               │ quota, git clone, GitHub token│
 │                               ▼                               │
-│                    Rex session (one per run)                  │
+│                    Rex tab (one per run)                      │
 │                    ┌─────────────────────┐                    │
 │                    │ krun microVM        │                    │
 │                    │ agent image + /work │                    │

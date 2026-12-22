@@ -84,14 +84,14 @@ fix-login  claude  claude  -       example/app  succeeded  0     session:01a2913
 
 | Column | Value |
 |---|---|
-| `LABEL` | The name of the run and its Rex session |
+| `LABEL` | The name of the run |
 | `AGENT` | The agent's name |
 | `CLI` | The `cli` that the run uses, or `-` if the run started before `hl-agentd` recorded it |
 | `MODEL` | The `model` of that CLI when the run started, or `-` when it had none. |
 | `REPO` | The repository, or `-` |
 | `STATUS` | `running`, `succeeded` or `failed` |
 | `EXIT` | The exit code. It's `0` while the run is going. |
-| `SESSION` | The Rex session's ID. It's empty until the session is open. |
+| `SESSION` | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs for the same issue or pull request share. It's empty until the run's tab is open. |
 | `ERROR` | Why `hl-agentd` couldn't complete the run. It's empty when the agent itself exits with an error. |
 
 **The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/learn/how-a-run-works#restarts" >}}).

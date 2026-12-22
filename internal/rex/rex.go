@@ -13,13 +13,13 @@ import (
 )
 
 var (
-	// ErrNotFound means that Rex doesn't have the session or block.
+	// ErrNotFound means that Rex doesn't have the session, window or block.
 	ErrNotFound = errors.New("not found in Rex")
 	// ErrRemoteControlOff means that the Rex app refuses actions from other clients, as it does by default.
 	ErrRemoteControlOff = errors.New("Remote Control is off in the Rex app")
 )
 
-// exitNotFound is what rex exits with when a session or block is gone.
+// exitNotFound is what rex exits with when a session, window or block is gone.
 const exitNotFound = 3
 
 // Client runs rex commands.
@@ -65,19 +65,25 @@ func Exited(err error) bool {
 	return err == nil || errors.As(err, &failed) && failed.exited
 }
 
-// Session is a session that New opened.
+// Session is a session that New opened, or that NewWindow opened a window in.
 type Session struct {
 	ID string
+	// WindowID is the window that New or NewWindow opened, empty when Rex didn't name it.
+	WindowID string
 	// BlockID is the block that runs the command, empty when Rex didn't name it.
 	BlockID string
 	// Output is what rex printed, for error messages.
 	Output string
 }
 
-// New opens a session called name that runs command. keepOpen keeps it open once the command exits.
+// New opens a session called name that runs command in a window called window, or one that Rex names when it's
+// empty. keepOpen keeps it open once the command exits.
 // The caller checks the IDs it needs. Output is also set when it can't be parsed.
-func (c Client) New(ctx context.Context, name string, keepOpen bool, command ...string) (Session, error) {
+func (c Client) New(ctx context.Context, name, window string, keepOpen bool, command ...string) (Session, error) {
 	args := []string{"new", name, "--shell=none", "--json"}
+	if window != "" {
+		args = append(args, "--window", window)
+	}
 	if keepOpen {
 		args = append(args, "--keep-open")
 	}
@@ -89,6 +95,7 @@ func (c Client) New(ctx context.Context, name string, keepOpen bool, command ...
 	var created struct {
 		SessionID      string `json:"session_id"`
 		InitialWindows []struct {
+			WindowID string   `json:"window_id"`
 			BlockIDs []string `json:"block_ids"`
 		} `json:"initial_windows"`
 	}
@@ -96,10 +103,66 @@ func (c Client) New(ctx context.Context, name string, keepOpen bool, command ...
 		return s, fmt.Errorf("parse rex new output: %w", err)
 	}
 	s.ID = created.SessionID
-	if w := created.InitialWindows; len(w) > 0 && len(w[0].BlockIDs) > 0 {
-		s.BlockID = w[0].BlockIDs[0]
+	if w := created.InitialWindows; len(w) > 0 {
+		s.WindowID = w[0].WindowID
+		if len(w[0].BlockIDs) > 0 {
+			s.BlockID = w[0].BlockIDs[0]
+		}
 	}
 	return s, nil
+}
+
+// NewWindow opens a window called name that runs command in a session, as New does. The session's active window
+// stays active.
+func (c Client) NewWindow(ctx context.Context, sessionID, name string, keepOpen bool, command ...string) (Session, error) {
+	args := []string{"window", "new", name, "-s", sessionID, "--shell=none", "--focus=false", "--json"}
+	if keepOpen {
+		args = append(args, "--keep-open")
+	}
+	out, err := c.run(ctx, append(append(args, "--"), command...)...)
+	if err != nil {
+		return Session{}, err
+	}
+	s := Session{ID: sessionID, Output: string(out)}
+	var created struct {
+		WindowID string   `json:"window_id"`
+		BlockIDs []string `json:"block_ids"`
+	}
+	if err := json.Unmarshal(out, &created); err != nil {
+		return s, fmt.Errorf("parse rex window new output: %w", err)
+	}
+	s.WindowID = created.WindowID
+	if len(created.BlockIDs) > 0 {
+		s.BlockID = created.BlockIDs[0]
+	}
+	return s, nil
+}
+
+// Windows returns the IDs of a session's windows. A session can have none.
+func (c Client) Windows(ctx context.Context, sessionID string) ([]string, error) {
+	out, err := c.run(ctx, "window", "ls", "-s", sessionID, "--json")
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Windows []struct {
+			WindowID string `json:"window_id"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(out, &list); err != nil {
+		return nil, fmt.Errorf("parse rex window ls output: %w", err)
+	}
+	ids := make([]string, 0, len(list.Windows))
+	for _, w := range list.Windows {
+		ids = append(ids, w.WindowID)
+	}
+	return ids, nil
+}
+
+// CloseWindow closes a window and ends its commands. Its session stays open, even without windows.
+func (c Client) CloseWindow(ctx context.Context, sessionID, windowID string) error {
+	_, err := c.run(ctx, "window", "close", "-s", sessionID, windowID)
+	return err
 }
 
 // Wait waits for the block's process to exit, up to limit unless it's zero. When the process fails, ExitCode
