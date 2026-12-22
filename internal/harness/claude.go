@@ -21,6 +21,28 @@ func (claudeCode) SkillsPath() string { return "/root/.claude/skills" }
 
 func (claudeCode) GuestFiles(Options) (map[string][]byte, error) { return nil, nil }
 
+// claudeFamilies are the model families Claude Code accepts as aliases for
+// their latest version, so claude-<family> maps to <family>.
+var claudeFamilies = []string{"opus", "sonnet", "haiku", "fable"}
+
+// claudeModel maps a versionless claude-<family> name to Claude Code's family
+// alias, and leaves full names and Claude Code's own aliases alone. Other
+// claude- names without a digit are rejected so typos and non-family aliases
+// such as claude-default don't pass through.
+func claudeModel(model string) (string, error) {
+	family, ok := strings.CutPrefix(model, "claude-")
+	if !ok {
+		return model, nil
+	}
+	if slices.Contains(claudeFamilies, family) {
+		return family, nil
+	}
+	if !strings.ContainsAny(family, "0123456789") {
+		return "", fmt.Errorf("unknown Claude model %q: use claude-opus, claude-sonnet, claude-haiku, claude-fable, or a full model name", model)
+	}
+	return model, nil
+}
+
 func (claudeCode) Check(command []string, o Options) error {
 	if o.Model != "" {
 		if strings.HasPrefix(o.Model, "-") {
@@ -28,6 +50,9 @@ func (claudeCode) Check(command []string, o Options) error {
 		}
 		if hasFlag(command, "--model") {
 			return fmt.Errorf("model is set, so the command must not choose one with --model")
+		}
+		if _, err := claudeModel(o.Model); err != nil {
+			return err
 		}
 	}
 	if o.UsagePlan != "" && o.UsagePlan != usage.PlanClaude {
@@ -44,10 +69,14 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 	if prompt != "" {
 		out = append(out, prompt)
 	}
-	// An alias such as opus follows the latest model of its family, while a
-	// full model name stays fixed.
+	// A family name such as claude-opus maps to Claude Code's alias for the
+	// latest model of that family, while a full model name stays fixed.
 	if o.Model != "" {
-		out = append(out, "--model", o.Model)
+		model, err := claudeModel(o.Model)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, "--model", model)
 	}
 	settings := map[string]any{}
 	if o.UsagePlan != "" {

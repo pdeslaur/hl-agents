@@ -113,10 +113,10 @@ import "github.com/pdeslaur/hl/schema"
 	// needs a command that ends with "-p" and runs once with the prompt, and
 	// its usageLimit must use plan "google".
 	cli: *"claude" | "claude" | "agy"
-	// Optional model for every run. For Claude Code, an alias such as "opus"
-	// follows the latest model of its family, while a full name stays fixed.
-	// When omitted, the CLI's default applies. command must not also choose
-	// one.
+	// Optional model for every run. For Claude Code, a family name such as
+	// "claude-opus" or an alias such as "opus" follows the latest model of its
+	// family, while a full name stays fixed. When omitted, the CLI's default
+	// applies. command must not also choose one.
 	model?: string & != "" & !~"^-"
 	command: [...string] | *[]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]

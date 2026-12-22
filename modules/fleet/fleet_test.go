@@ -342,6 +342,8 @@ func TestRenderChecksCLI(t *testing.T) {
 	}{
 		"no model":            {Agent{Command: []string{"claude", "--model", "opus"}}, ""},
 		"model":               {Agent{Model: "opus", Command: []string{"claude"}}, ""},
+		"claude family":       {Agent{Model: "claude-opus", Command: []string{"claude"}}, ""},
+		"unknown family":      {Agent{Model: "claude-opsu", Command: []string{"claude"}}, "unknown Claude model"},
 		"claude cli":          {Agent{CLI: "claude", Model: "claude-opus-5-5"}, ""},
 		"model and --model":   {Agent{Model: "opus", Command: []string{"claude", "--model", "sonnet"}}, "must not choose one with --model"},
 		"model and --model=":  {Agent{Model: "opus", Command: []string{"claude", "--model=sonnet"}}, "must not choose one with --model"},
