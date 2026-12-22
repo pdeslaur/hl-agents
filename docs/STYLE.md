@@ -6,14 +6,41 @@ Follow these rules when you write or edit a page in `docs/content/`. They're mod
 
 - Open each page with one or two sentences that say what the thing is and when you need it.
 - Write in the second person, present tense and active voice. Keep sentences short.
-- Put one topic on each page. Say what happens by default before explaining how to change it.
+- Answer one question per page. Aim for about 400 words on Quick start, Learn, Reconcilers and Guides pages. Reference pages follow the length rule under [Sections](#sections).
+- Say what happens by default before explaining how to change it.
 - Start feature and caveat paragraphs with a bold sentence that states the point.
 - State limits plainly, next to the feature they affect.
-- Show a complete, working example before listing options. Use tables for options and numbered lists for sequences.
-- Define a term once, then use the same word everywhere.
-- Link to the page that covers a detail instead of repeating it.
+- Show one complete, working example before any detail or option list. Use tables for options and numbered lists for sequences.
+- Define a term once, then use the same word everywhere. A **reconciler** is the whole loop: find work, check limits, run the agent, follow up. `trigger` is the config field that selects one.
+- Explain each fact in one place and link to it from everywhere else. Check facts against the code, not against another docs page.
 - Leave out marketing words, "simply", "just" and "easy".
 - Use placeholder names such as `srv01` and `example/app`, never real hosts.
+
+## Sections
+
+Every page belongs to one of five sections:
+
+| Section | Directory | Answers | Length |
+|---|---|---|---|
+| Quick start | `content/quick-start/` | How do I get a first run? | About 400 words |
+| Learn | `content/learn/` | What is this, and why does it work this way? | About 400 words |
+| Reconcilers | `content/reconcilers/` | What does this reconciler do with my repository? | About 400 words |
+| Guides | `content/guides/` | How do I do this one task? | About 400 words |
+| Reference | `content/reference/` | What exactly does this option or command do? | As long as the surface it covers |
+
+### Page shapes
+
+- **Quick start**: State the end result in one or two sentences, list prerequisites, then give numbered steps with runnable commands and a minimal working config through to the first run. Don't teach concepts here — link to Learn for why things work and to Reference for options.
+- **Learn**: Open with the problem or gap, introduce the concept and why it works this way, show one concise working example before any detail, and link to Reference for options. Order pages so a page never relies on a concept introduced later.
+- **Reconcilers**: Every reconciler page has the same shape:
+  1. What it does, in one sentence.
+  2. The smallest working example.
+  3. What it picks, and in what order.
+  4. What it skips.
+  5. What happens after the run.
+  6. Links to its options and prompt variables in Reference.
+- **Guides**: One task per page, titled how a reader searches for it. State the end result in one or two sentences, link to any Learn pages it assumes, give numbered steps with code, and show the complete working example. Link to Learn for concepts and to Reference for options instead of re-explaining them.
+- **Reference**: Written by hand, with one entry per config option, CLI command or HTTP endpoint. State what it does, its default, valid values or errors, and link to Learn for the concept behind it. Keep prose brief and factual with no tutorial sections; length matches the options, commands or endpoints on the page rather than the 400-word target.
 
 ## Evergreen pages
 
@@ -35,18 +62,25 @@ Write internal links with `relref`, so a broken one fails the build:
 See [What's hl-agents]({{< relref "/getting-started/what-is-hl-agents" >}}).
 ```
 
-## Adding a page
+`relref` doesn't follow Hugo aliases. When a page moves, update every `relref` that pointed to its old path, or the Hugo build fails.
 
-Create a Markdown file in the directory of its sidebar group, with a `title` and a `weight` that sets its position:
+## Adding, moving and deleting pages
 
-| Group | Directory |
-|---|---|
-| Getting Started | `content/getting-started/` |
-| Guides | `content/guides/` |
-| Security | `content/security/` |
-| Reference | `content/reference/` |
+Create a Markdown file in the directory of its section, with a `title` and a `weight` that sets its position. A section shows up in the sidebar once its directory has a page. When you add the first page to a section, add an `_index.md` too, with a sentence or two about the section; its title and position are already set in [`hugo.yaml`](hugo.yaml).
 
-A group shows up once its directory exists. When you add the first page, add an `_index.md` too, with a sentence or two about the group. Its title and position are already set in `hugo.yaml`.
+Every published URL — including `/` and each section's `_index.md` — is listed in [`urls.txt`](urls.txt):
+
+- **Adding a page**: add its URL (for example `/learn/reconcilers/`) to [`urls.txt`](urls.txt).
+- **Moving or deleting a page**: move content instead of copying it, and delete the old page once nothing is left on it. Add the old URL to `aliases` in the front matter of the page that now answers the same question:
+
+  ```yaml
+  aliases:
+    - /guides/finished-runs/
+  ```
+
+  Keep the old URL in [`urls.txt`](urls.txt) so the redirect stays protected, add the new URL if it is a new page, and update every `relref` pointing to the old path. Because aliases redirect pages rather than `#fragment` anchors, keep heading anchors unchanged where possible.
+
+`TestDocsURLs` in [`docs_test.go`](../docs_test.go) fails if a URL in [`urls.txt`](urls.txt) has no page or alias, if a page is missing from [`urls.txt`](urls.txt), if an alias matches an existing page, or if two pages claim the same alias.
 
 ## Previewing
 
