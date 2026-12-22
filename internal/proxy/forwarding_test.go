@@ -25,6 +25,7 @@ var schemes = []struct{ name, port string }{{"http", "80"}, {"https", "443"}}
 
 // egress is a running proxy that connects to dest instead of the public address it dialed.
 type egress struct {
+	handler   *Handler
 	dest      *httptest.Server
 	proxySock string
 
@@ -65,6 +66,7 @@ func newEgress(t *testing.T, scheme string, p Policy, ips ...string) *egress {
 		return addrs, nil
 	}
 	h := NewHandler(p)
+	e.handler = h
 	h.dial = func(ctx context.Context, _, addr string) (net.Conn, error) {
 		e.mu.Lock()
 		e.dialed = append(e.dialed, addr)
@@ -192,6 +194,41 @@ func TestForwardAppliesAllowHosts(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestForwardBlocksHostAnotherAgentUsed(t *testing.T) {
+	for _, s := range schemes {
+		t.Run(s.name, func(t *testing.T) {
+			e := newEgress(t, s.name, Policy{
+				AgentPolicies: map[string][]string{"claude": {"other.example"}},
+			}, publicIP)
+			target := s.name + "://example.com/"
+			if status, _, _ := e.post(t, "codex", target, ""); status != http.StatusAccepted {
+				t.Fatalf("unrestricted agent: status = %d, want %d", status, http.StatusAccepted)
+			}
+			if status, _, _ := e.post(t, "claude", target, ""); status != http.StatusForbidden {
+				t.Errorf("restricted agent: status = %d, want %d", status, http.StatusForbidden)
+			}
+		})
+	}
+}
+
+func TestForwardBlocksHostRemovedFromAllowHosts(t *testing.T) {
+	for _, s := range schemes {
+		t.Run(s.name, func(t *testing.T) {
+			e := newEgress(t, s.name, Policy{AllowHosts: []string{"example.com"}}, publicIP)
+			target := s.name + "://example.com/"
+			if status, _, _ := e.post(t, "claude", target, ""); status != http.StatusAccepted {
+				t.Fatalf("listed host: status = %d, want %d", status, http.StatusAccepted)
+			}
+			p := e.handler.Policy()
+			p.AllowHosts = []string{"other.example"}
+			e.handler.SetPolicy(p)
+			if status, _, _ := e.post(t, "claude", target, ""); status != http.StatusForbidden {
+				t.Errorf("removed host: status = %d, want %d", status, http.StatusForbidden)
+			}
+		})
 	}
 }
 
