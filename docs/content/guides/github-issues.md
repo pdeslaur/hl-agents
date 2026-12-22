@@ -63,7 +63,7 @@ agents: "issues": {
 
 **Choose either a Gemini or a Claude model with `model`.** Run `agy models` to list model IDs and display names (such as `gemini-4-neon-medium`, `Orchestrator (Neon)`, `claude-opus-5-5-medium`, or `claude-sonnet-5-5-high`). Claude models on `agy` are served through Google's API, so they still only need `*.googleapis.com` in `allowHosts`. If you omit `model`, `agy` picks its default, and a Google [`usageLimit`]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) stops the agent whenever either quota group is over the limit.
 
-**The run ends when `agy` exits.** `agy -p` exits once its work is done, so the session needs no [`closeAfter`]({{< relref "/guides/finished-runs" >}}) to end.
+**The run ends when `agy` exits.** `agy -p` exits once its work is done, so the session needs no [`closeAfter`]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) to end.
 
 **The sign-in token comes from the host.** Copy `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` from a machine where you signed in to `agy`. `agy` also needs an empty `antigravity-oauth-token-unified-session` file next to it, which the image provides.
 
@@ -91,7 +91,7 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 
 **Each attempt starts over.** It gets a new clone of the default branch, without the commits of an earlier attempt. If that attempt pushed its branch, GitHub can reject a normal push to it.
 
-**A run that outlives its `ttl` can overlap with the next attempt.** `ttl` doesn't stop the microVM, so two agents can end up working on the same issue.
+**A run that outlives its `ttl` can overlap with the next attempt.** With `keepOpen: true` (the default), [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}) doesn't stop the microVM, so two agents can end up working on the same issue.
 
 **Give each agent its own label.** Two agents with the same label on the same repository can pick the same issue.
 
@@ -117,7 +117,7 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 
 **`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.State`, passes the check and then fails at each sweep, before a run starts. Try a new prompt with `hl-agentctl reconcile`.
 
-**Without `-p`, Claude Code opens an interactive session.** You can take it over in Rex. Once the agent is done, `hl-agentd` [closes the session]({{< relref "/guides/finished-runs" >}}) after `closeAfter`, unless you send it a prompt first, and the next run can start. With `-p`, Claude Code exits by itself, but it doesn't report a [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}).
+**Without `-p`, Claude Code opens an interactive session.** You can take it over in Rex. Once the agent is done, `hl-agentd` [closes the session]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) after `closeAfter`, unless you send it a prompt first, and the next run can start. With `-p`, Claude Code exits by itself, but it doesn't report a [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}).
 
 > [!WARNING]
 > The issue's author can edit its title and body after you label it. `hl-agentd` reads them again at each sweep, so the agent can get instructions you haven't seen. Only label issues from people you trust with everything the agent can access, including its GitHub token.

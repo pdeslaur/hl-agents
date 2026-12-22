@@ -145,7 +145,7 @@ The `SESSION` column stays empty until the session is open.
 
 **The sign-in lasts for one run.** It's stored in the microVM, which is removed when the agent exits, so the next run asks again. An agent that runs unattended needs its credentials another way, such as a file on the host that you mount with the agent's [`oauth` option]({{< relref "/reference/configuration#oauthmount" >}}).
 
-**This agent can't push.** A run gets no GitHub token by default. See [What's hl-agents]({{< relref "/getting-started/what-is-hl-agents" >}}) for how tokens are minted for each run.
+**This agent can't push.** A run gets no GitHub token by default. See [GitHub Tokens]({{< relref "/guides/github-tokens" >}}) for how tokens are minted for each run.
 
 ## Check the result
 

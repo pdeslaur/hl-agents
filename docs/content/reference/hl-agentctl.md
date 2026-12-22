@@ -118,7 +118,7 @@ hl-agentctl run claude -repo example/app -label fix-login -async
 
 **`run` ignores the agent's `trigger` and `prompt`.** Use [`reconcile`](#reconcile) to start a run with them.
 
-See [Dispatching Runs]({{< relref "/guides/dispatching-runs" >}}) for how labels, repositories and waiting work.
+See [How a run works]({{< relref "/learn/how-a-run-works" >}}) for labels, branches and sessions, and [Dispatching Runs]({{< relref "/guides/dispatching-runs" >}}) for repositories and waiting.
 
 ## `reconcile`
 

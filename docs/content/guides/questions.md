@@ -113,7 +113,7 @@ Otherwise it writes the question to `/run/hl-agents/question/question.json`, in 
 Reply with `/answer <number>` and any extra notes.
 ```
 
-**The session ends once the agent has asked.** For Claude Code, `--settings` also adds a `PostToolUse` hook on `mcp__hl-agents__ask_question` that stops Claude Code right after the tool succeeds, without another tool call, so the agent doesn't push after asking; with `-p` it exits, and an interactive session stops its turn. For both Claude Code and `agy`, `hl-agentd` closes the session as soon as the question is posted, without waiting for [`closeAfter`]({{< relref "/guides/finished-runs" >}}) or `ttl`. With `closeAfter: "off"`, the session stays open until the agent exits or reaches its `ttl`. Either way, a run whose question was posted is recorded as `succeeded`, whatever its exit code.
+**The session ends once the agent has asked.** For Claude Code, `--settings` also adds a `PostToolUse` hook on `mcp__hl-agents__ask_question` that stops Claude Code right after the tool succeeds, without another tool call, so the agent doesn't push after asking; with `-p` it exits, and an interactive session stops its turn. For both Claude Code and `agy`, `hl-agentd` closes the session as soon as the question is posted, without waiting for [`closeAfter`]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) or `ttl`. With `closeAfter: "off"`, the session stays open until the agent exits or reaches its `ttl`. Either way, a run whose question was posted is recorded as `succeeded`, whatever its exit code.
 
 **Only the first question of a run is posted.** `hl-agentd` reads the question folder every 10 seconds while the run is going, and once more when it ends.
 
