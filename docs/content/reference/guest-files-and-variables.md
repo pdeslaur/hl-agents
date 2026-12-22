@@ -22,7 +22,7 @@ Every run gets these, with or without a token:
 
 | Variable | Value |
 |---|---|
-| `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` | The address of the [egress proxy]({{< relref "/security/network-access" >}}) |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` | The address of the [egress proxy]({{< relref "/reference/security-limits#network" >}}) |
 | `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1` |
 | `IS_SANDBOX` | `1` |
 

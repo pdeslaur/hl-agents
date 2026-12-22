@@ -59,7 +59,7 @@ The proxy always refuses these addresses, for every agent:
 
 **Any port is allowed.** A `CONNECT` tunnel isn't limited to HTTPS, so an agent can also reach services such as SSH on public hosts. `allowHosts` doesn't limit ports either.
 
-**`allowHosts` is not a hard boundary.** The proxy identifies an agent by the username in its proxy URL, which code in the microVM can change or omit. Without a username it knows, the proxy allows every public host. Private addresses are blocked either way. Use [`allowHosts`]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}) to keep a well-behaved agent on track, not to contain a hostile one.
+**`allowHosts` is not a hard boundary.** The proxy identifies an agent by the username in its proxy URL, which code in the microVM can change or omit. Without a username it knows, the proxy allows every public host. Private addresses are blocked either way. Use [`allowHosts`]({{< relref "/guides/limit-network-access" >}}) to keep a well-behaved agent on track, not to contain a hostile one.
 
 **An allowed host can still receive your data.** An agent that can reach `github.com` can send what it reads to any repository its credentials can write to.
 
