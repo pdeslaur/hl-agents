@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -180,6 +179,7 @@ func (h *fakeHost) set(f func()) {
 
 // restartRex ends every process, and leaves the sessions open without them.
 func (h *fakeHost) restartRex() {
+	time.Sleep(time.Second) // a session opened at this very moment would count as newer
 	h.set(func() { h.rexStarted = time.Now() })
 }
 
@@ -361,19 +361,13 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	if _, err := s.DispatchAsync(ctx, req); err != nil {
 		f.t.Fatal(err)
 	}
-	for range 1000 {
-		s.mu.Lock()
-		rec := *s.runs[len(s.runs)-1]
-		s.mu.Unlock()
-		if rec.SessionID != "" {
-			return
-		}
-		if rec.Status == "failed" {
-			f.t.Fatalf("run failed: %s", rec.Error)
-		}
-		time.Sleep(5 * time.Millisecond)
+	synctest.Wait()
+	s.mu.Lock()
+	rec := *s.runs[len(s.runs)-1]
+	s.mu.Unlock()
+	if rec.SessionID == "" {
+		f.t.Fatalf("run didn't start: status %s, error %q", rec.Status, rec.Error)
 	}
-	f.t.Fatal("run didn't start")
 }
 
 // files lists what runs left: temporary folders, token files, saved runs and
@@ -417,56 +411,60 @@ func (f *restartFixture) savedRun() string {
 func TestCleanUpInterrupted(t *testing.T) {
 	for _, crash := range []bool{true, false} {
 		t.Run(fmt.Sprintf("crash=%t", crash), func(t *testing.T) {
-			f := newRestartFixture(t)
-			// A session and a container that hl-agentd didn't start.
-			f.host.sessions["session:mine"] = true
-			f.host.containers["hl-agents-proxy"] = true
-			f.host.containers["hl-agents_notes"] = true
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t)
+				// A session and a container that hl-agentd didn't start.
+				f.host.sessions["session:mine"] = true
+				f.host.containers["hl-agents-proxy"] = true
+				f.host.containers["hl-agents_notes"] = true
 
-			s, ctx, stop := f.start()
-			f.run(ctx, s, 7)
-			if !crash {
-				stop()
-				waitEnded(t, s, "claude")
-			}
-			f.host.check(t, 2, 3)
-			raw, err := os.ReadFile(f.savedRun())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(string(raw), "tok-") {
-				t.Errorf("saved run has a token: %s", raw)
-			}
-			f.checkFiles(runFileCount)
-
-			f.host.restartRex()
-			f.start()
-			f.host.check(t, 1, 2)
-			f.checkFiles(0)
-			for _, keep := range []string{"work/_repos/example/app.git", "state/transcripts/claude/issue-7_*"} {
-				if m, _ := filepath.Glob(filepath.Join(f.dir, keep)); len(m) != 1 {
-					t.Errorf("%s matches %v, want it kept", keep, m)
+				s, ctx, stop := f.start()
+				f.run(ctx, s, 7)
+				if !crash {
+					stop()
+					waitEnded(t, s, "claude")
 				}
-			}
-			if log := f.log.String(); !strings.Contains(log, `msg="run interrupted by a restart" agent=claude label=issue-7 repo=example/app issue=7`) {
-				t.Errorf("interrupted run not logged: %s", log)
-			}
+				f.host.check(t, 2, 3)
+				raw, err := os.ReadFile(f.savedRun())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(raw), "tok-") {
+					t.Errorf("saved run has a token: %s", raw)
+				}
+				f.checkFiles(runFileCount)
+
+				f.host.restartRex()
+				f.start()
+				f.host.check(t, 1, 2)
+				f.checkFiles(0)
+				for _, keep := range []string{"work/_repos/example/app.git", "state/transcripts/claude/issue-7_*"} {
+					if m, _ := filepath.Glob(filepath.Join(f.dir, keep)); len(m) != 1 {
+						t.Errorf("%s matches %v, want it kept", keep, m)
+					}
+				}
+				if log := f.log.String(); !strings.Contains(log, `msg="run interrupted by a restart" agent=claude label=issue-7 repo=example/app issue=7`) {
+					t.Errorf("interrupted run not logged: %s", log)
+				}
+			})
 		})
 	}
 }
 
 func TestCleanUpFindings(t *testing.T) {
-	f := newRestartFixture(t)
-	f.paths = true
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	if files := f.files(); !slices.ContainsFunc(files, func(p string) bool { return strings.HasPrefix(p, "findings/") }) {
-		t.Fatalf("files = %v, want a findings folder", files)
-	}
-	f.host.restartRex()
-	f.start()
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.paths = true
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		if files := f.files(); !slices.ContainsFunc(files, func(p string) bool { return strings.HasPrefix(p, "findings/") }) {
+			t.Fatalf("files = %v, want a findings folder", files)
+		}
+		f.host.restartRex()
+		f.start()
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+	})
 }
 
 // shareSession has every run of f be about one issue.
@@ -484,35 +482,39 @@ func (f *restartFixture) checkWindows(want ...string) {
 }
 
 func TestRunJoinsSessionAfterRestart(t *testing.T) {
-	f := newRestartFixture(t)
-	f.shareSession()
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	before := f.record(s)
-	if before.WindowID != "window:1" {
-		t.Errorf("record = %+v, want its window", before)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.shareSession()
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		before := f.record(s)
+		if before.WindowID != "window:1" {
+			t.Errorf("record = %+v, want its window", before)
+		}
 
-	s, ctx, _ = f.start()
-	if got := f.record(s); got != before {
-		t.Errorf("picked-up run = %+v, want %+v", got, before)
-	}
-	f.run(ctx, s, 8)
-	f.host.check(t, 1, 2)
-	f.checkWindows("window:1", "window:2")
+		s, ctx, _ = f.start()
+		if got := f.record(s); got != before {
+			t.Errorf("picked-up run = %+v, want %+v", got, before)
+		}
+		f.run(ctx, s, 8)
+		f.host.check(t, 1, 2)
+		f.checkWindows("window:1", "window:2")
+	})
 }
 
 func TestCleanUpInterruptedClosesOnlyItsTab(t *testing.T) {
-	f := newRestartFixture(t)
-	f.shareSession()
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	f.host.set(func() { f.host.windows["window:mine"] = fakeWindow{session: "session:1"} })
-	f.host.restartRex()
-	f.start()
-	f.host.check(t, 1, 0)
-	f.checkWindows("window:mine")
-	f.checkFiles(0)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.shareSession()
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.host.set(func() { f.host.windows["window:mine"] = fakeWindow{session: "session:1"} })
+		f.host.restartRex()
+		f.start()
+		f.host.check(t, 1, 0)
+		f.checkWindows("window:mine")
+		f.checkFiles(0)
+	})
 }
 
 func TestSharedSessionEndsWithItsLastRun(t *testing.T) {
@@ -536,13 +538,15 @@ func TestSharedSessionEndsWithItsLastRun(t *testing.T) {
 }
 
 func TestCleanUpSessionGone(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	clear(f.host.sessions)
-	f.start()
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		clear(f.host.sessions)
+		f.start()
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+	})
 }
 
 // A run that can't be cleaned up keeps its files, and no other run starts on
@@ -558,56 +562,60 @@ func TestCleanUpFails(t *testing.T) {
 		{"microVM can't be removed", func(h *fakeHost) *bool { return &h.failRm }, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newRestartFixture(t)
-			s, ctx, _ := f.start()
-			f.run(ctx, s, 7)
-			f.run(ctx, s, 8)
-			f.host.set(func() { *tt.fail(f.host) = true })
-			f.host.restartRex()
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t)
+				s, ctx, _ := f.start()
+				f.run(ctx, s, 7)
+				f.run(ctx, s, 8)
+				f.host.set(func() { *tt.fail(f.host) = true })
+				f.host.restartRex()
 
-			s, ctx, _ = f.start()
-			f.host.check(t, 2*tt.sessions, 2)
-			f.checkFiles(2 * runFileCount)
-			if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Label: "issue-7"}); !errors.Is(err, errInvalidRequest) {
-				t.Errorf("Dispatch on the held issue = %v, want errInvalidRequest", err)
-			}
-			if s.held("claude", "issue-70") {
-				t.Error("another issue is held too")
-			}
+				s, ctx, _ = f.start()
+				f.host.check(t, 2*tt.sessions, 2)
+				f.checkFiles(2 * runFileCount)
+				if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Label: "issue-7"}); !errors.Is(err, errInvalidRequest) {
+					t.Errorf("Dispatch on the held issue = %v, want errInvalidRequest", err)
+				}
+				if s.held("claude", "issue-70") {
+					t.Error("another issue is held too")
+				}
 
-			f.host.set(func() { *tt.fail(f.host) = false })
-			s.checkRuns(ctx)
-			f.host.check(t, 0, 0)
-			f.checkFiles(0)
-			if s.held("claude", "issue-7") {
-				t.Error("issue still held")
-			}
+				f.host.set(func() { *tt.fail(f.host) = false })
+				s.checkRuns(ctx)
+				f.host.check(t, 0, 0)
+				f.checkFiles(0)
+				if s.held("claude", "issue-7") {
+					t.Error("issue still held")
+				}
+			})
 		})
 	}
 }
 
 func TestReconcileSkipsHeldIssue(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	f.host.set(func() { f.host.failKill = true })
-	f.host.restartRex()
-	s, ctx, _ = f.start()
-	var skipped bool
-	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
-		return sourceFunc(func(skip reconcile.SkipFunc) {
-			skipped = skip("example/app", "issue-7") && !skip("example/app", "issue-9")
-		}), nil
-	}
-	a := s.Config.Agents["claude"]
-	a.Prompt = "Fix it"
-	s.Config.Agents["claude"] = a
-	if _, err := s.Reconcile(ctx, "claude", false); err != nil {
-		t.Fatal(err)
-	}
-	if !skipped {
-		t.Error("the sweep didn't skip only the held issue")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.host.set(func() { f.host.failKill = true })
+		f.host.restartRex()
+		s, ctx, _ = f.start()
+		var skipped bool
+		s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+			return sourceFunc(func(skip reconcile.SkipFunc) {
+				skipped = skip("example/app", "issue-7") && !skip("example/app", "issue-9")
+			}), nil
+		}
+		a := s.Config.Agents["claude"]
+		a.Prompt = "Fix it"
+		s.Config.Agents["claude"] = a
+		if _, err := s.Reconcile(ctx, "claude", false); err != nil {
+			t.Fatal(err)
+		}
+		if !skipped {
+			t.Error("the sweep didn't skip only the held issue")
+		}
+	})
 }
 
 // sourceFunc finds no work, and shows the sweep's skip function.
@@ -871,7 +879,6 @@ func TestCanceledRun(t *testing.T) {
 			f.host.set(func() { clear(f.host.containers) })
 		}
 		cancel()
-		synctest.Wait()
 		waitEnded(t, s, "claude")
 		f.checkFiles(1) // its saved run
 		return f, s, ctx
@@ -927,132 +934,132 @@ func TestCanceledRun(t *testing.T) {
 func TestCleanUpKeepsOpenInteractive(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		t.Run(fmt.Sprintf("legacy=%t", legacy), func(t *testing.T) {
-			f := newRestartFixture(t)
-			s, ctx, _ := f.start()
-			if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Label: "fix"}); err != nil {
-				t.Fatal(err)
-			}
-			before := f.files()
-			if legacy { // left by an hl-agentd that didn't save its runs
-				if err := errors.Join(os.Remove(f.savedRun()), os.RemoveAll(EnvDir(f.stateDir()))); err != nil {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t)
+				s, ctx, _ := f.start()
+				if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Label: "fix"}); err != nil {
 					t.Fatal(err)
 				}
-				before = f.files()
-			}
+				before := f.files()
+				if legacy { // left by an hl-agentd that didn't save its runs
+					if err := errors.Join(os.Remove(f.savedRun()), os.RemoveAll(EnvDir(f.stateDir()))); err != nil {
+						t.Fatal(err)
+					}
+					before = f.files()
+				}
 
-			s, _, _ = f.start()
-			f.host.check(t, 1, 1)
-			if got := f.files(); !slices.Equal(got, before) {
-				t.Errorf("files = %v, want %v", got, before)
-			}
-			if strings.Contains(f.log.String(), "interrupted by a restart") {
-				t.Errorf("open interactive run logged as interrupted: %s", f.log.String())
-			}
+				s, _, _ = f.start()
+				f.host.check(t, 1, 1)
+				if got := f.files(); !slices.Equal(got, before) {
+					t.Errorf("files = %v, want %v", got, before)
+				}
+				if strings.Contains(f.log.String(), "interrupted by a restart") {
+					t.Errorf("open interactive run logged as interrupted: %s", f.log.String())
+				}
 
-			// Once the person closes it, only its clone stays.
-			f.host.set(func() {
-				clear(f.host.sessions)
-				f.host.ended["block:session:1"] <- 1
+				// Once the person closes it, only its clone stays.
+				f.host.set(func() {
+					clear(f.host.sessions)
+					f.host.ended["block:session:1"] <- 1
+				})
+				if legacy {
+					f.start()
+				} else {
+					waitEnded(t, s, "claude")
+				}
+				f.host.check(t, 0, 0)
+				if got := f.files(); !slices.Equal(got, []string{"claude/fix"}) {
+					t.Errorf("files = %v, want only the clone", got)
+				}
 			})
-			if legacy {
-				f.start()
-			} else {
-				waitEnded(t, s, "claude")
-			}
-			f.host.check(t, 0, 0)
-			if got := f.files(); !slices.Equal(got, []string{"claude/fix"}) {
-				t.Errorf("files = %v, want only the clone", got)
-			}
 		})
 	}
 }
 
 func TestCleanUpUnreadable(t *testing.T) {
-	for _, content := range []string{"{", "{}"} {
-		f := newRestartFixture(t)
-		s, ctx, _ := f.start()
-		f.run(ctx, s, 7)
-		bad := f.savedRun()
-		f.run(ctx, s, 8)
-		if err := os.WriteFile(bad, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	synctest.Test(t, func(t *testing.T) {
+		for _, content := range []string{"{", "{}"} {
+			f := newRestartFixture(t)
+			s, ctx, _ := f.start()
+			f.run(ctx, s, 7)
+			bad := f.savedRun()
+			f.run(ctx, s, 8)
+			if err := os.WriteFile(bad, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-		s, ctx, _ = f.start()
-		s.checkRuns(ctx)
-		f.host.check(t, 2, 2)
-		f.checkFiles(2 * runFileCount)
-		if log := f.log.String(); !strings.Contains(log, "level=ERROR") || !strings.Contains(log, bad) {
-			t.Errorf("no error about %s: %s", bad, log)
+			s, ctx, _ = f.start()
+			s.checkRuns(ctx)
+			f.host.check(t, 2, 2)
+			f.checkFiles(2 * runFileCount)
+			if log := f.log.String(); !strings.Contains(log, "level=ERROR") || !strings.Contains(log, bad) {
+				t.Errorf("no error about %s: %s", bad, log)
+			}
+			if !s.held("claude", "issue-7") {
+				t.Error("an issue whose agent may still be working isn't held")
+			}
+			if got := s.running["claude"]; got != 1 {
+				t.Errorf("%d runs picked up, want the one that can be read", got)
+			}
 		}
-		if !s.held("claude", "issue-7") {
-			t.Error("an issue whose agent may still be working isn't held")
-		}
-		if got := s.running["claude"]; got != 1 {
-			t.Errorf("%d runs picked up, want the one that can be read", got)
-		}
-	}
+	})
 }
 
 func TestCleanUpStrays(t *testing.T) {
-	f := newRestartFixture(t)
-	stray := transcript.ContainerName("claude", transcript.NewRun("", "claude", "issue-3", time.Now()))
-	f.host.containers[stray] = true
-	roots := tempRoots(f.stateDir())
-	for _, root := range roots {
-		if err := os.MkdirAll(filepath.Join(root, "issue-3-1"), 0o700); err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		stray := transcript.ContainerName("claude", transcript.NewRun("", "claude", "issue-3", time.Now()))
+		f.host.containers[stray] = true
+		roots := tempRoots(f.stateDir())
+		for _, root := range roots {
+			if err := os.MkdirAll(filepath.Join(root, "issue-3-1"), 0o700); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
 
-	f.host.failRm = true
-	f.start()
-	f.host.check(t, 0, 1)
-	f.checkFiles(len(roots)) // its microVM may be using them
+		f.host.failRm = true
+		f.start()
+		f.host.check(t, 0, 1)
+		f.checkFiles(len(roots)) // its microVM may be using them
 
-	f.host.failRm = false
-	f.start()
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
+		f.host.failRm = false
+		f.start()
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+	})
 }
 
 func TestCleanUpUsageCheck(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, _ := f.start()
-	a := s.Config.Agents["claude"]
-	go func() { _, _ = s.checkGoogle(ctx, "claude", a.CLIs[0], []string{"agy"}, false, true) }()
-	for range 1000 {
-		s.mu.Lock()
-		n := len(s.savedRuns)
-		s.mu.Unlock()
-		if n == 1 {
-			if raw, _ := os.ReadFile(f.savedRun()); strings.Contains(string(raw), "session:1") {
-				break
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	f.host.check(t, 1, 1)
-	f.checkFiles(2)
-	f.start()
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, _ := f.start()
+		a := s.Config.Agents["claude"]
+		go func() { _, _ = s.checkGoogle(ctx, "claude", a.CLIs[0], []string{"agy"}, false, true) }()
+		synctest.Wait()
+		f.host.check(t, 1, 1)
+		f.checkFiles(2)
+		f.start()
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+	})
 }
 
 // A Rex server that isn't up yet, such as after a reboot, isn't a closed
 // session.
 func TestCleanUpRexUnavailable(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	f.host.set(func() { clear(f.host.sessions); f.host.failLs = true })
-	s, ctx, _ = f.start()
-	f.host.check(t, 0, 1)
-	f.checkFiles(runFileCount)
-	f.host.set(func() { f.host.failLs = false })
-	s.checkRuns(ctx)
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.host.set(func() { clear(f.host.sessions); f.host.failLs = true })
+		s, ctx, _ = f.start()
+		f.host.check(t, 0, 1)
+		f.checkFiles(runFileCount)
+		f.host.set(func() { f.host.failLs = false })
+		s.checkRuns(ctx)
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+	})
 }
 
 // record returns the only run that s knows.
@@ -1105,38 +1112,40 @@ func TestPickUpRun(t *testing.T) {
 		{"fails", false, 3, "failed"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newRestartFixture(t)
-			s, ctx, stop := f.start()
-			f.run(ctx, s, 7)
-			before := f.record(s)
-			if !tt.crash {
-				stop()
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t)
+				s, ctx, stop := f.start()
+				f.run(ctx, s, 7)
+				before := f.record(s)
+				if !tt.crash {
+					stop()
+					waitEnded(t, s, "claude")
+				}
+
+				s, _, _ = f.start()
+				f.host.check(t, 1, 1)
+				f.checkFiles(runFileCount)
+				if got := f.record(s); got != before {
+					t.Errorf("picked-up run = %+v, want %+v", got, before)
+				}
+				if s.beginSweep("claude") {
+					t.Error("a scheduled run can start next to the picked-up one")
+				}
+
+				f.host.set(func() { clear(f.host.containers) }) // podman run --rm
+				f.host.ended["block:session:1"] <- tt.code
 				waitEnded(t, s, "claude")
-			}
-
-			s, _, _ = f.start()
-			f.host.check(t, 1, 1)
-			f.checkFiles(runFileCount)
-			if got := f.record(s); got != before {
-				t.Errorf("picked-up run = %+v, want %+v", got, before)
-			}
-			if s.beginSweep("claude") {
-				t.Error("a scheduled run can start next to the picked-up one")
-			}
-
-			f.host.set(func() { clear(f.host.containers) }) // podman run --rm
-			f.host.ended["block:session:1"] <- tt.code
-			waitEnded(t, s, "claude")
-			if got := f.record(s); got.Status != tt.status || got.ExitCode != tt.code || got.Error != "" || got.FinishedAt == nil {
-				t.Errorf("record = %+v, want %s with exit code %d", got, tt.status, tt.code)
-			}
-			f.checkFiles(1) // its saved run
-			if log := f.log.String(); !strings.Contains(log, "picked-up run completed") || strings.Contains(log, "interrupted by a restart") {
-				t.Errorf("log = %s, want the run completed and not interrupted", log)
-			}
-			if !s.beginSweep("claude") {
-				t.Error("no scheduled run can start once the picked-up one is over")
-			}
+				if got := f.record(s); got.Status != tt.status || got.ExitCode != tt.code || got.Error != "" || got.FinishedAt == nil {
+					t.Errorf("record = %+v, want %s with exit code %d", got, tt.status, tt.code)
+				}
+				f.checkFiles(1) // its saved run
+				if log := f.log.String(); !strings.Contains(log, "picked-up run completed") || strings.Contains(log, "interrupted by a restart") {
+					t.Errorf("log = %s, want the run completed and not interrupted", log)
+				}
+				if !s.beginSweep("claude") {
+					t.Error("no scheduled run can start once the picked-up one is over")
+				}
+			})
 		})
 	}
 }
@@ -1145,42 +1154,44 @@ func TestPickUpRunThatEnded(t *testing.T) {
 	for _, keep := range []string{"10m", "0s"} {
 		keptOpen := keep != "0s"
 		t.Run("keepOpen="+keep, func(t *testing.T) {
-			f := newRestartFixture(t)
-			f.change = keepOpen(keep)
-			s, ctx, stop := f.start()
-			f.run(ctx, s, 7)
-			stop()
-			waitEnded(t, s, "claude")
-			f.host.set(func() {
-				clear(f.host.containers)
-				if !keptOpen {
-					// Rex closes the block, and the exit code is lost.
-					clear(f.host.ended)
+			synctest.Test(t, func(t *testing.T) {
+				f := newRestartFixture(t)
+				f.change = keepOpen(keep)
+				s, ctx, stop := f.start()
+				f.run(ctx, s, 7)
+				stop()
+				waitEnded(t, s, "claude")
+				f.host.set(func() {
+					clear(f.host.containers)
+					if !keptOpen {
+						// Rex closes the block, and the exit code is lost.
+						clear(f.host.ended)
+					}
+				})
+				if keptOpen {
+					f.host.ended["block:session:1"] <- 0
+				}
+
+				s, _, _ = f.start()
+				waitEnded(t, s, "claude")
+				got := f.record(s)
+				if keptOpen {
+					f.checkFiles(1) // its saved run
+					f.host.check(t, 1, 0)
+					if got.Status != "succeeded" {
+						t.Errorf("record = %+v, want succeeded", got)
+					}
+					return
+				}
+				f.host.check(t, 0, 0)
+				f.checkFiles(0)
+				if got.Status != "failed" || got.ExitCode != 0 || !strings.Contains(got.Error, "result unknown") {
+					t.Errorf("record = %+v, want failed with an unknown result", got)
+				}
+				if log := f.log.String(); !strings.Contains(log, "result unknown") {
+					t.Errorf("unknown result not logged: %s", log)
 				}
 			})
-			if keptOpen {
-				f.host.ended["block:session:1"] <- 0
-			}
-
-			s, _, _ = f.start()
-			waitEnded(t, s, "claude")
-			got := f.record(s)
-			if keptOpen {
-				f.checkFiles(1) // its saved run
-				f.host.check(t, 1, 0)
-				if got.Status != "succeeded" {
-					t.Errorf("record = %+v, want succeeded", got)
-				}
-				return
-			}
-			f.host.check(t, 0, 0)
-			f.checkFiles(0)
-			if got.Status != "failed" || got.ExitCode != 0 || !strings.Contains(got.Error, "result unknown") {
-				t.Errorf("record = %+v, want failed with an unknown result", got)
-			}
-			if log := f.log.String(); !strings.Contains(log, "result unknown") {
-				t.Errorf("unknown result not logged: %s", log)
-			}
 		})
 	}
 }
@@ -1215,151 +1226,157 @@ func TestPickUpRunSavedWithCloseAfter(t *testing.T) {
 }
 
 func TestPickUpClosesFinishedSession(t *testing.T) {
-	f := newRestartFixture(t)
-	f.poll = time.Millisecond
-	f.change = keepOpen("1ms")
-	s, ctx, stop := f.start()
-	f.run(ctx, s, 7)
-	stop()
-	waitEnded(t, s, "claude")
-	f.write("finish", runner.FinishFileName, "1")
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t) // keepOpen is 10m
+		f.poll = time.Second
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
+		f.write("finish", runner.FinishFileName, "1")
 
-	s, _, _ = f.start()
-	waitEnded(t, s, "claude")
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
-	if got := f.record(s); got.Status != "succeeded" {
-		t.Errorf("record = %+v, want succeeded", got)
-	}
+		s, _, _ = f.start()
+		time.Sleep(11 * time.Minute)
+		waitEnded(t, s, "claude")
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded", got)
+		}
+	})
 }
 
 const askedDraft = `{"question":"%s","options":["a","b"],"recommendation":1}`
 
 func TestPickUpPostsQuestion(t *testing.T) {
-	f := newRestartFixture(t)
-	f.poll = time.Millisecond
-	s, ctx, stop := f.start()
-	f.run(ctx, s, qIssue)
-	stop()
-	waitEnded(t, s, "claude")
-	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.poll = time.Second
+		s, ctx, stop := f.start()
+		f.run(ctx, s, qIssue)
+		stop()
+		waitEnded(t, s, "claude")
+		f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
 
-	s, _, _ = f.start()
-	waitEnded(t, s, "claude")
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
-	if got := f.record(s); got.Status != "succeeded" {
-		t.Errorf("record = %+v, want succeeded", got)
-	}
-	if posts := questionPosts(f.gh); len(posts) != 1 || !strings.Contains(posts[0], "Which one?") {
-		t.Errorf("posts = %q, want the question", posts)
-	}
+		s, _, _ = f.start()
+		time.Sleep(2 * f.poll) // to post the question, then to close the session
+		waitEnded(t, s, "claude")
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded", got)
+		}
+		if posts := questionPosts(f.gh); len(posts) != 1 || !strings.Contains(posts[0], "Which one?") {
+			t.Errorf("posts = %q, want the question", posts)
+		}
+	})
 }
 
 // The restart comes after the question was posted, and before its session was
 // closed.
 func TestPickUpRunThatAsked(t *testing.T) {
-	f := newRestartFixture(t)
-	posted := f.gh.Handled(http.MethodPost, qCommentsPath)
-	s, ctx, stop := f.start()
-	s.questionPoll = time.Millisecond // the runner's stays an hour
-	f.run(ctx, s, qIssue)
-	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
-	<-posted
-	for range 1000 {
-		if qs := s.Questions.List("claude"); len(qs) == 1 && qs[0].Posted() {
-			break
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, stop := f.start()
+		s.questionPoll = time.Minute // the runner's stays an hour
+		f.run(ctx, s, qIssue)
+		f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+		time.Sleep(s.questionPoll)
+		synctest.Wait()
+		if qs := s.Questions.List("claude"); len(qs) != 1 || !qs[0].Posted() {
+			t.Fatalf("questions before the restart = %+v, want one that's posted", qs)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	stop()
-	waitEnded(t, s, "claude")
+		stop()
+		waitEnded(t, s, "claude")
 
-	s, _, _ = f.start()
-	f.host.check(t, 1, 1)
-	f.host.ended["block:session:1"] <- 1
-	waitEnded(t, s, "claude")
-	if got := f.record(s); got.Status != "succeeded" {
-		t.Errorf("record = %+v, want succeeded", got)
-	}
-	if posts := questionPosts(f.gh); len(posts) != 1 {
-		t.Errorf("%d posts, want 1: %q", len(posts), posts)
-	}
+		s, _, _ = f.start()
+		f.host.check(t, 1, 1)
+		f.host.ended["block:session:1"] <- 1
+		waitEnded(t, s, "claude")
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded", got)
+		}
+		if posts := questionPosts(f.gh); len(posts) != 1 {
+			t.Errorf("%d posts, want 1: %q", len(posts), posts)
+		}
+	})
 }
 
 func TestPickUpNeverPostsToken(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, stop := f.start()
-	f.run(ctx, s, qIssue)
-	stop()
-	waitEnded(t, s, "claude")
-	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Is ghs_0123456789abcdefghijABCDEFGHIJ012345 right?"))
-	f.host.ended["block:session:1"] <- 0
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, stop := f.start()
+		f.run(ctx, s, qIssue)
+		stop()
+		waitEnded(t, s, "claude")
+		f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Is ghs_0123456789abcdefghijABCDEFGHIJ012345 right?"))
+		f.host.ended["block:session:1"] <- 0
 
-	s, _, _ = f.start()
-	waitEnded(t, s, "claude")
-	if posts := questionPosts(f.gh); len(posts) != 0 {
-		t.Errorf("posts = %q, want none", posts)
-	}
-	if log := f.log.String(); !strings.Contains(log, "contains the run's GitHub token") {
-		t.Errorf("refused question not logged: %s", log)
-	}
+		s, _, _ = f.start()
+		waitEnded(t, s, "claude")
+		if posts := questionPosts(f.gh); len(posts) != 0 {
+			t.Errorf("posts = %q, want none", posts)
+		}
+		if log := f.log.String(); !strings.Contains(log, "contains the run's GitHub token") {
+			t.Errorf("refused question not logged: %s", log)
+		}
+	})
 }
 
 func TestPickUpAudit(t *testing.T) {
-	f := newRestartFixture(t)
-	f.paths = true
-	s, ctx, stop := f.start()
-	f.run(ctx, s, 7)
-	stop()
-	waitEnded(t, s, "claude")
-	f.write("findings", githubpaths.FindingsFileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
-	f.host.ended["block:session:1"] <- 0
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.paths = true
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
+		f.write("findings", githubpaths.FindingsFileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
+		f.host.ended["block:session:1"] <- 0
 
-	s, _, _ = f.start()
-	waitEnded(t, s, "claude")
-	if got := f.record(s); got.Status != "succeeded" {
-		t.Errorf("record = %+v, want succeeded", got)
-	}
-	st, err := githubpaths.OpenStore(githubpaths.PathsFile(f.stateDir(), "claude"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" || got.Commit != "commit-1" {
-		t.Errorf("audit = %+v, %t, want tree abc from commit-1: %s", got, ok, f.log.String())
-	}
+		s, _, _ = f.start()
+		waitEnded(t, s, "claude")
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded", got)
+		}
+		st, err := githubpaths.OpenStore(githubpaths.PathsFile(f.stateDir(), "claude"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" || got.Commit != "commit-1" {
+			t.Errorf("audit = %+v, %t, want tree abc from commit-1: %s", got, ok, f.log.String())
+		}
+	})
 }
 
 func TestPickUpCountsTTLFromStart(t *testing.T) {
-	f := newRestartFixture(t) // ttl is 1h
-	s, ctx, stop := f.start()
-	f.run(ctx, s, 7)
-	stop()
-	waitEnded(t, s, "claude")
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t) // ttl is 1h
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
 
-	f.openedAgo(50 * time.Minute)
-	f.host.set(func() { f.host.waitedFor = 0 })
-	s, _, stop = f.start()
-	var got time.Duration
-	for range 1000 {
+		f.openedAgo(50 * time.Minute)
+		f.host.set(func() { f.host.waitedFor = 0 })
+		s, _, stop = f.start()
+		var got time.Duration
+		synctest.Wait()
 		f.host.set(func() { got = f.host.waitedFor })
-		if got != 0 {
-			break
+		if got != 10*time.Minute {
+			t.Errorf("waits for %s, want the 10m that are left", got)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	if got <= 9*time.Minute || got > 10*time.Minute {
-		t.Errorf("waits for %s, want the 10m that are left", got)
-	}
-	stop()
-	waitEnded(t, s, "claude")
+		stop()
+		waitEnded(t, s, "claude")
 
-	f.openedAgo(2 * time.Hour)
-	s, _, _ = f.start()
-	waitEnded(t, s, "claude")
-	if got := f.record(s); got.Status != "failed" || got.ExitCode != 1 {
-		t.Errorf("record = %+v, want failed with exit code 1", got)
-	}
+		f.openedAgo(2 * time.Hour)
+		s, _, _ = f.start()
+		time.Sleep(time.Second) // the shortest wait a picked-up run gets
+		waitEnded(t, s, "claude")
+		if got := f.record(s); got.Status != "failed" || got.ExitCode != 1 {
+			t.Errorf("record = %+v, want failed with exit code 1", got)
+		}
+	})
 }
 
 func TestPickUpInteractive(t *testing.T) {
@@ -1419,63 +1436,69 @@ func TestPickUpInteractive(t *testing.T) {
 }
 
 func TestPickUpUnknownAgent(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, stop := f.start()
-	f.run(ctx, s, 7)
-	stop()
-	waitEnded(t, s, "claude")
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
 
-	f.noAgents = true
-	f.start()
-	f.host.check(t, 0, 0)
-	f.checkFiles(0)
-	if log := f.log.String(); !strings.Contains(log, "run interrupted by a restart") || !strings.Contains(log, `unknown agent \"claude\"`) {
-		t.Errorf("interrupted run not logged with its reason: %s", log)
-	}
+		f.noAgents = true
+		f.start()
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+		if log := f.log.String(); !strings.Contains(log, "run interrupted by a restart") || !strings.Contains(log, `unknown agent \"claude\"`) {
+			t.Errorf("interrupted run not logged with its reason: %s", log)
+		}
+	})
 }
 
 func TestPickUpOutdatedAgent(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, stop := f.start()
-	f.run(ctx, s, 7)
-	stop()
-	waitEnded(t, s, "claude")
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
 
-	f.outdated = true
-	s, ctx, _ = f.start()
-	if !s.isRunning("claude") {
-		t.Error("run not picked up")
-	}
-	if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude"}); !errors.Is(err, errUnknownAgent) {
-		t.Errorf("Dispatch() err = %v, want %v", err, errUnknownAgent)
-	}
-	f.host.ended["block:session:1"] <- 0
-	waitEnded(t, s, "claude")
-	if got := f.record(s); got.Status != "succeeded" {
-		t.Errorf("record = %+v, want succeeded", got)
-	}
+		f.outdated = true
+		s, ctx, _ = f.start()
+		if !s.isRunning("claude") {
+			t.Error("run not picked up")
+		}
+		if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude"}); !errors.Is(err, errUnknownAgent) {
+			t.Errorf("Dispatch() err = %v, want %v", err, errUnknownAgent)
+		}
+		f.host.ended["block:session:1"] <- 0
+		waitEnded(t, s, "claude")
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded", got)
+		}
+	})
 }
 
 func TestPickUpOnceRexAnswers(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	f.host.set(func() { f.host.failLs = true })
-	s, ctx, _ = f.start()
-	s.checkRuns(ctx)
-	f.host.check(t, 1, 1)
-	if !s.held("claude", "issue-7") {
-		t.Error("an issue whose agent may still be working isn't held")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.host.set(func() { f.host.failLs = true })
+		s, ctx, _ = f.start()
+		s.checkRuns(ctx)
+		f.host.check(t, 1, 1)
+		if !s.held("claude", "issue-7") {
+			t.Error("an issue whose agent may still be working isn't held")
+		}
 
-	f.host.set(func() { f.host.failLs = false })
-	s.checkRuns(ctx)
-	if s.held("claude", "issue-7") || !s.isRunning("claude") {
-		t.Error("run not picked up")
-	}
-	f.host.ended["block:session:1"] <- 0
-	waitEnded(t, s, "claude")
-	if got := f.record(s); got.Status != "succeeded" {
-		t.Errorf("record = %+v, want succeeded", got)
-	}
+		f.host.set(func() { f.host.failLs = false })
+		s.checkRuns(ctx)
+		if s.held("claude", "issue-7") || !s.isRunning("claude") {
+			t.Error("run not picked up")
+		}
+		f.host.ended["block:session:1"] <- 0
+		waitEnded(t, s, "claude")
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded", got)
+		}
+	})
 }

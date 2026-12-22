@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -106,103 +107,105 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 	return s
 }
 
-// waitEnded waits until no run of agent is going.
+// waitEnded waits until every goroutine is blocked, without moving the clock,
+// and fails if a run of agent is still going.
 func waitEnded(t *testing.T, s *Server, agent string) {
 	t.Helper()
-	for range 500 {
-		if !s.isRunning(agent) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	synctest.Wait()
+	if s.isRunning(agent) {
+		t.Fatal("run didn't end")
 	}
-	t.Fatal("run didn't end")
 }
 
 func TestInteractiveResume(t *testing.T) {
-	r := &terminalRunner{}
-	s := newInteractiveServer(t, r)
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		r := &terminalRunner{}
+		s := newInteractiveServer(t, r)
+		ctx := t.Context()
 
-	rec, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec.Status != "running" || rec.SessionID != "session:1" || rec.Repo != "example/app" {
-		t.Errorf("record = %+v", rec)
-	}
-	first := r.last()
-	if first.FinishDir != "" || first.KeepOpen != 0 || first.TTL != 4*time.Hour {
-		t.Errorf("finish %q, keepOpen %v, ttl %v", first.FinishDir, first.KeepOpen, first.TTL)
-	}
+		rec, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Status != "running" || rec.SessionID != "session:1" || rec.Repo != "example/app" {
+			t.Errorf("record = %+v", rec)
+		}
+		first := r.last()
+		if first.FinishDir != "" || first.KeepOpen != 0 || first.TTL != 4*time.Hour {
+			t.Errorf("finish %q, keepOpen %v, ttl %v", first.FinishDir, first.KeepOpen, first.TTL)
+		}
 
-	// Still open: resuming goes back to it.
-	again, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Resume: "fix"})
-	if err != nil || again.SessionID != "session:1" || len(r.reqs) != 1 {
-		t.Fatalf("resume while open = %+v, %v, %d runs", again, err, len(r.reqs))
-	}
+		// Still open: resuming goes back to it.
+		again, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Resume: "fix"})
+		if err != nil || again.SessionID != "session:1" || len(r.reqs) != 1 {
+			t.Fatalf("resume while open = %+v, %v, %d runs", again, err, len(r.reqs))
+		}
 
-	// Leave uncommitted work and a conversation, then exit.
-	draft := filepath.Join(first.WorkDir, "draft.txt")
-	if err := os.WriteFile(draft, []byte("wip"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	firstTr, ok := mountAt(first, "/root/.claude/projects")
-	if !ok {
-		t.Fatalf("first run missing transcript mount: %+v", first.Mounts)
-	}
-	chat := filepath.Join(firstTr.HostPath, "-work")
-	if err := os.Mkdir(chat, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(chat, "1.jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r.exit("session:1")
-	waitEnded(t, s, "claude")
+		// Leave uncommitted work and a conversation, then exit.
+		draft := filepath.Join(first.WorkDir, "draft.txt")
+		if err := os.WriteFile(draft, []byte("wip"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		firstTr, ok := mountAt(first, "/root/.claude/projects")
+		if !ok {
+			t.Fatalf("first run missing transcript mount: %+v", first.Mounts)
+		}
+		chat := filepath.Join(firstTr.HostPath, "-work")
+		if err := os.Mkdir(chat, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(chat, "1.jsonl"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.exit("session:1")
+		waitEnded(t, s, "claude")
 
-	// A run by hand must not replace the clone.
-	if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Repo: "example/app", Label: "fix"}); !errors.Is(err, errInvalidRequest) {
-		t.Errorf("run with the session's label = %v, want errInvalidRequest", err)
-	}
+		// A run by hand must not replace the clone.
+		if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Repo: "example/app", Label: "fix"}); !errors.Is(err, errInvalidRequest) {
+			t.Errorf("run with the session's label = %v, want errInvalidRequest", err)
+		}
 
-	back, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Resume: "fix"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := r.last()
-	secondTr, ok := mountAt(second, "/root/.claude/projects")
-	if !ok || back.SessionID != "session:2" || second.WorkDir != first.WorkDir || secondTr.HostPath != firstTr.HostPath {
-		t.Errorf("resumed %+v in %s with %+v", back, second.WorkDir, secondTr)
-	}
-	if second.ContainerName == first.ContainerName {
-		t.Errorf("both runs have container %s", first.ContainerName)
-	}
-	if !slices.Contains(second.Command, "--continue") || slices.Contains(first.Command, "--continue") {
-		t.Errorf("commands = %v, then %v", first.Command, second.Command)
-	}
-	if b, err := os.ReadFile(draft); err != nil || string(b) != "wip" {
-		t.Errorf("draft = %q, %v", b, err)
-	}
-	r.exit("session:2")
-	waitEnded(t, s, "claude")
+		back, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Resume: "fix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := r.last()
+		secondTr, ok := mountAt(second, "/root/.claude/projects")
+		if !ok || back.SessionID != "session:2" || second.WorkDir != first.WorkDir || secondTr.HostPath != firstTr.HostPath {
+			t.Errorf("resumed %+v in %s with %+v", back, second.WorkDir, secondTr)
+		}
+		if second.ContainerName == first.ContainerName {
+			t.Errorf("both runs have container %s", first.ContainerName)
+		}
+		if !slices.Contains(second.Command, "--continue") || slices.Contains(first.Command, "--continue") {
+			t.Errorf("commands = %v, then %v", first.Command, second.Command)
+		}
+		if b, err := os.ReadFile(draft); err != nil || string(b) != "wip" {
+			t.Errorf("draft = %q, %v", b, err)
+		}
+		r.exit("session:2")
+		waitEnded(t, s, "claude")
+	})
 }
 
 func TestInteractiveResumeAfterRestart(t *testing.T) {
-	r := &terminalRunner{}
-	s := newInteractiveServer(t, r)
-	if _, err := s.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"}); err != nil {
-		t.Fatal(err)
-	}
-	restarted := newTestServer(t, s.Config.StateDir, "claude", s.Config.Agents["claude"])
-	restarted.Runner = r
-	restarted.SessionOpen = r.sessionOpen
-	restarted.Worktrees = &worktree.Manager{Root: s.Config.WorkDir}
-	rec, err := restarted.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Resume: "fix"})
-	if err != nil || rec.SessionID != "session:1" || rec.Status != "running" || len(r.reqs) != 1 {
-		t.Errorf("resume = %+v, %v, %d runs", rec, err, len(r.reqs))
-	}
-	r.exit("session:1")
-	waitEnded(t, s, "claude")
+	synctest.Test(t, func(t *testing.T) {
+		r := &terminalRunner{}
+		s := newInteractiveServer(t, r)
+		if _, err := s.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"}); err != nil {
+			t.Fatal(err)
+		}
+		restarted := newTestServer(t, s.Config.StateDir, "claude", s.Config.Agents["claude"])
+		restarted.Runner = r
+		restarted.SessionOpen = r.sessionOpen
+		restarted.Worktrees = &worktree.Manager{Root: s.Config.WorkDir}
+		rec, err := restarted.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Resume: "fix"})
+		if err != nil || rec.SessionID != "session:1" || rec.Status != "running" || len(r.reqs) != 1 {
+			t.Errorf("resume = %+v, %v, %d runs", rec, err, len(r.reqs))
+		}
+		r.exit("session:1")
+		waitEnded(t, s, "claude")
+	})
 }
 
 func TestInteractiveNotStarted(t *testing.T) {
@@ -253,61 +256,55 @@ func TestInteractiveRefused(t *testing.T) {
 }
 
 func TestInteractiveHTTP(t *testing.T) {
-	r := &terminalRunner{}
-	s := newInteractiveServer(t, r)
-	w := httptest.NewRecorder()
-	s.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/interactive", strings.NewReader(`{"agent":"claude","repo":"app"}`)))
-	var rec RunRecord
-	if err := json.Unmarshal(w.Body.Bytes(), &rec); err != nil || w.Code != 200 || rec.SessionID != "session:1" || !strings.HasPrefix(rec.Label, "claude-") {
-		t.Errorf("response = %d %+v, %v", w.Code, rec, err)
-	}
-	r.exit("session:1")
-	waitEnded(t, s, "claude")
+	synctest.Test(t, func(t *testing.T) {
+		r := &terminalRunner{}
+		s := newInteractiveServer(t, r)
+		w := httptest.NewRecorder()
+		s.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/interactive", strings.NewReader(`{"agent":"claude","repo":"app"}`)))
+		var rec RunRecord
+		if err := json.Unmarshal(w.Body.Bytes(), &rec); err != nil || w.Code != 200 || rec.SessionID != "session:1" || !strings.HasPrefix(rec.Label, "claude-") {
+			t.Errorf("response = %d %+v, %v", w.Code, rec, err)
+		}
+		r.exit("session:1")
+		waitEnded(t, s, "claude")
+	})
 }
 
 func TestPruneInteractive(t *testing.T) {
-	r := &terminalRunner{}
-	s := newInteractiveServer(t, r)
-	now := time.Now()
-	s.now = func() time.Time { return now }
-	ctx := t.Context()
-	for _, label := range []string{"done", "open"} {
-		if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Repo: "app", Label: label}); err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		r := &terminalRunner{}
+		s := newInteractiveServer(t, r)
+		ctx := t.Context()
+		for _, label := range []string{"done", "open"} {
+			if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Repo: "app", Label: label}); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	r.exit("session:1")
-	for range 500 {
-		s.mu.Lock()
-		n := s.running["claude"]
-		s.mu.Unlock()
-		if n == 1 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		r.exit("session:1")
+		synctest.Wait()
 
-	labels := func() []string {
-		var out []string
-		for _, is := range s.listInteractive(ctx) {
-			out = append(out, is.Label)
+		labels := func() []string {
+			var out []string
+			for _, is := range s.listInteractive(ctx) {
+				out = append(out, is.Label)
+			}
+			slices.Sort(out)
+			return out
 		}
-		slices.Sort(out)
-		return out
-	}
-	now = now.Add(interactiveRetention)
-	s.PruneInteractive(ctx)
-	if got := labels(); !slices.Equal(got, []string{"done", "open"}) {
-		t.Errorf("within the retention: %v", got)
-	}
-	now = now.Add(time.Second)
-	s.PruneInteractive(ctx)
-	if got := labels(); !slices.Equal(got, []string{"open"}) {
-		t.Errorf("after the retention: %v, want [open]", got)
-	}
-	if _, err := os.Stat(filepath.Join(s.Config.WorkDir, "claude", "done")); !os.IsNotExist(err) {
-		t.Errorf("clone is still there: %v", err)
-	}
-	r.exit("session:2")
-	waitEnded(t, s, "claude")
+		time.Sleep(interactiveRetention)
+		s.PruneInteractive(ctx)
+		if got := labels(); !slices.Equal(got, []string{"done", "open"}) {
+			t.Errorf("within the retention: %v", got)
+		}
+		time.Sleep(time.Second)
+		s.PruneInteractive(ctx)
+		if got := labels(); !slices.Equal(got, []string{"open"}) {
+			t.Errorf("after the retention: %v, want [open]", got)
+		}
+		if _, err := os.Stat(filepath.Join(s.Config.WorkDir, "claude", "done")); !os.IsNotExist(err) {
+			t.Errorf("clone is still there: %v", err)
+		}
+		r.exit("session:2")
+		waitEnded(t, s, "claude")
+	})
 }

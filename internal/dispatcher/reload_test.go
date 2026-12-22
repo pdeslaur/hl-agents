@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -166,7 +167,7 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 		{
 			name: "change schedule",
 			updated: map[string]fleet.Agent{
-				"a": {CLIs: []fleet.CLI{{Image: "v2"}}, TTL: "10m", Schedule: "10ms"},
+				"a": {CLIs: []fleet.CLI{{Image: "v2"}}, TTL: "10m", Schedule: "5m"},
 			},
 			expectSecond: true,
 		},
@@ -184,175 +185,190 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
 
-			br := newBlockingRunner()
-			agent := testAgent()
-			agent.CLIs[0].Image = "v1"
-			agent.Schedule = "20ms"
-			srv := newTestServer(t, t.TempDir(), "a", agent)
-			srv.Runner = br
-			// A run may still be ending when the test's folder is removed.
-			srv.Config.StateDir, srv.Quotas = "", nil
-			srv.StartScheduler(ctx)
+				br := newBlockingRunner()
+				agent := testAgent()
+				agent.CLIs[0].Image = "v1"
+				agent.Schedule = "10m"
+				srv := newTestServer(t, t.TempDir(), "a", agent)
+				srv.Runner = br
+				// A run may still be ending when the test's folder is removed.
+				srv.Config.StateDir, srv.Quotas = "", nil
+				srv.StartScheduler(ctx)
 
-			var runCtx context.Context
-			select {
-			case runCtx = <-br.started:
-			case <-time.After(2 * time.Second):
-				t.Fatal("first scheduled run never started")
-			}
-
-			srv.UpdateAgents(ctx, tc.updated)
-
-			// Wait past the new/old interval while the first run is still blocked.
-			time.Sleep(50 * time.Millisecond)
-			if err := runCtx.Err(); err != nil {
-				t.Fatalf("in-flight run context was cancelled after UpdateAgents: %v", err)
-			}
-			if calls, maxC, _ := br.stats(); calls != 1 || maxC != 1 {
-				t.Fatalf("while first run blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
-			}
-
-			close(br.release)
-			select {
-			case <-br.finished:
-			case <-time.After(2 * time.Second):
-				t.Fatal("first scheduled run never finished")
-			}
-
-			if tc.expectSecond {
+				time.Sleep(10 * time.Minute)
+				synctest.Wait()
+				var runCtx context.Context
 				select {
-				case <-br.started:
-				case <-time.After(2 * time.Second):
-					t.Fatal("second scheduled run never started under new schedule")
+				case runCtx = <-br.started:
+				default:
+					t.Fatal("first scheduled run never started")
 				}
+
+				srv.UpdateAgents(ctx, tc.updated)
+
+				// Wait past the new/old interval while the first run is still blocked.
+				time.Sleep(30 * time.Minute)
+				synctest.Wait()
+				if err := runCtx.Err(); err != nil {
+					t.Fatalf("in-flight run context was cancelled after UpdateAgents: %v", err)
+				}
+				if calls, maxC, _ := br.stats(); calls != 1 || maxC != 1 {
+					t.Fatalf("while first run blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
+				}
+
+				close(br.release)
+				synctest.Wait()
 				select {
 				case <-br.finished:
-				case <-time.After(2 * time.Second):
-					t.Fatal("second scheduled run never finished")
+				default:
+					t.Fatal("first scheduled run never finished")
 				}
-				cancel()
 
-				calls, maxC, images := br.stats()
-				if maxC != 1 {
-					t.Fatalf("maxConcurrent = %d, want 1", maxC)
-				}
-				if calls < 2 || images[0] != "v1" || images[1] != "v2" {
-					t.Fatalf("images = %v, want [v1 v2 ...]", images)
-				}
-			} else {
-				deadline := time.Now().Add(2 * time.Second)
-				for srv.isRunning("a") {
-					if time.Now().After(deadline) {
-						t.Fatal("first run still marked running")
+				if tc.expectSecond {
+					time.Sleep(5 * time.Minute)
+					synctest.Wait()
+					select {
+					case <-br.started:
+					default:
+						t.Fatal("second scheduled run never started under new schedule")
 					}
-					time.Sleep(5 * time.Millisecond)
-				}
-				time.Sleep(50 * time.Millisecond)
-				cancel()
-				if calls, maxC, images := br.stats(); calls != 1 || maxC != 1 || images[0] != "v1" {
-					t.Fatalf("after removal: calls=%d maxConcurrent=%d images=%v, want 1, 1, [v1]", calls, maxC, images)
-				}
-			}
+					select {
+					case <-br.finished:
+					default:
+						t.Fatal("second scheduled run never finished")
+					}
+					cancel()
 
-			srv.mu.Lock()
-			firstStatus := srv.runs[0].Status
-			srv.mu.Unlock()
-			if firstStatus != "succeeded" {
-				t.Fatalf("first run status = %q, want succeeded", firstStatus)
-			}
+					calls, maxC, images := br.stats()
+					if maxC != 1 {
+						t.Fatalf("maxConcurrent = %d, want 1", maxC)
+					}
+					if calls < 2 || images[0] != "v1" || images[1] != "v2" {
+						t.Fatalf("images = %v, want [v1 v2 ...]", images)
+					}
+				} else {
+					waitEnded(t, srv, "a")
+					time.Sleep(30 * time.Minute)
+					synctest.Wait()
+					cancel()
+					if calls, maxC, images := br.stats(); calls != 1 || maxC != 1 || images[0] != "v1" {
+						t.Fatalf("after removal: calls=%d maxConcurrent=%d images=%v, want 1, 1, [v1]", calls, maxC, images)
+					}
+				}
+
+				srv.mu.Lock()
+				firstStatus := srv.runs[0].Status
+				srv.mu.Unlock()
+				if firstStatus != "succeeded" {
+					t.Fatalf("first run status = %q, want succeeded", firstStatus)
+				}
+			})
 		})
 	}
 }
 
 func TestSchedulerShutdownCancelsRunningScheduledRun(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
 
-	br := newBlockingRunner()
-	agent := testAgent()
-	agent.CLIs[0].Image = "v1"
-	agent.Schedule = "20ms"
-	srv := newTestServer(t, t.TempDir(), "a", agent)
-	srv.Runner = br
-	// A run may still be ending when the test's folder is removed.
-	srv.Config.StateDir, srv.Quotas = "", nil
-	srv.StartScheduler(ctx)
+		br := newBlockingRunner()
+		agent := testAgent()
+		agent.CLIs[0].Image = "v1"
+		agent.Schedule = "10m"
+		srv := newTestServer(t, t.TempDir(), "a", agent)
+		srv.Runner = br
+		// A run may still be ending when the test's folder is removed.
+		srv.Config.StateDir, srv.Quotas = "", nil
+		srv.StartScheduler(ctx)
 
-	var runCtx context.Context
-	select {
-	case runCtx = <-br.started:
-	case <-time.After(2 * time.Second):
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		var runCtx context.Context
+		select {
+		case runCtx = <-br.started:
+		default:
+			cancel()
+			t.Fatal("scheduled run never started")
+		}
+
 		cancel()
-		t.Fatal("scheduled run never started")
-	}
-
-	cancel()
-	select {
-	case <-runCtx.Done():
-	case <-time.After(2 * time.Second):
-		t.Fatal("in-flight run context was not cancelled on scheduler shutdown")
-	}
-	select {
-	case <-br.finished:
-	case <-time.After(2 * time.Second):
-		t.Fatal("scheduled run did not exit after shutdown")
-	}
+		synctest.Wait()
+		select {
+		case <-runCtx.Done():
+		default:
+			t.Fatal("in-flight run context was not cancelled on scheduler shutdown")
+		}
+		select {
+		case <-br.finished:
+		default:
+			t.Fatal("scheduled run did not exit after shutdown")
+		}
+	})
 }
 
 func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 
-	bs := &blockingSource{
-		entered: make(chan context.Context, 8),
-		release: make(chan struct{}),
-	}
-	agent := testAgent()
-	agent.CLIs[0].Image = "v1"
-	agent.Schedule = "20ms"
-	agent.Prompt = "do work"
-	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}}
-	srv := newTestServer(t, t.TempDir(), "a", agent)
-	srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil }
-	srv.StartScheduler(ctx)
+		bs := &blockingSource{
+			entered: make(chan context.Context, 8),
+			release: make(chan struct{}),
+		}
+		agent := testAgent()
+		agent.CLIs[0].Image = "v1"
+		agent.Schedule = "10m"
+		agent.Prompt = "do work"
+		agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}}
+		srv := newTestServer(t, t.TempDir(), "a", agent)
+		srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil }
+		srv.StartScheduler(ctx)
 
-	var pollCtx context.Context
-	select {
-	case pollCtx = <-bs.entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("first trigger poll never started")
-	}
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		var pollCtx context.Context
+		select {
+		case pollCtx = <-bs.entered:
+		default:
+			t.Fatal("first trigger poll never started")
+		}
 
-	// Change schedule while the first sweep is still polling its trigger.
-	srv.UpdateAgents(ctx, map[string]fleet.Agent{
-		"a": {
-			CLIs:     []fleet.CLI{{Image: "v2"}},
-			TTL:      "10m",
-			Schedule: "10ms",
-			Prompt:   "do work",
-			Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
-		},
+		// Change schedule while the first sweep is still polling its trigger.
+		srv.UpdateAgents(ctx, map[string]fleet.Agent{
+			"a": {
+				CLIs:     []fleet.CLI{{Image: "v2"}},
+				TTL:      "10m",
+				Schedule: "5m",
+				Prompt:   "do work",
+				Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
+			},
+		})
+
+		time.Sleep(30 * time.Minute)
+		synctest.Wait()
+		if err := pollCtx.Err(); err != nil {
+			t.Fatalf("trigger poll context was cancelled after UpdateAgents: %v", err)
+		}
+		if calls, maxC := bs.stats(); calls != 1 || maxC != 1 {
+			t.Fatalf("while poll blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
+		}
+
+		close(bs.release)
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		select {
+		case <-bs.entered:
+		default:
+			t.Fatal("next trigger poll never started under new schedule")
+		}
+		cancel()
+
+		if _, maxC := bs.stats(); maxC != 1 {
+			t.Fatalf("maxConcurrent trigger polls = %d, want 1", maxC)
+		}
 	})
-
-	time.Sleep(50 * time.Millisecond)
-	if err := pollCtx.Err(); err != nil {
-		t.Fatalf("trigger poll context was cancelled after UpdateAgents: %v", err)
-	}
-	if calls, maxC := bs.stats(); calls != 1 || maxC != 1 {
-		t.Fatalf("while poll blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
-	}
-
-	close(bs.release)
-	select {
-	case <-bs.entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("next trigger poll never started under new schedule")
-	}
-	cancel()
-
-	if _, maxC := bs.stats(); maxC != 1 {
-		t.Fatalf("maxConcurrent trigger polls = %d, want 1", maxC)
-	}
 }

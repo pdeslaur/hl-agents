@@ -156,9 +156,6 @@ type RexKrunRunner struct {
 	// Poll is how often a run's finish folder and tab are checked,
 	// defaultPoll when zero.
 	Poll time.Duration
-	// Now is the clock that times the run and the wait before closing, time.Now
-	// when nil.
-	Now func() time.Time
 
 	// groups is held while a tab of a group opens or closes.
 	groups sync.Mutex
@@ -251,7 +248,7 @@ func (r *RexKrunRunner) Wait(ctx context.Context, tab Tab, req RunRequest) (RunR
 		BlockID:   tab.BlockID,
 	}
 	var waitErr error
-	started := r.now()
+	started := time.Now()
 	if req.FinishDir != "" || req.Close != nil {
 		res.Closed, waitErr = r.waitOrClose(ctx, tab, req)
 	} else {
@@ -260,7 +257,7 @@ func (r *RexKrunRunner) Wait(ctx context.Context, tab Tab, req RunRequest) (RunR
 	res.ExitCode = rex.ExitCode(waitErr)
 	res.Exited = !res.Closed && rex.Exited(waitErr)
 	res.TimedOut = !res.Closed && !res.Exited &&
-		(req.TTL > 0 && r.now().Sub(started) >= req.TTL || errors.Is(ctx.Err(), context.DeadlineExceeded))
+		(req.TTL > 0 && time.Since(started) >= req.TTL || errors.Is(ctx.Err(), context.DeadlineExceeded))
 	r.end(ctx, tab, req, res)
 	if res.Closed {
 		return res, nil
@@ -416,7 +413,7 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, tab Tab, req RunRequest
 			return false, err
 		case <-ticker.C:
 		}
-		if !closeNow(req.Close) && (watch == nil || !watch.due(r.now())) {
+		if !closeNow(req.Close) && (watch == nil || !watch.due(time.Now())) {
 			continue
 		}
 		if err := r.CloseTab(ctx, tab); err != nil {
@@ -556,13 +553,6 @@ func (r *RexKrunRunner) execFn() ExecFunc {
 		return r.Exec
 	}
 	return defaultExec
-}
-
-func (r *RexKrunRunner) now() time.Time {
-	if r.Now != nil {
-		return r.Now()
-	}
-	return time.Now()
 }
 
 func (r *RexKrunRunner) rex() rex.Client {

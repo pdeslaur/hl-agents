@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -496,24 +497,9 @@ func (f *fakeRex) exec(ctx context.Context, name string, args ...string) ([]byte
 	return nil, 1, errors.New("unexpected call")
 }
 
-// fakeClock moves ahead by step each time it's read.
-type fakeClock struct {
-	mu   sync.Mutex
-	t    time.Time
-	step time.Duration
-}
-
-func (c *fakeClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(c.step)
-	return c.t
-}
-
 func finishRun(t *testing.T, f *fakeRex, dir string) (RunResult, error) {
 	t.Helper()
-	clock := &fakeClock{t: time.Unix(1_700_000_000, 0), step: 10 * time.Second}
-	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond, Now: clock.now}
+	r := &RexKrunRunner{Exec: f.exec}
 	return r.Run(context.Background(), RunRequest{
 		Label:     "x",
 		Image:     "img",
@@ -536,51 +522,52 @@ func writeFinished(t *testing.T, dir string) {
 }
 
 func TestRexKrunRunnerClosesFinishedSession(t *testing.T) {
-	f := newFakeRex()
-	dir := t.TempDir()
-	writeFinished(t, dir)
-	res, err := finishRun(t, f, dir)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if !res.Closed {
-		t.Errorf("result = %+v, want closed", res)
-	}
-	if n := f.count("kill"); n != 1 {
-		t.Errorf("kills = %d, want 1", n)
-	}
-	args := f.calls[0]
-	want := dir + ":" + FinishGuestDir + ":Z"
-	if i := slices.Index(args, want); i < 1 || args[i-1] != "-v" {
-		t.Errorf("missing finish mount %q: %v", want, args)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeRex()
+		dir := t.TempDir()
+		writeFinished(t, dir)
+		res, err := finishRun(t, f, dir)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if !res.Closed {
+			t.Errorf("result = %+v, want closed", res)
+		}
+		if n := f.count("kill"); n != 1 {
+			t.Errorf("kills = %d, want 1", n)
+		}
+		args := f.calls[0]
+		want := dir + ":" + FinishGuestDir + ":Z"
+		if i := slices.Index(args, want); i < 1 || args[i-1] != "-v" {
+			t.Errorf("missing finish mount %q: %v", want, args)
+		}
+	})
 }
 
 func TestRexKrunRunnerNeverClosesWorkingAgent(t *testing.T) {
-	f := newFakeRex()
-	go func() {
-		for f.count("wait") == 0 {
-			time.Sleep(time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeRex()
+		go func() {
+			time.Sleep(time.Hour)
+			if f.count("kill") != 0 {
+				t.Error("closed an agent that never finished")
+			}
+			close(f.exit)
+		}()
+		res, err := finishRun(t, f, t.TempDir())
+		if err != nil || res.Closed || res.ExitCode != 0 {
+			t.Fatalf("Run = %+v, %v", res, err)
 		}
-		time.Sleep(50 * time.Millisecond)
-		if f.count("kill") != 0 {
-			t.Error("closed an agent that never finished")
+		if n := f.count("kill"); n != 0 {
+			t.Errorf("kills = %d, want 0, as the caller closes the session later: %v", n, f.calls)
 		}
-		close(f.exit)
-	}()
-	res, err := finishRun(t, f, t.TempDir())
-	if err != nil || res.Closed || res.ExitCode != 0 {
-		t.Fatalf("Run = %+v, %v", res, err)
-	}
-	if n := f.count("kill"); n != 0 {
-		t.Errorf("kills = %d, want 0, as the caller closes the session later: %v", n, f.calls)
-	}
+	})
 }
 
 func TestRexKrunRunnerLeavesExitedSessionOpen(t *testing.T) {
 	f := newFakeRex()
 	close(f.exit)
-	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
+	r := &RexKrunRunner{Exec: f.exec}
 	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: time.Minute})
 	if err != nil || res.Closed || f.count("kill") != 0 {
 		t.Fatalf("Run = %+v, %v; want it left open", res, err)
@@ -588,43 +575,47 @@ func TestRexKrunRunnerLeavesExitedSessionOpen(t *testing.T) {
 }
 
 func TestRexKrunRunnerClosesFinishedSessionRightAway(t *testing.T) {
-	f := newFakeRex()
-	dir := t.TempDir()
-	writeFinished(t, dir)
-	now := time.Unix(0, 0)
-	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond, Now: func() time.Time { return now }}
-	res, err := r.Run(t.Context(), RunRequest{Label: "x", Image: "img", FinishDir: dir})
-	if err != nil || !res.Closed {
-		t.Fatalf("Run = %+v, %v; want closed with no time passed", res, err)
-	}
-	if slices.Contains(f.calls[0], "--keep-open") {
-		t.Errorf("rex new = %q, want no --keep-open", f.calls[0])
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeRex()
+		dir := t.TempDir()
+		writeFinished(t, dir)
+		r := &RexKrunRunner{Exec: f.exec}
+		started := time.Now()
+		res, err := r.Run(t.Context(), RunRequest{Label: "x", Image: "img", FinishDir: dir})
+		if err != nil || !res.Closed {
+			t.Fatalf("Run = %+v, %v; want closed", res, err)
+		}
+		if took := time.Since(started); took != defaultPoll {
+			t.Errorf("closed after %v, want at the first check, after %v", took, defaultPoll)
+		}
+		if slices.Contains(f.calls[0], "--keep-open") {
+			t.Errorf("rex new = %q, want no --keep-open", f.calls[0])
+		}
+	})
 }
 
 // TestRexKrunRunnerClosesOnRequest closes the session as soon as Close is
 // closed, even with no finish folder, and not before.
 func TestRexKrunRunnerClosesOnRequest(t *testing.T) {
-	f := newFakeRex()
-	stop := make(chan struct{})
-	go func() {
-		for f.count("wait") == 0 {
-			time.Sleep(time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeRex()
+		stop := make(chan struct{})
+		go func() {
+			time.Sleep(time.Hour)
+			if f.count("kill") != 0 {
+				t.Error("closed before Close was closed")
+			}
+			close(stop)
+		}()
+		r := &RexKrunRunner{Exec: f.exec}
+		res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", Close: stop})
+		if err != nil || !res.Closed {
+			t.Fatalf("Run = %+v, %v; want closed", res, err)
 		}
-		time.Sleep(20 * time.Millisecond)
-		if f.count("kill") != 0 {
-			t.Error("closed before Close was closed")
+		if n := f.count("kill"); n != 1 {
+			t.Errorf("kills = %d, want 1", n)
 		}
-		close(stop)
-	}()
-	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
-	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", Close: stop})
-	if err != nil || !res.Closed {
-		t.Fatalf("Run = %+v, %v; want closed", res, err)
-	}
-	if n := f.count("kill"); n != 1 {
-		t.Errorf("kills = %d, want 1", n)
-	}
+	})
 }
 
 func TestRexKrunRunnerNotStarted(t *testing.T) {
@@ -821,41 +812,42 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 		{name: "hl-agentd stops", ctx: canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := tc.ctx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			var ended []string
-			now := time.Unix(0, 0)
-			r := &RexKrunRunner{Now: func() time.Time { return now }, Exec: func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
-				switch args[0] {
-				case "new":
-					return []byte(created), 0, nil
-				case "wait":
-					now = now.Add(tc.took)
-					return []byte(tc.out), 1, errors.New("exit status 1")
-				case "ls":
-					return []byte(tc.sessions), 0, tc.lsErr
+			synctest.Test(t, func(t *testing.T) {
+				ctx := tc.ctx
+				if ctx == nil {
+					ctx = context.Background()
 				}
-				if err := ctx.Err(); err != nil {
-					t.Errorf("%s called with a done context: %v", args[0], err)
+				var ended []string
+				r := &RexKrunRunner{Exec: func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+					switch args[0] {
+					case "new":
+						return []byte(created), 0, nil
+					case "wait":
+						time.Sleep(tc.took)
+						return []byte(tc.out), 1, errors.New("exit status 1")
+					case "ls":
+						return []byte(tc.sessions), 0, tc.lsErr
+					}
+					if err := ctx.Err(); err != nil {
+						t.Errorf("%s called with a done context: %v", args[0], err)
+					}
+					ended = append(ended, strings.Join(append([]string{name}, args...), " "))
+					return nil, 0, nil
+				}}
+				if _, err := r.Run(ctx, RunRequest{Label: "x", Image: "img", TTL: time.Hour, KeepOpen: tc.keepOpen, ContainerName: "hl-agents_x"}); err != nil {
+					t.Fatalf("Run: %v", err)
 				}
-				ended = append(ended, strings.Join(append([]string{name}, args...), " "))
-				return nil, 0, nil
-			}}
-			if _, err := r.Run(ctx, RunRequest{Label: "x", Image: "img", TTL: time.Hour, KeepOpen: tc.keepOpen, ContainerName: "hl-agents_x"}); err != nil {
-				t.Fatalf("Run: %v", err)
-			}
-			var want []string
-			if tc.kill {
-				want = append(want, "/usr/local/bin/rex kill session:abc")
-			}
-			if tc.want {
-				want = append(want, "/usr/bin/podman rm --force --ignore --time 0 hl-agents_x")
-			}
-			if !slices.Equal(ended, want) {
-				t.Errorf("ended with %q, want %q", ended, want)
-			}
+				var want []string
+				if tc.kill {
+					want = append(want, "/usr/local/bin/rex kill session:abc")
+				}
+				if tc.want {
+					want = append(want, "/usr/bin/podman rm --force --ignore --time 0 hl-agents_x")
+				}
+				if !slices.Equal(ended, want) {
+					t.Errorf("ended with %q, want %q", ended, want)
+				}
+			})
 		})
 	}
 }
@@ -863,17 +855,19 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 // TestRexKrunRunnerRemovesContainerOfFinishedAgent covers an agent whose CLI
 // waits for input once it's done, and so never exits by itself.
 func TestRexKrunRunnerRemovesContainerOfFinishedAgent(t *testing.T) {
-	f := newFakeRex()
-	stop := make(chan struct{})
-	close(stop)
-	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
-	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: time.Minute, Close: stop, ContainerName: "hl-agents_x"})
-	if err != nil || !res.Closed {
-		t.Fatalf("Run = %+v, %v; want closed", res, err)
-	}
-	if n := f.count("rm"); n != 1 {
-		t.Errorf("container removals = %d, want 1: %v", n, f.calls)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeRex()
+		stop := make(chan struct{})
+		close(stop)
+		r := &RexKrunRunner{Exec: f.exec}
+		res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: time.Minute, Close: stop, ContainerName: "hl-agents_x"})
+		if err != nil || !res.Closed {
+			t.Fatalf("Run = %+v, %v; want closed", res, err)
+		}
+		if n := f.count("rm"); n != 1 {
+			t.Errorf("container removals = %d, want 1: %v", n, f.calls)
+		}
+	})
 }
 
 func TestRexKrunRunnerErrors(t *testing.T) {
