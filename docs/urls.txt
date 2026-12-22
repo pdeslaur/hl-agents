@@ -20,6 +20,7 @@
 /guides/transcripts/
 /learn/
 /learn/how-a-run-works/
+/learn/what-an-agent-can-reach/
 /learn/why-hl-agents/
 /reconcilers/
 /reconcilers/github-issues/
@@ -28,6 +29,7 @@
 /reference/configuration/
 /reference/hl-agentctl/
 /reference/http-api/
+/reference/security-limits/
 /security/
 /security/network-access/
 /security/security-model/
