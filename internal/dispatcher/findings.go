@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -156,12 +157,22 @@ func (s *Server) reconcileFindings(ctx context.Context, p *preparedRun, dir, gue
 	return nil
 }
 
-func findingsContainSecret(list []findings.Finding, secret string) bool {
-	if secret == "" {
-		return false
+// installationToken matches the GitHub tokens that runs get.
+var installationToken = regexp.MustCompile(`ghs_\w{16,}`)
+
+// hasGuestToken reports whether text has a run's GitHub token, or any token
+// like it when token is empty: it isn't saved, so it's unknown once hl-agentd
+// has restarted.
+func hasGuestToken(text, token string) bool {
+	if token == "" {
+		return installationToken.MatchString(text)
 	}
+	return strings.Contains(text, token)
+}
+
+func findingsContainSecret(list []findings.Finding, secret string) bool {
 	for _, f := range list {
-		if strings.Contains(f.Title, secret) || strings.Contains(f.Body, secret) || strings.Contains(f.Path, secret) {
+		if hasGuestToken(f.Title, secret) || hasGuestToken(f.Body, secret) || hasGuestToken(f.Path, secret) {
 			return true
 		}
 	}

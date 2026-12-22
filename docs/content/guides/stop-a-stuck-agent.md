@@ -36,7 +36,7 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 ## What else to watch for
 
-**Restarting `hl-agentd` stops every agent**, except in open interactive runs. See [Restarts]({{< relref "/learn/how-a-run-works#restarts" >}}).
+**Restarting `hl-agentd` doesn't stop agents.** It picks their runs up again. See [Restarts]({{< relref "/learn/how-a-run-works#restarts" >}}).
 
 **Set `keepOpen: false` to clean up on `ttl` automatically.** With [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: false`, `hl-agentd` closes the session and removes the microVM when the agent exits or hits `ttl`.
 

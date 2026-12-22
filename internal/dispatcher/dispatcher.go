@@ -133,6 +133,11 @@ type Server struct {
 	CloseSession    func(ctx context.Context, id string) error
 	RemoveContainer func(ctx context.Context, name string) error
 	Containers      func(ctx context.Context) ([]string, error)
+	// SessionAlive reports whether a Rex session opened at a given time still
+	// runs its agent, and WaitRun waits on such a run. Runs can't be picked up
+	// after a restart without them.
+	SessionAlive func(ctx context.Context, id string, opened time.Time) (bool, error)
+	WaitRun      func(ctx context.Context, sessionID, blockID string, req runner.RunRequest) (runner.RunResult, error)
 	// questionPoll is how often a run's question file is read while it's
 	// going, defaultQuestionPoll when zero.
 	questionPoll time.Duration
@@ -309,6 +314,8 @@ func (s *Server) runScheduled(ctx context.Context, agentName string) {
 		log.Error("scheduled run failed", "agent", agentName, "err", err)
 	case rec == nil:
 		log.Info("scheduled sweep found no actionable work", "agent", agentName)
+	case ctx.Err() != nil:
+		// hl-agentd is stopping: the run isn't over.
 	default:
 		attrs := []any{"agent", agentName, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode}
 		if rec.Error != "" {
@@ -968,36 +975,12 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	proxyURL := s.proxyURL(p.record.Agent)
 
 	var questionDir, toolBinary string
-	stopWatch := func() {}
-	var asked <-chan struct{}
-	posted := func() bool { return false }
-	if q := s.openQuestions(ctx, p, ghToken); q != nil {
+	q := s.openQuestions(ctx, p, ghToken)
+	if q != nil {
 		defer q.close(ctx)
 		questionDir = q.dir
 		toolBinary = s.ToolBinary
 		opts.Questions = true
-		// Once the question is posted, the session closes without waiting
-		// for the agent to be seen finished: it has nothing left to do.
-		// closeAfter "off" keeps it open.
-		if p.closeAfter > 0 {
-			asked = q.asked
-		}
-		posted = q.posted
-		interval := s.questionPoll
-		if interval <= 0 {
-			interval = defaultQuestionPoll
-		}
-		stop, watched := make(chan struct{}), make(chan struct{})
-		go func() {
-			defer close(watched)
-			q.watch(ctx, interval, stop)
-		}()
-		// The last read happens once the run is over, after the watch stops.
-		stopWatch = func() {
-			close(stop)
-			<-watched
-			q.check(ctx, true)
-		}
 	}
 
 	finishDir, err := s.openFinish(p)
@@ -1011,7 +994,6 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	skills, err := s.openSkills(p)
 	if err != nil {
-		stopWatch()
 		s.setupFailed(ctx, p, 1, fmt.Errorf("write skills: %w", err))
 		return
 	}
@@ -1025,14 +1007,12 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	}
 	command, err := p.cli.Command(base, p.prompt, opts)
 	if err != nil {
-		stopWatch()
 		s.setupFailed(ctx, p, 1, err)
 		return
 	}
 
 	guestFiles, err := s.openGuestFiles(p, opts)
 	if err != nil {
-		stopWatch()
 		s.setupFailed(ctx, p, 1, fmt.Errorf("write guest files: %w", err))
 		return
 	}
@@ -1042,7 +1022,6 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	findingsDir, err := s.openFindings(p)
 	if err != nil {
-		stopWatch()
 		s.setupFailed(ctx, p, 1, fmt.Errorf("create findings folder: %w", err))
 		return
 	}
@@ -1113,31 +1092,71 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	if p.saved != nil {
 		p.saved.Folders = runFolders(questionDir, finishDir, skills, guestFiles, findingsDir)
+		p.saved.Wait = &savedWait{
+			TTL:           p.ttl,
+			KeepOpen:      p.agent.KeepOpen,
+			CloseAfter:    p.closeAfter,
+			Model:         p.record.Model,
+			TranscriptDir: p.record.TranscriptDir,
+			QuestionDir:   questionDir,
+			FinishDir:     finishDir,
+			FindingsDir:   findingsDir,
+			AttemptKey:    p.attemptKey,
+			AttemptDay:    p.attemptDay,
+		}
+		if p.pathWork != nil {
+			p.saved.Wait.PathWork = &reconcile.PathWork{Path: p.pathWork.Path, TreeSHA: p.pathWork.TreeSHA}
+		}
 		if err := s.saveRun(p.saved); err != nil {
-			stopWatch()
 			s.setupFailed(ctx, p, 1, err)
 			return
 		}
 	}
 
-	res, err := s.Runner.Run(ctx, runner.RunRequest{
-		Label:         p.label,
-		Image:         p.agent.Image,
-		Command:       command,
-		WorkDir:       workDir,
-		Network:       s.Config.Network,
-		ProxyURL:      proxyURL,
-		TTL:           p.ttl,
-		KeepOpen:      p.agent.KeepOpen,
-		Mounts:        mounts,
-		ExtraEnv:      extraEnv,
-		FinishDir:     finishDir,
-		CloseAfter:    p.closeAfter,
-		Close:         asked,
-		ContainerName: p.record.ContainerName,
-		OnStart:       func(sessionID, blockID string) { s.sessionOpened(ctx, p, sessionID, blockID) },
+	s.follow(ctx, p, q, findingsDir, ghToken, func(asked <-chan struct{}) (runner.RunResult, error) {
+		return s.Runner.Run(ctx, runner.RunRequest{
+			Label:         p.label,
+			Image:         p.agent.Image,
+			Command:       command,
+			WorkDir:       workDir,
+			Network:       s.Config.Network,
+			ProxyURL:      proxyURL,
+			TTL:           p.ttl,
+			KeepOpen:      p.agent.KeepOpen,
+			Mounts:        mounts,
+			ExtraEnv:      extraEnv,
+			FinishDir:     finishDir,
+			CloseAfter:    p.closeAfter,
+			Close:         asked,
+			ContainerName: p.record.ContainerName,
+			OnStart:       func(sessionID, blockID string) { s.sessionOpened(ctx, p, sessionID, blockID) },
+		})
 	})
-	stopWatch()
+}
+
+// follow has wait wait for p's run, posts its question and records its result.
+// wait closes the run's session once its channel is closed. A run that's still
+// going when hl-agentd stops is left for the next start to pick up.
+func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, findingsDir, ghToken string, wait func(asked <-chan struct{}) (runner.RunResult, error)) {
+	log := clog.FromContext(ctx)
+	var asked <-chan struct{}
+	stopWatch := func(bool) {}
+	if q != nil {
+		// Once the question is posted, the session closes without waiting
+		// for the agent to be seen finished: it has nothing left to do.
+		// closeAfter "off" keeps it open.
+		if p.closeAfter > 0 {
+			asked = q.asked
+		}
+		stopWatch = q.start(ctx, s.questionPoll)
+	}
+	res, err := wait(asked)
+	left := ctx.Err() != nil && s.stopping()
+	stopWatch(!left)
+	if left {
+		log.Info("hl-agentd is stopping, leaving run to its next start", "agent", p.record.Agent, "label", p.label)
+		return
+	}
 
 	s.mu.Lock()
 	p.record.SessionID = res.SessionID
@@ -1151,7 +1170,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	// The agent may have done some work, so the attempt counts.
 	s.started(p.record.Agent)
 
-	if posted() {
+	if q != nil && q.posted() {
 		// The agent asked its question and stopped, which is how a run that
 		// needs an answer ends, whatever its exit code or the session being
 		// closed.

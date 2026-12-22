@@ -106,7 +106,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 ]
 ```
 
-**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it.
+**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/learn/how-a-run-works#restarts" >}}).
 
 | Status | Meaning |
 |---|---|
