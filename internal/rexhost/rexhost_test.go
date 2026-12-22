@@ -1,6 +1,7 @@
 package rexhost
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +20,34 @@ func TestSameApp(t *testing.T) {
 	}
 	if _, err := sameApp([]byte(local), []byte(`{"clients":[]}`)); err == nil {
 		t.Error("sameApp found an app that isn't connected")
+	}
+}
+
+func TestShowRemoteControlOff(t *testing.T) {
+	dir := t.TempDir()
+	rex, calls := filepath.Join(dir, "rex"), filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+case "$*" in
+*"client ls --json")
+	echo '{"clients":[{"client_id":"client:1","info":{"kind":"app","label":"Laptop"}}]}' ;;
+*)
+	echo "$*" >> '` + calls + `'
+	echo "Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General." >&2
+	exit 1 ;;
+esac
+`
+	if err := os.WriteFile(rex, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Host{Rex: "hl-agents", RexBin: rex}).Show(t.Context(), "session:1"); !errors.Is(err, ErrRemoteControlOff) {
+		t.Errorf("Show = %v, want %v", err, ErrRemoteControlOff)
+	}
+	got, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "-S hl-agents -C client:1 do session.select session_id=session:1\n"; string(got) != want {
+		t.Errorf("calls = %q, want %q", got, want)
 	}
 }
 

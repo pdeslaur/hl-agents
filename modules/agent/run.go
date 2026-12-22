@@ -72,7 +72,10 @@ func runAgent(ctx context.Context, h agentHost, req dispatcher.InteractiveReques
 	}
 	fmt.Fprintf(out, "%s is open in Rex, on %s. Type /exit there to stop it.\n", rec.Label, rec.Repo)
 	fmt.Fprintf(out, "Resume it with: hl agent run %s --resume %s\n", rec.Agent, rec.Label)
-	if err := h.Show(ctx, rec.SessionID); err != nil {
+	err = h.Show(ctx, rec.SessionID)
+	if errors.Is(err, rexhost.ErrRemoteControlOff) {
+		fmt.Fprintln(out, "Select it in the Rex app.")
+	} else if err != nil {
 		fmt.Fprintf(out, "Open the session %s in Rex yourself: %v\n", rec.Label, err)
 	}
 	return nil
