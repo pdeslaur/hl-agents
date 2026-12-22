@@ -1,4 +1,5 @@
-package reconcile
+// Package githubissues finds the open GitHub issues that agents work on.
+package githubissues
 
 import (
 	"context"
@@ -11,26 +12,18 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// Issue is a GitHub issue eligible for agent reconciliation.
-type Issue struct {
-	Number  int      `json:"number"`
-	Title   string   `json:"title"`
-	Body    string   `json:"body"`
-	HTMLURL string   `json:"html_url"`
-	Author  string   `json:"author,omitempty"`
-	Labels  []string `json:"labels,omitempty"`
-}
-
-// IssueRule matches an issue when all of its non-empty fields match.
-type IssueRule struct {
+// Rule matches an issue when all of its non-empty fields match.
+type Rule struct {
 	Label   string
 	Authors []string
 }
 
-// IssueFilter selects which open GitHub issues are actionable.
-type IssueFilter struct {
+// Filter selects which open GitHub issues are actionable.
+type Filter struct {
 	// Label restricts polling to issues carrying this label when non-empty.
 	Label string
 	// ExcludeLabels skips any issue carrying one of these labels (case-insensitive).
@@ -38,24 +31,38 @@ type IssueFilter struct {
 	// Authors, when non-empty, restricts selection to issues by these GitHub logins (case-insensitive).
 	Authors []string
 	// Any, when non-empty, requires an issue to match at least one rule.
-	Any []IssueRule
+	Any []Rule
 	// IncludeBlocked disables skipping issues with open blockers or open sub-issues.
 	IncludeBlocked bool
 }
 
-// GitHubIssuesSource implements Source with the open GitHub issues that match Filter.
-type GitHubIssuesSource struct {
-	Filter IssueFilter
-	Poller *GitHubPoller
+// Source implements reconcile.Source with the open GitHub issues that match Filter.
+type Source struct {
+	Filter Filter
+	Client *github.Client
 }
 
-// Next returns the first actionable issue across repos as a WorkItem.
-func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor TokenFunc, skip SkipFunc) (*WorkItem, error) {
-	log := clog.FromContext(ctx)
-	poller := s.Poller
-	if poller == nil {
-		poller = &GitHubPoller{}
+// New returns the Source that t configures.
+func New(t *fleet.GitHubIssuesTrigger, client *github.Client) *Source {
+	anyRules := make([]Rule, 0, len(t.Any))
+	for _, r := range t.Any {
+		anyRules = append(anyRules, Rule{Label: r.Label, Authors: r.Authors})
 	}
+	return &Source{
+		Filter: Filter{
+			Label:          t.Label,
+			ExcludeLabels:  t.ExcludeLabels,
+			Authors:        t.Authors,
+			Any:            anyRules,
+			IncludeBlocked: t.IncludeBlocked,
+		},
+		Client: client,
+	}
+}
+
+// Next returns the first actionable issue across repos as a reconcile.WorkItem.
+func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
+	log := clog.FromContext(ctx)
 	var errs []error
 	polled := false
 	for _, repo := range repos {
@@ -69,7 +76,7 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 				continue
 			}
 		}
-		iss, err := poller.NextIssue(ctx, repo, s.Filter, tok, skip)
+		iss, err := s.nextInRepo(ctx, repo, tok, skip)
 		if err != nil {
 			log.Warn("githubIssues trigger: poll failed", "repo", repo, "err", err)
 			errs = append(errs, fmt.Errorf("poll %s: %w", repo, err))
@@ -79,7 +86,7 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 		if iss == nil {
 			continue
 		}
-		return &WorkItem{
+		return &reconcile.WorkItem{
 			Repo:   repo,
 			Label:  RunLabel(iss.Number),
 			Branch: BranchName(iss.Number),
@@ -91,18 +98,6 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 		return nil, fmt.Errorf("githubIssues trigger: all repositories failed: %w", errors.Join(errs...))
 	}
 	return nil, nil
-}
-
-// GitHubPoller finds actionable issues, pull requests and paths.
-type GitHubPoller struct {
-	Client *github.Client
-}
-
-func (p *GitHubPoller) client() *github.Client {
-	if p != nil && p.Client != nil {
-		return p.Client
-	}
-	return &github.Client{}
 }
 
 // RunLabel returns the worktree/session label used for an issue number.
@@ -124,15 +119,15 @@ func IssueOfBranch(branch string) int {
 	return number
 }
 
-// NextIssue returns the oldest open issue in repo that matches filter, that skip doesn't pass over, and that has
+// nextInRepo returns the oldest open issue in repo that matches s.Filter, that skip doesn't pass over, and that has
 // no open or merged pull request from its BranchName, or nil when there's none. A merged one counts even while
 // GitHub still lists its issue as open, so the issue isn't worked on twice.
-func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueFilter, token string, skip SkipFunc) (*Issue, error) {
+func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconcile.SkipFunc) (*reconcile.Issue, error) {
 	if repo == "" {
 		return nil, fmt.Errorf("repo is required")
 	}
 
-	issues, err := p.listIssues(ctx, repo, filter, token)
+	issues, err := s.listIssues(ctx, repo, token)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +135,7 @@ func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueF
 		return nil, nil
 	}
 
-	openBranches, err := p.listOpenPRBranches(ctx, repo, token)
+	openBranches, err := s.listOpenPRBranches(ctx, repo, token)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +147,7 @@ func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueF
 		if skip != nil && skip(repo, RunLabel(iss.Number)) {
 			continue
 		}
-		merged, err := p.mergedPR(ctx, repo, BranchName(iss.Number), token)
+		merged, err := s.mergedPR(ctx, repo, BranchName(iss.Number), token)
 		if err != nil {
 			return nil, err
 		}
@@ -167,23 +162,23 @@ func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueF
 	return nil, nil
 }
 
-func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter IssueFilter, token string) ([]Issue, error) {
-	exclude := make(map[string]bool, len(filter.ExcludeLabels))
-	for _, l := range filter.ExcludeLabels {
+func (s *Source) listIssues(ctx context.Context, repo, token string) ([]reconcile.Issue, error) {
+	exclude := make(map[string]bool, len(s.Filter.ExcludeLabels))
+	for _, l := range s.Filter.ExcludeLabels {
 		exclude[strings.ToLower(l)] = true
 	}
-	authors := make(map[string]bool, len(filter.Authors))
-	for _, a := range filter.Authors {
+	authors := make(map[string]bool, len(s.Filter.Authors))
+	for _, a := range s.Filter.Authors {
 		authors[strings.ToLower(a)] = true
 	}
 
-	listed, err := p.client().ListOldestOpenIssues(ctx, token, repo, filter.Label)
+	listed, err := s.Client.ListOldestOpenIssues(ctx, token, repo, s.Filter.Label)
 	if err != nil {
 		return nil, err
 	}
-	var out []Issue
+	var out []reconcile.Issue
 	for _, item := range listed {
-		if !filter.IncludeBlocked && (item.SubIssues > item.CompletedSubIssues || item.OpenBlockers > 0) {
+		if !s.Filter.IncludeBlocked && (item.SubIssues > item.CompletedSubIssues || item.OpenBlockers > 0) {
 			continue
 		}
 		if slices.ContainsFunc(item.Labels, func(l string) bool { return exclude[strings.ToLower(l)] }) {
@@ -192,7 +187,7 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		if len(authors) > 0 && !authors[strings.ToLower(item.Author)] {
 			continue
 		}
-		iss := Issue{
+		iss := reconcile.Issue{
 			Number:  item.Number,
 			Title:   item.Title,
 			Body:    item.Body,
@@ -200,7 +195,7 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 			Author:  item.Author,
 			Labels:  item.Labels,
 		}
-		if len(filter.Any) > 0 && !matchesAnyRule(iss, filter.Any) {
+		if len(s.Filter.Any) > 0 && !matchesAnyRule(iss, s.Filter.Any) {
 			continue
 		}
 		out = append(out, iss)
@@ -208,7 +203,7 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 	return out, nil
 }
 
-func matchesAnyRule(iss Issue, rules []IssueRule) bool {
+func matchesAnyRule(iss reconcile.Issue, rules []Rule) bool {
 	for _, r := range rules {
 		if matchesRule(iss, r) {
 			return true
@@ -217,7 +212,7 @@ func matchesAnyRule(iss Issue, rules []IssueRule) bool {
 	return false
 }
 
-func matchesRule(iss Issue, r IssueRule) bool {
+func matchesRule(iss reconcile.Issue, r Rule) bool {
 	if r.Label != "" {
 		found := false
 		for _, l := range iss.Labels {
@@ -245,8 +240,8 @@ func matchesRule(iss Issue, r IssueRule) bool {
 	return true
 }
 
-func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token string) (map[string]bool, error) {
-	prs, err := p.client().ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "open"})
+func (s *Source) listOpenPRBranches(ctx context.Context, repo, token string) (map[string]bool, error) {
+	prs, err := s.Client.ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "open"})
 	if err != nil {
 		return nil, err
 	}
@@ -259,8 +254,8 @@ func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token strin
 
 // mergedPR returns the number of a merged pull request from branch, or 0. It lists only that branch's closed
 // pull requests, so it costs one small request per candidate issue.
-func (p *GitHubPoller) mergedPR(ctx context.Context, repo, branch, token string) (int, error) {
-	prs, err := p.client().ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "closed", Branch: branch})
+func (s *Source) mergedPR(ctx context.Context, repo, branch, token string) (int, error) {
+	prs, err := s.Client.ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "closed", Branch: branch})
 	if err != nil {
 		return 0, err
 	}

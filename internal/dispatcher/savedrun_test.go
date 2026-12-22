@@ -25,6 +25,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
@@ -340,7 +341,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 // run starts a scheduled run on issue and waits until its session is open.
 func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	f.t.Helper()
-	label := reconcile.RunLabel(issue)
+	label := githubissues.RunLabel(issue)
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
 	if f.paths {
 		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc", Commit: "commit-1"}

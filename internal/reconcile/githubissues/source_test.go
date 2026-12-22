@@ -1,4 +1,4 @@
-package reconcile
+package githubissues
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -17,13 +18,26 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-func newTestPoller(h http.Handler) *GitHubPoller {
-	return &GitHubPoller{Client: &github.Client{
+func testClient(h http.Handler) *github.Client {
+	return &github.Client{
 		APIURL:     "https://api.github.example",
 		HTTPClient: &http.Client{Transport: githubtest.Transport(h)},
-	}}
+	}
+}
+
+// nextIssue returns the issue that a Source with filter finds in repo, or nil.
+func nextIssue(ctx context.Context, h http.Handler, repo string, filter Filter, token string) (*reconcile.Issue, error) {
+	src := &Source{Filter: filter, Client: testClient(h)}
+	tokenFor := func(context.Context, string) (string, error) { return token, nil }
+	item, err := src.Next(ctx, []string{repo}, tokenFor, nil)
+	if item == nil {
+		return nil, err
+	}
+	return item.Issue, err
 }
 
 // queriesTo returns the queries of the requests that gh received for path.
@@ -37,18 +51,41 @@ func queriesTo(gh *githubtest.GitHub, path string) []url.Values {
 	return out
 }
 
-func TestGitHubPollerNextIssue(t *testing.T) {
+func TestNew(t *testing.T) {
+	client := &github.Client{}
+	src := New(&fleet.GitHubIssuesTrigger{
+		Label:          "agent",
+		ExcludeLabels:  []string{"needs-human"},
+		Authors:        []string{"alice"},
+		Any:            []fleet.GitHubIssuesRule{{Label: "ready"}, {Authors: []string{"bob"}}},
+		IncludeBlocked: true,
+	}, client)
+	want := Filter{
+		Label:          "agent",
+		ExcludeLabels:  []string{"needs-human"},
+		Authors:        []string{"alice"},
+		Any:            []Rule{{Label: "ready"}, {Authors: []string{"bob"}}},
+		IncludeBlocked: true,
+	}
+	if !reflect.DeepEqual(src.Filter, want) {
+		t.Errorf("Filter = %+v, want %+v", src.Filter, want)
+	}
+	if src.Client != client {
+		t.Errorf("Client = %p, want %p", src.Client, client)
+	}
+}
+
+func TestSourceNext(t *testing.T) {
 	// The fake rejects requests without this token.
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	gh.AddIssue(githubtest.Issue{Number: 10, Title: "PR disguised as issue", Labels: []string{"agent"}, IsPullRequest: true})
 	gh.AddIssue(githubtest.Issue{Number: 11, Title: "Already has PR", Body: "desc 11", Labels: []string{"agent"}})
 	gh.AddIssue(githubtest.Issue{Number: 12, Title: "Actionable issue", Body: "fix the thing", Labels: []string{"agent"}})
 	gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "agent/issue-11"})
-	p := newTestPoller(gh)
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	iss, err := nextIssue(context.Background(), gh, "pdeslaur/hl-agents", Filter{Label: "agent"}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	for _, q := range queriesTo(gh, "/repos/pdeslaur/hl-agents/issues") {
 		if q.Get("labels") != "agent" {
@@ -56,11 +93,11 @@ func TestGitHubPollerNextIssue(t *testing.T) {
 		}
 	}
 	if iss == nil || iss.Number != 12 || iss.Title != "Actionable issue" {
-		t.Fatalf("NextIssue() = %+v, want #12", iss)
+		t.Fatalf("Next() = %+v, want #12", iss)
 	}
 
 	tmpl := "Work on #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}}: {{.Issue.Body}}"
-	prompt, err := RenderPrompt(tmpl, PromptData{
+	prompt, err := reconcile.RenderPrompt(tmpl, reconcile.PromptData{
 		Agent:  "issue-worker",
 		Repo:   "pdeslaur/hl-agents",
 		Label:  RunLabel(iss.Number),
@@ -76,50 +113,49 @@ func TestGitHubPollerNextIssue(t *testing.T) {
 	}
 }
 
-func TestGitHubPollerNoActionableIssues(t *testing.T) {
+func TestSourceNoActionableIssues(t *testing.T) {
 	gh := githubtest.New(t, "pdeslaur/hl", "")
 	gh.AddIssue(githubtest.Issue{Number: 5, Title: "In flight", Labels: []string{"agent"}})
 	gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "agent/issue-5"})
-	p := newTestPoller(gh)
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "", nil)
+	iss, err := nextIssue(context.Background(), gh, "pdeslaur/hl", Filter{Label: "agent"}, "")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	if iss != nil {
-		t.Fatalf("NextIssue() = %+v, want nil", iss)
+		t.Fatalf("Next() = %+v, want nil", iss)
 	}
 }
 
-func TestGitHubPollerAPIError(t *testing.T) {
-	p := newTestPoller(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+func TestSourceAPIError(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "rate limit exceeded", http.StatusForbidden)
-	}))
-	_, err := p.NextIssue(context.Background(), "pdeslaur/hl", IssueFilter{Label: "agent"}, "", nil)
+	})
+	_, err := nextIssue(context.Background(), h, "pdeslaur/hl", Filter{Label: "agent"}, "")
 	if err == nil || !strings.Contains(err.Error(), "rate limit exceeded") {
 		t.Fatalf("expected API error, got %v", err)
 	}
 }
 
-func TestGitHubPollerNotFoundErrorFormat(t *testing.T) {
+func TestSourceNotFoundErrorFormat(t *testing.T) {
 	for _, status := range []int{http.StatusNotFound, http.StatusGone} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
-			p := newTestPoller(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				http.Error(w, `{"message":"Not Found"}`, status)
-			}))
-			_, err := p.NextIssue(context.Background(), "pdeslaur/missing", IssueFilter{Label: "agent"}, "", nil)
+			})
+			_, err := nextIssue(context.Background(), h, "pdeslaur/missing", Filter{Label: "agent"}, "")
 			want := fmt.Sprintf("not found on github: %d %s", status, http.StatusText(status))
 			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("NextIssue() error = %v, want substring %q", err, want)
+				t.Fatalf("Next() error = %v, want substring %q", err, want)
 			}
 		})
 	}
 }
 
-func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
-	filter := IssueFilter{
+func TestSourceExcludeLabelsAndAnyRules(t *testing.T) {
+	filter := Filter{
 		ExcludeLabels: []string{"agent", "needs-human"},
-		Any: []IssueRule{
+		Any: []Rule{
 			{Authors: []string{"pdeslaur", "octo-sts[bot]"}},
 			{Label: "needs-triage"},
 		},
@@ -154,12 +190,12 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 			for _, issue := range tc.issues {
 				gh.AddIssue(issue)
 			}
-			iss, err := newTestPoller(gh).NextIssue(context.Background(), "pdeslaur/hl-agents", filter, "ghs_tok", nil)
+			iss, err := nextIssue(context.Background(), gh, "pdeslaur/hl-agents", filter, "ghs_tok")
 			if err != nil {
-				t.Fatalf("NextIssue() error = %v", err)
+				t.Fatalf("Next() error = %v", err)
 			}
 			if iss == nil || iss.Number != tc.wantNumber || iss.Author != tc.wantAuthor {
-				t.Fatalf("NextIssue() = %+v, want #%d by %s", iss, tc.wantNumber, tc.wantAuthor)
+				t.Fatalf("Next() = %+v, want #%d by %s", iss, tc.wantNumber, tc.wantAuthor)
 			}
 			for _, q := range queriesTo(gh, "/repos/pdeslaur/hl-agents/issues") {
 				if q.Has("labels") {
@@ -170,43 +206,41 @@ func TestGitHubPollerExcludeLabelsAndAnyRules(t *testing.T) {
 	}
 }
 
-func TestGitHubPollerSkipsBlockedAndParentIssues(t *testing.T) {
+func TestSourceSkipsBlockedAndParentIssues(t *testing.T) {
 	labels := []string{"agent", "needs-polish"}
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	gh.AddIssue(githubtest.Issue{Number: 20, Title: "Parent with open sub-issues", Labels: labels, SubIssues: 3, CompletedSubIssues: 1})
 	gh.AddIssue(githubtest.Issue{Number: 21, Title: "Blocked by open issue", Labels: labels, Blockers: 2, OpenBlockers: 1})
 	gh.AddIssue(githubtest.Issue{Number: 22, Title: "Previously blocked, now clear", Labels: labels, Blockers: 2})
-	p := newTestPoller(gh)
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	iss, err := nextIssue(context.Background(), gh, "pdeslaur/hl-agents", Filter{Label: "agent"}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	if iss == nil || iss.Number != 22 {
-		t.Fatalf("NextIssue() = %+v, want #22", iss)
+		t.Fatalf("Next() = %+v, want #22", iss)
 	}
 
 	gh2 := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	gh2.AddIssue(githubtest.Issue{Number: 23, Title: "Parent with all sub-issues done", Labels: labels, SubIssues: 2, CompletedSubIssues: 2})
-	p2 := newTestPoller(gh2)
-	iss, err = p2.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	iss, err = nextIssue(context.Background(), gh2, "pdeslaur/hl-agents", Filter{Label: "agent"}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	if iss == nil || iss.Number != 23 {
-		t.Fatalf("NextIssue() = %+v, want #23", iss)
+		t.Fatalf("Next() = %+v, want #23", iss)
 	}
 
-	iss, err = p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "needs-polish", IncludeBlocked: true}, "ghs_tok", nil)
+	iss, err = nextIssue(context.Background(), gh, "pdeslaur/hl-agents", Filter{Label: "needs-polish", IncludeBlocked: true}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue(IncludeBlocked) error = %v", err)
+		t.Fatalf("Next(IncludeBlocked) error = %v", err)
 	}
 	if iss == nil || iss.Number != 20 {
-		t.Fatalf("NextIssue(IncludeBlocked) = %+v, want #20", iss)
+		t.Fatalf("Next(IncludeBlocked) = %+v, want #20", iss)
 	}
 }
 
-func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
+func TestSourcePartialFailure(t *testing.T) {
 	gh := githubtest.New(t, "o/good", "tok")
 	gh.AddIssue(githubtest.Issue{Number: 5, Title: "t", Labels: []string{"agent"}})
 	mux := http.NewServeMux()
@@ -214,7 +248,7 @@ func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
 	mux.HandleFunc("/repos/o/bad/", func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	})
-	src := &GitHubIssuesSource{Filter: IssueFilter{Label: "agent"}, Poller: newTestPoller(mux)}
+	src := &Source{Filter: Filter{Label: "agent"}, Client: testClient(mux)}
 	tokenFor := func(_ context.Context, repo string) (string, error) {
 		if repo == "o/notoken" {
 			return "", io.ErrUnexpectedEOF
@@ -231,9 +265,9 @@ func TestGitHubIssuesSourcePartialFailure(t *testing.T) {
 
 }
 
-func TestGitHubIssuesSourceAllFail(t *testing.T) {
-	src := &GitHubIssuesSource{
-		Poller: newTestPoller(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+func TestSourceAllFail(t *testing.T) {
+	src := &Source{
+		Client: testClient(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "rate limit exceeded", http.StatusForbidden)
 		})),
 	}
@@ -254,7 +288,7 @@ func TestGitHubIssuesSourceAllFail(t *testing.T) {
 	}
 }
 
-func TestGitHubPollerSkipsIssueWithMergedPR(t *testing.T) {
+func TestSourceSkipsIssueWithMergedPR(t *testing.T) {
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	gh.AddIssue(githubtest.Issue{Number: 30, Title: "Open PR", Labels: []string{"agent"}})
 	gh.AddIssue(githubtest.Issue{Number: 31, Title: "Merged PR, issue still listed open", Labels: []string{"agent"}})
@@ -267,14 +301,13 @@ func TestGitHubPollerSkipsIssueWithMergedPR(t *testing.T) {
 	})
 	gh.AddIssue(githubtest.Issue{Number: 41, IsPullRequest: true, Branch: "agent/issue-31", State: "closed"})
 	gh.AddIssue(githubtest.Issue{Number: 42, IsPullRequest: true, Branch: "agent/issue-32", State: "closed"})
-	p := newTestPoller(gh)
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	iss, err := nextIssue(context.Background(), gh, "pdeslaur/hl-agents", Filter{Label: "agent"}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	if iss == nil || iss.Number != 32 {
-		t.Fatalf("NextIssue() = %+v, want #32", iss)
+		t.Fatalf("Next() = %+v, want #32", iss)
 	}
 	var closedQueries []string
 	for _, q := range queriesTo(gh, "/repos/pdeslaur/hl-agents/pulls") {
@@ -292,23 +325,23 @@ func TestGitHubPollerSkipsIssueWithMergedPR(t *testing.T) {
 	}
 }
 
-func TestGitHubPollerMergedPRCheckError(t *testing.T) {
+func TestSourceMergedPRCheckError(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "")
 	gh.AddIssue(githubtest.Issue{Title: "t"})
-	p := newTestPoller(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("state") == "closed" {
 			http.Error(w, "boom", http.StatusInternalServerError)
 			return
 		}
 		gh.ServeHTTP(w, r)
-	}))
-	iss, err := p.NextIssue(context.Background(), "o/r", IssueFilter{}, "", nil)
+	})
+	iss, err := nextIssue(context.Background(), h, "o/r", Filter{}, "")
 	if err == nil || iss != nil || !strings.Contains(err.Error(), "boom") {
-		t.Fatalf("NextIssue() = %+v, %v; want error", iss, err)
+		t.Fatalf("Next() = %+v, %v; want error", iss, err)
 	}
 }
 
-func TestGitHubPollerPaginationMatchOnSecondPage(t *testing.T) {
+func TestSourcePaginationMatchOnSecondPage(t *testing.T) {
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	// A full page of 100 items, all filtered out (excluded label, PR, blocked).
 	for i := range 100 {
@@ -323,16 +356,15 @@ func TestGitHubPollerPaginationMatchOnSecondPage(t *testing.T) {
 	}
 	gh.AddIssue(githubtest.Issue{Number: 101, Title: "First ready on page 2"})
 	gh.AddIssue(githubtest.Issue{Number: 102, Title: "Second ready on page 2"})
-	p := newTestPoller(gh)
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{
+	iss, err := nextIssue(context.Background(), gh, "pdeslaur/hl-agents", Filter{
 		ExcludeLabels: []string{"blocked"},
-	}, "ghs_tok", nil)
+	}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	if iss == nil || iss.Number != 101 {
-		t.Fatalf("NextIssue() = %+v, want #101 (oldest match on page 2)", iss)
+		t.Fatalf("Next() = %+v, want #101 (oldest match on page 2)", iss)
 	}
 	var issuePages []string
 	for _, q := range queriesTo(gh, "/repos/pdeslaur/hl-agents/issues") {
@@ -349,22 +381,21 @@ func TestGitHubPollerPaginationMatchOnSecondPage(t *testing.T) {
 	}
 }
 
-func TestGitHubPollerIssuePageLimit(t *testing.T) {
+func TestSourceIssuePageLimit(t *testing.T) {
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	for range 20*100 + 1 {
 		gh.AddIssue(githubtest.Issue{Title: "Excluded", Labels: []string{"skip"}})
 	}
-	p := newTestPoller(gh)
 
 	var logBuf bytes.Buffer
 	ctx := clog.WithLogger(context.Background(), clog.New(slog.NewTextHandler(&logBuf, nil)))
 
-	iss, err := p.NextIssue(ctx, "pdeslaur/hl-agents", IssueFilter{ExcludeLabels: []string{"skip"}}, "ghs_tok", nil)
+	iss, err := nextIssue(ctx, gh, "pdeslaur/hl-agents", Filter{ExcludeLabels: []string{"skip"}}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	if iss != nil {
-		t.Fatalf("NextIssue() = %+v, want nil", iss)
+		t.Fatalf("Next() = %+v, want nil", iss)
 	}
 	if pagesFetched := len(queriesTo(gh, "/repos/pdeslaur/hl-agents/issues")); pagesFetched != 20 {
 		t.Errorf("pagesFetched = %d, want 20", pagesFetched)
@@ -374,7 +405,7 @@ func TestGitHubPollerIssuePageLimit(t *testing.T) {
 	}
 }
 
-func TestGitHubPollerOpenPRPagination(t *testing.T) {
+func TestSourceOpenPRPagination(t *testing.T) {
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
 	gh.AddIssue(githubtest.Issue{Number: 1, Title: "Has open PR on page 2", Labels: []string{"agent"}})
 	gh.AddIssue(githubtest.Issue{Number: 2, Title: "Ready issue", Labels: []string{"agent"}})
@@ -383,14 +414,13 @@ func TestGitHubPollerOpenPRPagination(t *testing.T) {
 	for i := range 100 {
 		gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: fmt.Sprintf("other/branch-%d", i)})
 	}
-	p := newTestPoller(gh)
 
-	iss, err := p.NextIssue(context.Background(), "pdeslaur/hl-agents", IssueFilter{Label: "agent"}, "ghs_tok", nil)
+	iss, err := nextIssue(context.Background(), gh, "pdeslaur/hl-agents", Filter{Label: "agent"}, "ghs_tok")
 	if err != nil {
-		t.Fatalf("NextIssue() error = %v", err)
+		t.Fatalf("Next() error = %v", err)
 	}
 	if iss == nil || iss.Number != 2 {
-		t.Fatalf("NextIssue() = %+v, want #2", iss)
+		t.Fatalf("Next() = %+v, want #2", iss)
 	}
 	var prPages []string
 	for _, q := range queriesTo(gh, "/repos/pdeslaur/hl-agents/pulls") {

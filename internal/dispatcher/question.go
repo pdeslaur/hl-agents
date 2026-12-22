@@ -14,7 +14,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -348,7 +348,7 @@ func (s *Server) sweepQuestions(ctx context.Context, agentName string, agent fle
 			clog.FromContext(ctx).Warn("check question failed", "agent", agentName, "repo", q.Repo, "issue", q.Issue, "err", err)
 		}
 		if ok {
-			answered[q.Repo+" "+reconcile.RunLabel(q.Issue)] = true
+			answered[q.Repo+" "+githubissues.RunLabel(q.Issue)] = true
 		}
 	}
 	return answered
@@ -410,7 +410,7 @@ func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent flee
 	// The issue gets a fresh set of dailyAttempts for the run that follows
 	// the answer. dailyCap and usageLimit still apply to it.
 	if s.Quotas != nil {
-		if err := s.Quotas.Reset(attemptKey(agentName, q.Repo, reconcile.RunLabel(q.Issue))); err != nil {
+		if err := s.Quotas.Reset(attemptKey(agentName, q.Repo, githubissues.RunLabel(q.Issue))); err != nil {
 			return false, err
 		}
 	}
@@ -425,7 +425,7 @@ func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent flee
 // issue with this label.
 func (s *Server) questionOpen(ctx context.Context, agentName, repo, label string) bool {
 	for _, q := range s.Questions.List(agentName) {
-		if q.Repo == repo && reconcile.RunLabel(q.Issue) == label {
+		if q.Repo == repo && githubissues.RunLabel(q.Issue) == label {
 			clog.FromContext(ctx).Info("skipping work item: question open", "agent", agentName, "repo", repo, "label", label)
 			return true
 		}
