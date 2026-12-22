@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 func TestRender(t *testing.T) {

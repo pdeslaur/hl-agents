@@ -29,18 +29,18 @@ type OAuthMount struct {
 
 // RunRequest describes one ephemeral microVM execution.
 type RunRequest struct {
-	Label           string
-	Image           string
+	Label string
+	Image string
 	// ClearEntrypoint clears the image's entrypoint (--entrypoint "") so
 	// Command runs as the executable instead of arguments to the entrypoint.
 	ClearEntrypoint bool
 	Command         []string
-	WorkDir  string
-	Network  string
-	ProxyURL string
-	TTL      time.Duration
-	KeepOpen bool
-	OAuth    *OAuthMount
+	WorkDir         string
+	Network         string
+	ProxyURL        string
+	TTL             time.Duration
+	KeepOpen        bool
+	OAuth           *OAuthMount
 	// UsageDir is mounted at usage.GuestDir for the agent to report its usage.
 	UsageDir string
 	// QuestionDir is mounted at question.GuestDir for the agent to write its
