@@ -29,10 +29,10 @@ agents: "issues": {
 }
 ```
 
-At each [`schedule`]({{< relref "/guides/schedules-and-quotas" >}}) interval, `hl-agentd` does a sweep:
+At each [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) interval, `hl-agentd` does a sweep:
 
-1. **Find work.** `hl-agentd` polls `repos` through `trigger`, skipping items that have reached [`dailyAttempts`]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}).
-2. **Check limits.** `hl-agentd` fills in [`prompt`]({{< relref "/guides/github-issues#write-the-prompt" >}}) and checks [`usageLimit`]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) and [`dailyCap`]({{< relref "/guides/schedules-and-quotas#daily-cap" >}}).
+1. **Find work.** `hl-agentd` polls `repos` through `trigger`, skipping items that have reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
+2. **Check limits.** `hl-agentd` fills in [`prompt`]({{< relref "/guides/github-issues#write-the-prompt" >}}) and checks [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) and [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}).
 3. **Run the agent.** `hl-agentd` starts one [run]({{< relref "/learn/how-a-run-works" >}}) in a fresh microVM and waits for it to end.
 4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/guides/questions" >}}), records an audited path, or files audit findings as issues.
 

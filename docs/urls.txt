@@ -15,12 +15,15 @@
 /guides/github-tokens/
 /guides/interactive-runs/
 /guides/questions/
+/guides/run-on-a-schedule/
 /guides/schedules-and-quotas/
 /guides/skills/
 /guides/transcripts/
 /learn/
 /learn/how-a-run-works/
 /learn/what-an-agent-can-reach/
+/learn/what-limits-a-run/
+/learn/what-starts-a-run/
 /learn/why-hl-agents/
 /reconcilers/
 /reconcilers/github-issues/

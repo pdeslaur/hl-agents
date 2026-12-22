@@ -107,9 +107,9 @@ An agent and the limits on its runs. Only `image` is always required.
 | `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
-| `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. See [Time limit]({{< relref "/guides/schedules-and-quotas#time-limit" >}}). |
-| `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day |
-| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}) found by `trigger`. |
+| `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. See [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}). |
+| `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day. See [Daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. |
 | `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. |
 | `keepOpen` | bool | `true` | Keep the [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) open after the agent exits. With `false`, `hl-agentd` also kills the session when `ttl` is reached. |
 | `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long Claude Code stays [finished]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) before `hl-agentd` closes its session; `"off"` leaves it open. Needs the fleet's state directory (mounted per run at `/run/hl-agents/finish`) and adds hooks to `--settings`. A Claude Code build that doesn't report background tasks to its `Stop` hook isn't closed. Not a security boundary: the agent can report finished early or never, but can only end its own run. |
@@ -120,7 +120,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns issue reconciliation off | The name of the octo-sts trust policy that `hl-agentd` uses to list open managed issues and reconcile an audit agent's [findings]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}) into GitHub issues after exit. Its token stays on the host. It needs a `githubPaths` trigger. |
 | `issues` | [`#Issues`](#issues) | None | Settings for GitHub issues filed from audit findings. Needs `issuesIdentity` and a `githubPaths` trigger. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
-| `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
+| `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
 | `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
 | `skills` | map of skill name to a map of file name to text | None | [Skills]({{< relref "/guides/skills" >}}) that the agent can use, mounted read-only where `cli` reads them: `/root/.claude/skills/<name>` for Claude Code, `/root/.gemini/antigravity-cli/skills/<name>` for `agy`. Each needs a `SKILL.md`, names must be plain, and a skill holds at most 256 KiB. |
@@ -168,7 +168,7 @@ How `hl-agentd` files and reconciles GitHub issues for an audit agent's findings
 
 ## `#UsageLimit`
 
-How much of a model subscription can be used before the agent stops starting runs. [Usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) explains how it's measured.
+How much of a model subscription can be used before the agent stops starting runs. See [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) for how the limit works, and [Schedules and Quotas]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) for how each plan is measured.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
