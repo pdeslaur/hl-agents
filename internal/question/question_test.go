@@ -14,74 +14,6 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
-func TestReadFile(t *testing.T) {
-	t.Run("no question", func(t *testing.T) {
-		got, err := ReadFile(t.TempDir())
-		if err != nil || got != "" {
-			t.Fatalf("ReadFile() = %q, %v", got, err)
-		}
-	})
-	t.Run("regular file", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, FileName), []byte("  Which flag?\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		got, err := ReadFile(dir)
-		if err != nil || got != "Which flag?" {
-			t.Fatalf("ReadFile() = %q, %v", got, err)
-		}
-	})
-	t.Run("symlink", func(t *testing.T) {
-		dir := t.TempDir()
-		secret := filepath.Join(t.TempDir(), "secret")
-		if err := os.WriteFile(secret, []byte("host secret"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(secret, filepath.Join(dir, FileName)); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := ReadFile(dir); err == nil {
-			t.Fatalf("ReadFile() followed a symlink: %q", got)
-		}
-	})
-	t.Run("fifo", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := syscall.Mkfifo(filepath.Join(dir, FileName), 0o600); err != nil {
-			t.Skip(err)
-		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() read a fifo")
-		}
-	})
-	t.Run("directory", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.Mkdir(filepath.Join(dir, FileName), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() read a directory")
-		}
-	})
-	t.Run("too large", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(strings.Repeat("a", MaxSize+1)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadFile(dir); !errors.Is(err, ErrTooLarge) {
-			t.Fatalf("ReadFile() err = %v, want ErrTooLarge", err)
-		}
-	})
-	t.Run("invalid utf-8", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, FileName), []byte{0xff, 0xfe}, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() accepted invalid UTF-8")
-		}
-	})
-}
-
 func TestCommentForgedMarker(t *testing.T) {
 	// A question can't carry the marker of another question.
 	forged := untrusted.Sanitize(marker("abc"))
@@ -170,6 +102,7 @@ func TestReadJSON(t *testing.T) {
 		"long option":             `{"question": "Q?", "options": ["a", "` + strings.Repeat("b", MaxOptionSize+1) + `"], "recommendation": 1}`,
 		"no recommendation":       `{"question": "Q?", "options": ["a", "b"]}`,
 		"recommendation too high": `{"question": "Q?", "options": ["a", "b"], "recommendation": 3}`,
+		"invalid utf-8":           "{\"question\": \"\xff\", \"options\": [\"a\", \"b\"], \"recommendation\": 1}",
 		"option not a string":     `{"question": "Q?", "options": ["a", 2], "recommendation": 1}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -189,6 +122,24 @@ func TestReadJSON(t *testing.T) {
 		}
 		if got, err := ReadJSON(dir); err == nil {
 			t.Fatalf("ReadJSON() followed a symlink: %+v", got)
+		}
+	})
+	t.Run("fifo", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := syscall.Mkfifo(filepath.Join(dir, JSONFileName), 0o600); err != nil {
+			t.Skip(err)
+		}
+		if got, err := ReadJSON(dir); err == nil {
+			t.Fatalf("ReadJSON() of a fifo = %+v, want an error", got)
+		}
+	})
+	t.Run("directory", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, JSONFileName), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadJSON(dir); err == nil {
+			t.Fatalf("ReadJSON() of a directory = %+v, want an error", got)
 		}
 	})
 	t.Run("too large", func(t *testing.T) {
@@ -415,7 +366,7 @@ func TestInstructions(t *testing.T) {
 		}
 	}
 	// The mechanics are in the tool's description, not the system prompt.
-	for _, unwanted := range []string{EnvVar, GuestFile, "rename"} {
+	for _, unwanted := range []string{JSONFileName, GuestDir, "rename"} {
 		if strings.Contains(Instructions, unwanted) {
 			t.Errorf("Instructions mention %q", unwanted)
 		}

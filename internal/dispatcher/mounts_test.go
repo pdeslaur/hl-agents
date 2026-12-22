@@ -161,16 +161,12 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 			t.Errorf("mount[%d] = %q, want suffix %q", i, volumes[i], want)
 		}
 	}
-	for _, envVar := range []string{
-		question.EnvVar + "=" + question.GuestFile,
-		findings.EnvVar + "=" + findings.GuestFile,
-	} {
-		if slices.Contains(newArgs, envVar) {
-			t.Errorf("expected %q in --env-file rather than argv: %v", envVar, newArgs)
-		}
-		if !strings.Contains(envContent, envVar+"\n") {
-			t.Errorf("env file missing %q: %q", envVar, envContent)
-		}
+	envVar := findings.EnvVar + "=" + findings.GuestFile
+	if slices.Contains(newArgs, envVar) {
+		t.Errorf("expected %q in --env-file rather than argv: %v", envVar, newArgs)
+	}
+	if !strings.Contains(envContent, envVar+"\n") {
+		t.Errorf("env file missing %q: %q", envVar, envContent)
 	}
 
 	// Usage check: OAuth and usage mounts only, no env file, --entrypoint "".
