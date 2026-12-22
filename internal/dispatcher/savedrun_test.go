@@ -191,7 +191,10 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		ToolBinary:      "/usr/bin/hl-agentd",
 	}
 	ctx, stop = context.WithCancel(f.ctx())
-	f.t.Cleanup(stop)
+	f.t.Cleanup(func() {
+		stop()
+		waitEnded(f.t, s, "claude") // it still writes to f.dir
+	})
 	s.CleanUpInterrupted(ctx)
 	s.StartScheduler(ctx)
 	return s, ctx, stop

@@ -343,10 +343,6 @@ func (s *Server) openClone(ctx context.Context, p *preparedRun, ghToken string) 
 
 // sessionOpened records the Rex session of p's run once it's open.
 func (s *Server) sessionOpened(ctx context.Context, p *preparedRun, sessionID, blockID string) {
-	s.mu.Lock()
-	p.record.SessionID = sessionID
-	p.record.BlockID = blockID
-	s.mu.Unlock()
 	if p.saved != nil {
 		p.saved.SessionID = sessionID
 		if err := s.saveRun(p.saved); err != nil {
@@ -359,6 +355,11 @@ func (s *Server) sessionOpened(ctx context.Context, p *preparedRun, sessionID, b
 			clog.FromContext(ctx).Warn("save interactive session failed", "label", p.label, "err", err)
 		}
 	}
+	// Only now, so a restart finds any session that the record names.
+	s.mu.Lock()
+	p.record.SessionID = sessionID
+	p.record.BlockID = blockID
+	s.mu.Unlock()
 	if p.opened != nil {
 		close(p.opened)
 	}
