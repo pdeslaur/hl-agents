@@ -119,7 +119,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `agent` | string | The agent's name |
 | `repo` | string | The repository. Left out if the run has none. |
 | `status` | string | `running`, `succeeded` or `failed` |
-| `sessionId` | string | The Rex session's ID. Left out until the run is finished, or if the session didn't start. |
+| `sessionId` | string | The Rex session's ID. Left out until the session is open. |
 | `blockId` | string | The ID of the agent's terminal in that session. Left out like `sessionId`. |
 | `exitCode` | int | The exit code. It's `0` while the run is going. |
 | `error` | string | Why `hl-agentd` couldn't complete the run. Left out otherwise, even if the agent itself exits with an error. |
@@ -159,6 +159,8 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `label` | string | `<agent>-<Unix timestamp>` | The name of the run, its Rex session and its branch, `agent/<label>` |
 | `command` | list of strings | The agent's `command` | The command to run instead |
 | `async` | bool | `false` | Respond once the run is accepted, instead of when it finishes |
+| `interactive` | bool | `false` | Start an [interactive run](#interactive-runs) |
+| `resume` | string | None | The label of the interactive run to [resume](#interactive-runs) |
 | `workDir` | string, an absolute path | None | A directory on the host to mount at `/work`, instead of a clone. `hl-agentctl` has no option for it. |
 
 The response is a [run record](#run-record).
@@ -171,12 +173,38 @@ The response is a [run record](#run-record).
 |---|---|
 | `200` | The run is finished. It can have failed, so read `status`. |
 | `202` | The run is accepted, with `async` |
-| `400` | The body isn't valid JSON, or the agent can't use this `repo` |
+| `400` | The body isn't valid JSON, the agent can't use this `repo`, or the label belongs to an interactive run |
 | `404` | The agent doesn't exist |
 | `429` | The agent reached its `dailyCap`, or its plan is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't save the agent's quota |
 
 **With `202`, the run can still fail before the agent starts.** Minting a token and cloning the repository come after the response. Look for the run in [`GET /runs`](#get-runs).
+
+### Interactive runs
+
+An interactive run is a session for you to work in. It ends when you exit the agent, and you can resume it later.
+
+```bash
+sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
+  http://localhost/runs \
+  -d '{"agent": "claude", "repo": "app", "label": "fix-login", "interactive": true}'
+```
+
+**The response comes once the Rex session is open.** Read `status`: it's `failed` if the session couldn't start, and `error` says why.
+
+**The clone is kept when the run ends.** `{"agent": "claude", "resume": "fix-login"}` starts a new microVM with the same files and conversation, and a new GitHub token. If the session is still open, the response is its record and nothing starts.
+
+**A session is deleted 7 days after you last used it**, with its clone. Its [transcripts]({{< relref "/guides/transcripts" >}}) are kept as long as any other run's.
+
+**`closeAfter` and `keepOpen` don't apply.** An interactive run still ends at the agent's `ttl`, and counts towards its `dailyCap` each time it starts.
+
+| Field | With `interactive` |
+|---|---|
+| `repo` | Can leave out the owner. Required if the agent has several repositories. |
+| `label` | Can only have letters, digits, `.`, `_` and `-`. Not with `resume`. |
+| `command`, `workDir`, `async` | `command` and `workDir` are refused, and `async` is ignored |
+
+**The agent has to run Claude Code without `-p`.** Other agents are refused with `400`.
 
 ## `POST /reconcile`
 

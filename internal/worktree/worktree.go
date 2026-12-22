@@ -57,20 +57,16 @@ func (m *Manager) prepareForBranch(ctx context.Context, repo, agent, label, exis
 	if err := validateRepo(repo); err != nil {
 		return "", nil, err
 	}
-	if !validName(agent) || agent == mirrorsDir {
-		return "", nil, fmt.Errorf("invalid worktree agent %q", agent)
+	wtPath, err := m.path(agent, label)
+	if err != nil {
+		return "", nil, err
 	}
-	if !validName(label) {
-		return "", nil, fmt.Errorf("invalid worktree label %q", label)
-	}
-
-	wtPath := filepath.Join(m.Root, agent, label)
 	if err := m.claim(wtPath); err != nil {
 		return "", nil, err
 	}
 	wt, cleanup, err := m.prepare(ctx, repo, label, existingBranch, token, wtPath)
 	if err != nil {
-		m.release(wtPath)
+		m.Release(wtPath)
 		return "", nil, err
 	}
 	return wt, cleanup, nil
@@ -90,8 +86,50 @@ func (m *Manager) claim(wtPath string) error {
 	return nil
 }
 
-// release lets another run use wtPath.
-func (m *Manager) release(wtPath string) {
+// Reuse claims the worktree that an earlier run of agent on label left, as it
+// is. It never runs git in it, since the agent can have changed its config.
+// Call Release once the run is over.
+func (m *Manager) Reuse(agent, label string) (string, error) {
+	wtPath, err := m.path(agent, label)
+	if err != nil {
+		return "", err
+	}
+	if err := m.claim(wtPath); err != nil {
+		return "", err
+	}
+	if st, err := os.Lstat(wtPath); err != nil || !st.IsDir() {
+		m.Release(wtPath)
+		return "", fmt.Errorf("worktree %s is gone", wtPath)
+	}
+	return wtPath, nil
+}
+
+// Remove deletes the worktree of agent on label, unless a run holds it.
+func (m *Manager) Remove(agent, label string) error {
+	wtPath, err := m.path(agent, label)
+	if err != nil {
+		return err
+	}
+	if err := m.claim(wtPath); err != nil {
+		return err
+	}
+	defer m.Release(wtPath)
+	return os.RemoveAll(wtPath)
+}
+
+// path is where the worktree of agent on label goes.
+func (m *Manager) path(agent, label string) (string, error) {
+	if !validName(agent) || agent == mirrorsDir {
+		return "", fmt.Errorf("invalid worktree agent %q", agent)
+	}
+	if !validName(label) {
+		return "", fmt.Errorf("invalid worktree label %q", label)
+	}
+	return filepath.Join(m.Root, agent, label), nil
+}
+
+// Release keeps the worktree at wtPath and lets another run use it.
+func (m *Manager) Release(wtPath string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.active, wtPath)
@@ -150,7 +188,7 @@ func (m *Manager) prepare(ctx context.Context, repo, label, existingBranch, toke
 	}
 
 	cleanup := func() error {
-		defer m.release(wtPath)
+		defer m.Release(wtPath)
 		return os.RemoveAll(wtPath)
 	}
 	return wtPath, cleanup, nil
