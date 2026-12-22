@@ -1,6 +1,6 @@
-// Package githubtest is a fake GitHub for tests. It keeps issues, comments and
-// labels in memory, and answers the requests of the real client without a
-// network connection.
+// Package githubtest is a fake GitHub for tests. It keeps issues, pull
+// requests, comments, labels and a file tree in memory, and answers the requests
+// of the real client without a network connection.
 package githubtest
 
 import (
@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,9 @@ func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
+// defaultBranch is the name of the repository's default branch.
+const defaultBranch = "main"
+
 // Issue is an issue on the fake GitHub.
 type Issue struct {
 	Number      int
@@ -37,9 +41,28 @@ type Issue struct {
 	Body        string
 	State       string
 	StateReason string
+	Author      string
 	Labels      []string
+	// SubIssues counts all sub-issues, and CompletedSubIssues the closed ones.
+	SubIssues          int
+	CompletedSubIssues int
+	// Blockers counts all issues that block this one, and OpenBlockers the open ones.
+	Blockers     int
+	OpenBlockers int
 	// IsPullRequest marks a pull request, which GitHub also lists as an issue.
 	IsPullRequest bool
+	// Branch is the branch that a pull request comes from, in the repository itself.
+	Branch string
+	// MergedAt is zero for a pull request that isn't merged.
+	MergedAt time.Time
+}
+
+// TreeEntry is a file or directory in the repository.
+type TreeEntry struct {
+	Path string
+	// Type is tree for a directory, and blob for a file.
+	Type string
+	SHA  string
 }
 
 // Comment is a comment on an issue.
@@ -53,6 +76,7 @@ type Comment struct {
 type Request struct {
 	Method string
 	Path   string
+	Query  url.Values
 }
 
 // GitHub is a fake GitHub with one repository. It fails the test on a request
@@ -66,8 +90,10 @@ type GitHub struct {
 	mu            sync.Mutex
 	issues        map[int]*Issue
 	comments      map[int][]Comment
-	labels        map[string]bool // by lowercase name
-	writes        []Request
+	labels        map[string]bool        // by lowercase name
+	commit        string                 // that the default branch points to
+	trees         map[string][]TreeEntry // by commit
+	requests      []Request
 	lastIssue     int
 	lastCommentID int64
 }
@@ -83,8 +109,13 @@ func New(t testing.TB, repo, token string) *GitHub {
 		issues:   map[int]*Issue{},
 		comments: map[int][]Comment{},
 		labels:   map[string]bool{},
+		trees:    map[string][]TreeEntry{},
 	}
 	base := "/repos/" + repo
+	g.mux.HandleFunc("GET "+base, g.getRepo)
+	g.mux.HandleFunc("GET "+base+"/git/ref/heads/{branch...}", g.getBranch)
+	g.mux.HandleFunc("GET "+base+"/git/trees/{commit}", g.getTree)
+	g.mux.HandleFunc("GET "+base+"/pulls", g.listPullRequests)
 	g.mux.HandleFunc("GET "+base+"/issues", g.listIssues)
 	g.mux.HandleFunc("POST "+base+"/issues", g.createIssue)
 	g.mux.HandleFunc("GET "+base+"/issues/{number}", g.getIssue)
@@ -102,7 +133,7 @@ func New(t testing.TB, repo, token string) *GitHub {
 // HTTPClient returns a client whose requests all go to the fake, whatever
 // their host.
 func (g *GitHub) HTTPClient() *http.Client {
-	return &http.Client{Transport: Transport(http.HandlerFunc(g.serve))}
+	return &http.Client{Transport: Transport(g)}
 }
 
 // AddIssue adds an issue and returns its number. It picks the next number and
@@ -111,6 +142,15 @@ func (g *GitHub) AddIssue(issue Issue) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.addIssue(issue).Number
+}
+
+// Push points the default branch, main, to a commit with these files and
+// directories.
+func (g *GitHub) Push(commit string, entries ...TreeEntry) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.commit = commit
+	g.trees[commit] = slices.Clone(entries)
 }
 
 // Issue returns the issue with this number, and stops the test if there is none.
@@ -150,23 +190,28 @@ func (g *GitHub) HasLabel(name string) bool {
 	return g.labels[strings.ToLower(name)]
 }
 
-// Writes returns the requests that weren't a GET, oldest first.
-func (g *GitHub) Writes() []Request {
+// Requests returns the requests that had the right token, oldest first.
+func (g *GitHub) Requests() []Request {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return slices.Clone(g.writes)
+	return slices.Clone(g.requests)
 }
 
-func (g *GitHub) serve(w http.ResponseWriter, r *http.Request) {
+// Writes returns the Requests that weren't a GET.
+func (g *GitHub) Writes() []Request {
+	return slices.DeleteFunc(g.Requests(), func(r Request) bool { return r.Method == http.MethodGet })
+}
+
+// ServeHTTP answers one request, so that a test can put its own handler in front
+// of the fake.
+func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.token != "" && r.Header.Get("Authorization") != "Bearer "+g.token {
 		reply(w, http.StatusUnauthorized, object{"message": "Bad credentials"})
 		return
 	}
-	if r.Method != http.MethodGet {
-		g.writes = append(g.writes, Request{Method: r.Method, Path: r.URL.Path})
-	}
+	g.requests = append(g.requests, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query()})
 	g.mux.ServeHTTP(w, r)
 }
 
@@ -176,18 +221,73 @@ func (g *GitHub) unknown(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusNotImplemented, object{"message": "The fake GitHub doesn't know this request"})
 }
 
+func (g *GitHub) getRepo(w http.ResponseWriter, _ *http.Request) {
+	reply(w, http.StatusOK, object{"full_name": g.repo, "default_branch": defaultBranch})
+}
+
+func (g *GitHub) getBranch(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("branch") != defaultBranch || g.commit == "" {
+		notFound(w)
+		return
+	}
+	reply(w, http.StatusOK, object{
+		"ref":    "refs/heads/" + defaultBranch,
+		"object": object{"type": "commit", "sha": g.commit},
+	})
+}
+
+func (g *GitHub) getTree(w http.ResponseWriter, r *http.Request) {
+	if !onlyHas(r, "recursive") || r.URL.Query().Get("recursive") != "1" {
+		g.unknown(w, r)
+		return
+	}
+	commit := r.PathValue("commit")
+	entries, ok := g.trees[commit]
+	if !ok {
+		notFound(w)
+		return
+	}
+	tree := []object{}
+	for _, e := range entries {
+		tree = append(tree, object{"path": e.Path, "type": e.Type, "sha": e.SHA})
+	}
+	// Like GitHub, the top-level sha is the commit's when asked by commit.
+	reply(w, http.StatusOK, object{"sha": commit, "truncated": false, "tree": tree})
+}
+
+func (g *GitHub) listPullRequests(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	owner, _, _ := strings.Cut(g.repo, "/")
+	branch, ownHead := strings.CutPrefix(q.Get("head"), owner+":")
+	if !onlyHas(r, "state", "head", "sort", "direction", "page", "per_page") ||
+		cmp.Or(q.Get("sort"), "created") != "created" || q.Has("head") && !ownHead {
+		g.unknown(w, r)
+		return
+	}
+	g.replyIssues(w, r, func(issue *Issue) bool {
+		return issue.IsPullRequest && (branch == "" || issue.Branch == branch)
+	}, pullRequestJSON)
+}
+
 func (g *GitHub) listIssues(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if !onlyHas(r, "state", "labels", "sort", "direction", "page", "per_page") || cmp.Or(q.Get("sort"), "created") != "created" {
 		g.unknown(w, r)
 		return
 	}
+	g.replyIssues(w, r, func(issue *Issue) bool { return hasLabels(issue, q.Get("labels")) }, g.issueJSON)
+}
+
+// replyIssues replies with the issues that match, in the state, order and page
+// that r asks for.
+func (g *GitHub) replyIssues(w http.ResponseWriter, r *http.Request, match func(*Issue) bool, toJSON func(*Issue) object) {
+	q := r.URL.Query()
 	state := cmp.Or(q.Get("state"), "open")
 	var out []object
 	for _, number := range slices.Sorted(maps.Keys(g.issues)) {
 		issue := g.issues[number]
-		if (state == "all" || issue.State == state) && hasLabels(issue, q.Get("labels")) {
-			out = append(out, g.issueJSON(issue))
+		if (state == "all" || issue.State == state) && match(issue) {
+			out = append(out, toJSON(issue))
 		}
 	}
 	if q.Get("direction") != "asc" {
@@ -376,6 +476,10 @@ func (g *GitHub) issueJSON(issue *Issue) object {
 		"state":    issue.State,
 		"labels":   labels,
 		"html_url": fmt.Sprintf("https://github.com/%s/issues/%d", g.repo, issue.Number),
+		"user":     object{"login": issue.Author},
+
+		"sub_issues_summary":         object{"total": issue.SubIssues, "completed": issue.CompletedSubIssues},
+		"issue_dependencies_summary": object{"blocked_by": issue.OpenBlockers, "total_blocked_by": issue.Blockers},
 	}
 	if issue.StateReason != "" {
 		out["state_reason"] = issue.StateReason
@@ -383,6 +487,19 @@ func (g *GitHub) issueJSON(issue *Issue) object {
 	if issue.IsPullRequest {
 		out["html_url"] = fmt.Sprintf("https://github.com/%s/pull/%d", g.repo, issue.Number)
 		out["pull_request"] = object{"html_url": out["html_url"]}
+	}
+	return out
+}
+
+func pullRequestJSON(pr *Issue) object {
+	out := object{
+		"number":    pr.Number,
+		"state":     pr.State,
+		"head":      object{"ref": pr.Branch},
+		"merged_at": nil,
+	}
+	if !pr.MergedAt.IsZero() {
+		out["merged_at"] = pr.MergedAt
 	}
 	return out
 }
