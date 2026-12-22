@@ -133,7 +133,9 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 					switch r.URL.Path {
 					case "/repos/pdeslaur/hl-agents":
 						return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
-					case "/repos/pdeslaur/hl-agents/git/trees/main":
+					case "/repos/pdeslaur/hl-agents/git/ref/heads/main":
+						return jsonResp(http.StatusOK, `{"object": {"type": "commit", "sha": "commit-1"}}`), nil
+					case "/repos/pdeslaur/hl-agents/git/trees/commit-1":
 						if r.URL.Query().Get("recursive") != "1" {
 							t.Errorf("recursive = %q, want 1", r.URL.Query().Get("recursive"))
 						}
@@ -261,7 +263,9 @@ func TestGitHubPathsSourceTruncatedTree(t *testing.T) {
 						switch r.URL.Path {
 						case "/repos/o/big":
 							return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
-						case "/repos/o/big/git/trees/main":
+						case "/repos/o/big/git/ref/heads/main":
+							return jsonResp(http.StatusOK, `{"object": {"type": "commit", "sha": "commit-1"}}`), nil
+						case "/repos/o/big/git/trees/commit-1":
 							return jsonResp(http.StatusOK, `{"sha": "root", "truncated": true, "tree": []}`), nil
 						default:
 							return jsonResp(http.StatusNotFound, ``), nil
@@ -291,10 +295,10 @@ func TestPathStoreRoundTrip(t *testing.T) {
 
 	t1 := time.Date(2026, 12, 21, 5, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 12, 21, 6, 0, 0, 0, time.UTC)
-	if err := st.Record("o/r", "internal/b", "sha-b", t1); err != nil {
+	if err := st.Record("o/r", "internal/b", "sha-b", "commit-1", t1); err != nil {
 		t.Fatalf("Record(b) error = %v", err)
 	}
-	if err := st.Record("o/r", "internal/a", "sha-a", t2); err != nil {
+	if err := st.Record("o/r", "internal/a", "sha-a", "commit-2", t2); err != nil {
 		t.Fatalf("Record(a) error = %v", err)
 	}
 	if di, err := os.Stat(filepath.Dir(file)); err != nil || di.Mode().Perm() != 0o700 {
@@ -309,16 +313,16 @@ func TestPathStoreRoundTrip(t *testing.T) {
 		t.Fatalf("OpenPathStore(reopen) error = %v", err)
 	}
 	recA, ok := reopened.Get("o/r", "internal/a")
-	if !ok || recA.TreeSHA != "sha-a" || !recA.AuditedAt.Equal(t2) {
-		t.Fatalf("Get(a) = (%+v, %v), want sha-a at %v", recA, ok, t2)
+	if !ok || recA.TreeSHA != "sha-a" || recA.Commit != "commit-2" || !recA.AuditedAt.Equal(t2) {
+		t.Fatalf("Get(a) = (%+v, %v), want sha-a from commit-2 at %v", recA, ok, t2)
 	}
 	recB, ok := reopened.Get("o/r", "internal/b")
-	if !ok || recB.TreeSHA != "sha-b" || !recB.AuditedAt.Equal(t1) {
-		t.Fatalf("Get(b) = (%+v, %v), want sha-b at %v", recB, ok, t1)
+	if !ok || recB.TreeSHA != "sha-b" || recB.Commit != "commit-1" || !recB.AuditedAt.Equal(t1) {
+		t.Fatalf("Get(b) = (%+v, %v), want sha-b from commit-1 at %v", recB, ok, t1)
 	}
 
 	t3 := time.Date(2026, 12, 21, 7, 0, 0, 0, time.UTC)
-	if err := reopened.Record("o/r", "internal/a", "sha-a-2", t3); err != nil {
+	if err := reopened.Record("o/r", "internal/a", "sha-a-2", "commit-3", t3); err != nil {
 		t.Fatalf("Record(a update) error = %v", err)
 	}
 	reopened2, err := OpenPathStore(file)
@@ -326,8 +330,8 @@ func TestPathStoreRoundTrip(t *testing.T) {
 		t.Fatalf("OpenPathStore(reopen2) error = %v", err)
 	}
 	recA2, ok := reopened2.Get("o/r", "internal/a")
-	if !ok || recA2.TreeSHA != "sha-a-2" || !recA2.AuditedAt.Equal(t3) {
-		t.Fatalf("Get(a updated) = (%+v, %v), want sha-a-2 at %v", recA2, ok, t3)
+	if !ok || recA2.TreeSHA != "sha-a-2" || recA2.Commit != "commit-3" || !recA2.AuditedAt.Equal(t3) {
+		t.Fatalf("Get(a updated) = (%+v, %v), want sha-a-2 from commit-3 at %v", recA2, ok, t3)
 	}
 }
 
@@ -353,6 +357,64 @@ func TestPathStoreLoadsCurrentFormat(t *testing.T) {
 	wantTime := time.Date(2026, 12, 21, 6, 0, 0, 0, time.UTC)
 	if !ok || rec.TreeSHA != "sha-a" || !rec.AuditedAt.Equal(wantTime) {
 		t.Fatalf("Get() = (%+v, %v), want sha-a at %v", rec, ok, wantTime)
+	}
+}
+
+func TestGitHubPathsSourceStateWithoutCommits(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "audit.json")
+	raw := `[
+		{"repo": "o/r", "path": ".", "treeSha": "commit-1", "auditedAt": "2026-12-21T06:00:00Z"},
+		{"repo": "o/r", "path": "cmd", "treeSha": "sha-cmd-1", "auditedAt": "2026-12-21T07:00:00Z"}
+	]`
+	if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := OpenPathStore(file)
+	if err != nil {
+		t.Fatalf("OpenPathStore() error = %v", err)
+	}
+
+	commit, cmdSHA := "commit-1", "sha-cmd-1"
+	src := &GitHubPathsSource{
+		Paths:  []string{".", "cmd"},
+		Lookup: st.Get,
+		Poller: &GitHubPoller{Client: &github.Client{
+			APIURL: "https://api.github.example",
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/repos/o/r":
+					return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
+				case "/repos/o/r/git/ref/heads/main":
+					return jsonResp(http.StatusOK, `{"object": {"type": "commit", "sha": "`+commit+`"}}`), nil
+				case "/repos/o/r/git/trees/" + commit:
+					// Like GitHub, the top-level sha is the commit's when asked by commit.
+					return jsonResp(http.StatusOK, `{"sha": "`+commit+`", "tree": [{"path": "cmd", "type": "tree", "sha": "`+cmdSHA+`"}]}`), nil
+				default:
+					return jsonResp(http.StatusNotFound, `not found`), nil
+				}
+			})},
+		}},
+	}
+
+	item, err := src.Next(context.Background(), []string{"o/r"}, nil, nil)
+	if err != nil || item != nil {
+		t.Fatalf("unchanged: Next() = %+v, %v, want nil, nil", item, err)
+	}
+
+	commit, cmdSHA = "commit-2", "sha-cmd-2"
+	for _, want := range []PathWork{
+		{Path: ".", TreeSHA: "commit-2", Commit: "commit-2"},
+		{Path: "cmd", TreeSHA: "sha-cmd-2", Commit: "commit-2"},
+	} {
+		item, err := src.Next(context.Background(), []string{"o/r"}, nil, func(_, label string) bool {
+			return label != PathLabel(want.Path)
+		})
+		if err != nil || item == nil {
+			t.Fatalf("changed %s: Next() = %+v, %v, want an item", want.Path, item, err)
+		}
+		if got := item.Data.(*PathWork); !reflect.DeepEqual(*got, want) {
+			t.Errorf("changed %s: Data = %+v, want %+v", want.Path, *got, want)
+		}
 	}
 }
 

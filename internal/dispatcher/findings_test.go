@@ -162,7 +162,10 @@ func fakeTreeClient(treeJSON string) *http.Client {
 	return &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			body := `{"default_branch": "main"}`
-			if strings.HasSuffix(r.URL.Path, "/git/trees/main") {
+			if strings.HasSuffix(r.URL.Path, "/git/ref/heads/main") {
+				body = `{"object": {"type": "commit", "sha": "commit-1"}}`
+			}
+			if strings.HasSuffix(r.URL.Path, "/git/trees/commit-1") {
 				body = treeJSON
 			}
 			return &http.Response{

@@ -12,7 +12,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
-// PathsFile returns the state file keeping agent's last audited tree SHAs.
+// PathsFile returns the state file keeping agent's last completed path audits.
 func PathsFile(stateDir, agent string) string {
 	return filepath.Join(stateDir, "paths", agent+".json")
 }
@@ -50,7 +50,7 @@ func (s *Server) pathStore(agent string) (*reconcile.PathStore, error) {
 	return st, nil
 }
 
-// recordPathAudit persists the audited path's tree SHA after a successful run.
+// recordPathAudit persists the audited path's tree SHA and commit after a successful run.
 func (s *Server) recordPathAudit(ctx context.Context, p *preparedRun) {
 	if p.pathWork == nil {
 		return
@@ -68,7 +68,7 @@ func (s *Server) recordPathAudit(ctx context.Context, p *preparedRun) {
 	if s.now != nil {
 		now = s.now
 	}
-	if err := st.Record(p.repo, p.pathWork.Path, p.pathWork.TreeSHA, now().UTC()); err != nil {
+	if err := st.Record(p.repo, p.pathWork.Path, p.pathWork.TreeSHA, p.pathWork.Commit, now().UTC()); err != nil {
 		log.Warn("record path audit failed", "agent", p.record.Agent, "repo", p.repo, "path", p.pathWork.Path, "err", err)
 	}
 }

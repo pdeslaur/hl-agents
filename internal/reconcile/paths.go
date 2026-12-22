@@ -25,9 +25,13 @@ var ErrTreeTruncated = errors.New("git tree response truncated")
 
 // PathWork is the trigger data exposed as .Data for a githubPaths work item.
 type PathWork struct {
-	Path    string             `json:"path"`
-	TreeSHA string             `json:"treeSha"`
-	Prior   []findings.Finding `json:"prior,omitempty"`
+	Path    string `json:"path"`
+	TreeSHA string `json:"treeSha"`
+	// Commit is the commit TreeSHA was read from. The run's checkout can be newer.
+	Commit string `json:"commit,omitempty"`
+	// PreviousCommit is the Commit of the last completed audit, or empty when none is known.
+	PreviousCommit string             `json:"previousCommit,omitempty"`
+	Prior          []findings.Finding `json:"prior,omitempty"`
 }
 
 // PathAudit records the last completed audit of one repository path.
@@ -35,6 +39,7 @@ type PathAudit struct {
 	Repo      string    `json:"repo"`
 	Path      string    `json:"path"`
 	TreeSHA   string    `json:"treeSha"`
+	Commit    string    `json:"commit,omitempty"`
 	AuditedAt time.Time `json:"auditedAt"`
 }
 
@@ -172,12 +177,19 @@ func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor T
 			errs = append(errs, err)
 			continue
 		}
-		rootSHA, trees, err := poller.listTree(ctx, repo, branch, tok)
+		commit, err := poller.client().GetBranchCommit(ctx, tok, repo, branch)
+		if err != nil {
+			log.Warn("githubPaths trigger: get branch commit failed", "repo", repo, "branch", branch, "err", err)
+			errs = append(errs, err)
+			continue
+		}
+		// Asking by the tree's own SHA would change the root folder's saved TreeSHA and audit it again.
+		rootSHA, trees, err := poller.listTree(ctx, repo, commit, tok)
 		if err != nil {
 			if errors.Is(err, ErrTreeTruncated) {
 				return nil, err
 			}
-			log.Warn("githubPaths trigger: list tree failed", "repo", repo, "branch", branch, "err", err)
+			log.Warn("githubPaths trigger: list tree failed", "repo", repo, "branch", branch, "commit", commit, "err", err)
 			errs = append(errs, err)
 			continue
 		}
@@ -192,6 +204,7 @@ func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor T
 			if skip != nil && skip(repo, label) {
 				continue
 			}
+			pw.Commit = commit
 			var auditedAt time.Time
 			if s.Lookup != nil {
 				if last, ok := s.Lookup(repo, pw.Path); ok {
@@ -199,6 +212,7 @@ func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor T
 						continue
 					}
 					auditedAt = last.AuditedAt
+					pw.PreviousCommit = last.Commit
 				}
 			}
 			candidates = append(candidates, candidate{
@@ -234,13 +248,13 @@ func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor T
 	}, nil
 }
 
-func (p *GitHubPoller) listTree(ctx context.Context, repo, branch, token string) (string, []TreeEntry, error) {
-	tree, err := p.client().GetTree(ctx, token, repo, branch)
+func (p *GitHubPoller) listTree(ctx context.Context, repo, commit, token string) (string, []TreeEntry, error) {
+	tree, err := p.client().GetTree(ctx, token, repo, commit)
 	if err != nil {
 		return "", nil, err
 	}
 	if tree.Truncated {
-		return "", nil, fmt.Errorf("git tree for %s (%s): %w", repo, branch, ErrTreeTruncated)
+		return "", nil, fmt.Errorf("git tree for %s (%s): %w", repo, commit, ErrTreeTruncated)
 	}
 	var out []TreeEntry
 	for _, e := range tree.Entries {
@@ -293,8 +307,8 @@ func (s *PathStore) Get(repo, p string) (PathAudit, bool) {
 	return rec, ok
 }
 
-// Record persists a completed audit for repo and p with treeSHA at time at.
-func (s *PathStore) Record(repo, p, treeSHA string, at time.Time) error {
+// Record persists a completed audit for repo and p with treeSHA, read from commit, at time at.
+func (s *PathStore) Record(repo, p, treeSHA, commit string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := pathAuditKey(repo, p)
@@ -303,6 +317,7 @@ func (s *PathStore) Record(repo, p, treeSHA string, at time.Time) error {
 		Repo:      repo,
 		Path:      p,
 		TreeSHA:   treeSHA,
+		Commit:    commit,
 		AuditedAt: at.UTC(),
 	}
 	if err := s.saveLocked(); err != nil {

@@ -48,8 +48,8 @@ type DispatchRequest struct {
 	// issue is the issue the run was started for, the only one it can ask a
 	// question on.
 	issue int
-	// pathWork is the path and tree SHA from a githubPaths trigger, recorded
-	// once the run succeeds.
+	// pathWork is the work from a githubPaths trigger, recorded once the run
+	// succeeds.
 	pathWork *reconcile.PathWork
 	// branch is the existing remote branch to check out when checkoutExisting
 	// is set.
@@ -1111,7 +1111,9 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			AttemptDay:    p.attemptDay,
 		}
 		if p.pathWork != nil {
-			p.saved.Wait.PathWork = &reconcile.PathWork{Path: p.pathWork.Path, TreeSHA: p.pathWork.TreeSHA}
+			pw := *p.pathWork
+			pw.Prior = nil
+			p.saved.Wait.PathWork = &pw
 		}
 		if err := s.saveRun(p.saved); err != nil {
 			s.setupFailed(ctx, p, 1, err)
