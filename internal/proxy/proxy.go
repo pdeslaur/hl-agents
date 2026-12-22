@@ -129,6 +129,13 @@ func (h *Handler) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "absolute URL required", http.StatusBadRequest)
 		return
 	}
+	// dialSafe checks this too, but it doesn't run when Transport reuses a connection.
+	if host := r.URL.Hostname(); !h.Policy().hostAllowed(ctx, host) {
+		err := notAllowedError(host)
+		log.Warn("egress http denied", "host", r.URL.Host, "err", err)
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	outReq := r.Clone(ctx)
 	outReq.RequestURI = ""
 	outReq.Header.Del("Proxy-Connection")
@@ -159,7 +166,7 @@ func (h *Handler) dialSafe(ctx context.Context, network, addr string) (net.Conn,
 	}
 	pol := h.Policy()
 	if !pol.hostAllowed(ctx, host) {
-		return nil, fmt.Errorf("host %q not in allowlist", host)
+		return nil, notAllowedError(host)
 	}
 
 	ips, err := pol.resolve(ctx, host)
@@ -188,6 +195,10 @@ func (h *Handler) dialSafe(ctx context.Context, network, addr string) (net.Conn,
 		lastErr = err
 	}
 	return nil, lastErr
+}
+
+func notAllowedError(host string) error {
+	return fmt.Errorf("host %q not in allowlist", host)
 }
 
 // IsBlockedIP reports whether ip isn't public, which includes CGNAT addresses because Tailscale uses them.
