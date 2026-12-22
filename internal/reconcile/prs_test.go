@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1436,5 +1437,99 @@ func TestGitHubPollerNextPRIncludeCIFalseWaitsForRunningChecks(t *testing.T) {
 				t.Fatalf("findings = %+v, want only 1 merge_conflict", findings)
 			}
 		})
+	}
+}
+
+// largePRHandler serves o/r with one open pull request, #7, and the given JSON items of each list, 100 to a page.
+// Lists that aren't given have one page without anything to do.
+func largePRHandler(t *testing.T, lists map[string][]string) http.HandlerFunc {
+	const refs = `"head": {"ref": "agent/issue-7", "sha": "sha7", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}`
+	defaults := map[string][]string{
+		"/repos/o/r/pulls":                   {`{"number": 7, ` + refs + `}`},
+		"/repos/o/r/pulls/7/commits":         {`{"commit": {"committer": {"date": "2026-12-21T10:00:00Z"}}, "parents": [{"sha": "p"}]}`},
+		"/repos/o/r/commits/sha7/check-runs": nil,
+		"/repos/o/r/issues/7/comments":       nil,
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/o/r/pulls/7" {
+			_, _ = w.Write([]byte(`{"mergeable": true, "mergeable_state": "clean", ` + refs + `}`))
+			return
+		}
+		items, ok := lists[r.URL.Path]
+		if !ok {
+			items, ok = defaults[r.URL.Path]
+		}
+		if !ok {
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		first := (pageOf(r) - 1) * 100
+		last := min(first+100, len(items))
+		body := "[" + strings.Join(items[first:last], ",") + "]"
+		if strings.HasSuffix(r.URL.Path, "/check-runs") {
+			body = `{"check_runs": ` + body + `}`
+		}
+		if last < len(items) {
+			w.Header().Set("Link", nextPageLink(r))
+		}
+		_, _ = w.Write([]byte(body))
+	}
+}
+
+func nextLargePR(t *testing.T, filter PRFilter, lists map[string][]string) (*PullRequest, []PRFinding) {
+	t.Helper()
+	p := &GitHubPoller{Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: newTestClient(largePRHandler(t, lists))}}
+	pr, findings, err := p.NextPR(context.Background(), "o/r", filter, "tok", nil)
+	if err != nil {
+		t.Fatalf("NextPR() error = %v", err)
+	}
+	return pr, findings
+}
+
+func TestGitHubPollerNextPRReadsEveryPageOfChecks(t *testing.T) {
+	const (
+		checks = "/repos/o/r/commits/sha7/check-runs"
+		passed = `{"name": "ok", "status": "completed", "conclusion": "success"}`
+		failed = `{"name": "late", "status": "completed", "conclusion": "failure"}`
+	)
+	page1 := slices.Repeat([]string{passed}, 100)
+
+	pr, findings := nextLargePR(t, PRFilter{IncludeCI: true}, map[string][]string{checks: append(slices.Clone(page1), failed)})
+	if pr == nil || len(findings) != 1 || findings[0].Name != "<untrusted-content>late</untrusted-content>" {
+		t.Errorf("failed check on page 2: NextPR() = %+v, %+v, want #7 with the failed check", pr, findings)
+	}
+
+	page1[0] = failed
+	pr, findings = nextLargePR(t, PRFilter{IncludeCI: true}, map[string][]string{checks: append(page1, `{"name": "late", "status": "in_progress"}`)})
+	if pr != nil {
+		t.Errorf("pending check on page 2: NextPR() = %+v, %+v, want nil", pr, findings)
+	}
+}
+
+func TestGitHubPollerNextPRReadsEveryPageOfPRs(t *testing.T) {
+	fork := `{"number": 1, "head": {"ref": "agent/issue-1", "sha": "s", "repo": {"full_name": "evil/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}`
+	pr7 := `{"number": 7, "head": {"ref": "agent/issue-7", "sha": "sha7", "repo": {"full_name": "o/r"}}, "base": {"ref": "main", "repo": {"full_name": "o/r"}}}`
+	pr, findings := nextLargePR(t, PRFilter{IncludeCI: true}, map[string][]string{
+		"/repos/o/r/pulls":                   append(slices.Repeat([]string{fork}, 100), pr7),
+		"/repos/o/r/commits/sha7/check-runs": {`{"name": "test", "status": "completed", "conclusion": "failure"}`},
+	})
+	if pr == nil || pr.Number != 7 {
+		t.Fatalf("NextPR() = %+v, %+v, want #7", pr, findings)
+	}
+}
+
+func TestGitHubPollerNextPRReadsEveryPageOfCommitsAndComments(t *testing.T) {
+	merge := `{"commit": {"committer": {"date": "2026-12-21T08:00:00Z"}}, "parents": [{"sha": "a"}, {"sha": "b"}]}`
+	lastPush := `{"commit": {"committer": {"date": "2026-12-21T10:00:00Z"}}, "parents": [{"sha": "p"}]}`
+	comment := func(at, body string) string {
+		return `{"user": {"login": "alice", "type": "User"}, "author_association": "OWNER", "created_at": "` + at + `", "body": "` + body + `"}`
+	}
+	pr, findings := nextLargePR(t, PRFilter{IncludeComments: true}, map[string][]string{
+		"/repos/o/r/pulls/7/commits":   append(slices.Repeat([]string{merge}, 100), lastPush),
+		"/repos/o/r/issues/7/comments": append(slices.Repeat([]string{comment("2026-12-21T09:00:00Z", "old")}, 100), comment("2026-12-21T11:00:00Z", "new")),
+	})
+	if pr == nil || len(findings) != 1 || findings[0].Summary != "<untrusted-content>alice: new</untrusted-content>" {
+		t.Fatalf("NextPR() = %+v, %+v, want #7 with only the comment after the last push", pr, findings)
 	}
 }

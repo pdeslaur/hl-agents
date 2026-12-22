@@ -57,7 +57,7 @@ agents: "pr-fixer": {
 - **Pull requests with unknown mergeability or pending CI.** If GitHub is still computing mergeability, or if any check run on the head commit isn't completed, `hl-agentd` waits for a later sweep, whatever `includeCI` is.
 - **Pull requests at the commit limit, assigned or out of attempts.** `hl-agentd` skips pull requests that reached [`maxCommits`]({{< relref "/reference/configuration#githubprstrigger" >}}) non-merge commits (default `5`, counting commits from any author; merge commits don't count), pull requests with an assignee (`skipAssigned` is on by default) and pull requests that reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
 - **Healthy pull requests and untrusted or bot-replied feedback.** A pull request with no findings never boots a microVM. Resolved review threads, threads where a bot replied last and feedback from untrusted authors don't count.
-- **Pull requests past the 100-PR limit or after a read error.** Each sweep reads at most the oldest 100 open pull requests per repository before any filter. If reading one pull request fails, the sweep of that repository stops and later pull requests in it aren't checked.
+- **Pull requests past the 2,000-PR limit or after a read error.** Each sweep reads at most the oldest 2,000 open pull requests per repository before any filter. If reading one pull request fails, the sweep of that repository stops and later pull requests in it aren't checked.
 
 ## After the run
 

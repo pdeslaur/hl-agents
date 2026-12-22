@@ -2,23 +2,14 @@ package reconcile
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
-)
-
-const (
-	githubPerPage = 100
-	// maxIssuePages bounds the pages of open issues or pull requests that one poll reads.
-	maxIssuePages = 20
 )
 
 // Issue is a GitHub issue eligible for agent reconciliation.
@@ -101,7 +92,7 @@ func (s *GitHubIssuesSource) Next(ctx context.Context, repos []string, tokenFor 
 	return nil, nil
 }
 
-// GitHubPoller finds actionable issues, pull requests and paths with the GitHub REST API.
+// GitHubPoller finds actionable issues, pull requests and paths.
 type GitHubPoller struct {
 	Client *github.Client
 }
@@ -176,91 +167,33 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		authors[strings.ToLower(a)] = true
 	}
 
+	listed, err := p.client().ListOldestOpenIssues(ctx, token, repo, filter.Label)
+	if err != nil {
+		return nil, err
+	}
 	var out []Issue
-	for page := 1; page <= maxIssuePages; page++ {
-		q := url.Values{
-			"state":     {"open"},
-			"sort":      {"created"},
-			"direction": {"asc"},
-			"per_page":  {strconv.Itoa(githubPerPage)},
-			"page":      {strconv.Itoa(page)},
+	for _, item := range listed {
+		if !filter.IncludeBlocked && (item.SubIssues > item.CompletedSubIssues || item.OpenBlockers > 0) {
+			continue
 		}
-		if filter.Label != "" {
-			q.Set("labels", filter.Label)
+		if slices.ContainsFunc(item.Labels, func(l string) bool { return exclude[strings.ToLower(l)] }) {
+			continue
 		}
-		path := "/repos/" + repo + "/issues?" + q.Encode()
-
-		var raw []struct {
-			Number      int             `json:"number"`
-			Title       string          `json:"title"`
-			Body        string          `json:"body"`
-			HTMLURL     string          `json:"html_url"`
-			PullRequest json.RawMessage `json:"pull_request"`
-			User        struct {
-				Login string `json:"login"`
-			} `json:"user"`
-			Labels []struct {
-				Name string `json:"name"`
-			} `json:"labels"`
-			SubIssuesSummary struct {
-				Total     int `json:"total"`
-				Completed int `json:"completed"`
-			} `json:"sub_issues_summary"`
-			IssueDependenciesSummary struct {
-				BlockedBy int `json:"blocked_by"`
-			} `json:"issue_dependencies_summary"`
+		if len(authors) > 0 && !authors[strings.ToLower(item.Author)] {
+			continue
 		}
-		if err := p.getJSON(ctx, path, token, &raw); err != nil {
-			return nil, fmt.Errorf("list issues %s: %w", repo, err)
+		iss := Issue{
+			Number:  item.Number,
+			Title:   item.Title,
+			Body:    item.Body,
+			HTMLURL: item.HTMLURL,
+			Author:  item.Author,
+			Labels:  item.Labels,
 		}
-
-		for _, item := range raw {
-			if len(item.PullRequest) > 0 && string(item.PullRequest) != "null" {
-				continue
-			}
-			if !filter.IncludeBlocked {
-				if item.SubIssuesSummary.Total > item.SubIssuesSummary.Completed {
-					continue
-				}
-				if item.IssueDependenciesSummary.BlockedBy > 0 {
-					continue
-				}
-			}
-			labels := make([]string, 0, len(item.Labels))
-			excluded := false
-			for _, l := range item.Labels {
-				labels = append(labels, l.Name)
-				if exclude[strings.ToLower(l.Name)] {
-					excluded = true
-				}
-			}
-			if excluded {
-				continue
-			}
-			if len(authors) > 0 && !authors[strings.ToLower(item.User.Login)] {
-				continue
-			}
-			iss := Issue{
-				Number:  item.Number,
-				Title:   item.Title,
-				Body:    item.Body,
-				HTMLURL: item.HTMLURL,
-				Author:  item.User.Login,
-				Labels:  labels,
-			}
-			if len(filter.Any) > 0 && !matchesAnyRule(iss, filter.Any) {
-				continue
-			}
-			out = append(out, iss)
+		if len(filter.Any) > 0 && !matchesAnyRule(iss, filter.Any) {
+			continue
 		}
-
-		if len(raw) < githubPerPage {
-			break
-		}
-		if page == maxIssuePages {
-			clog.FromContext(ctx).Warn("githubIssues trigger: reached issue page limit, newer issues may not be checked",
-				"repo", repo, "pages", maxIssuePages, "per_page", githubPerPage)
-		}
+		out = append(out, iss)
 	}
 	return out, nil
 }
@@ -303,35 +236,13 @@ func matchesRule(iss Issue, r IssueRule) bool {
 }
 
 func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token string) (map[string]bool, error) {
-	branches := make(map[string]bool)
-	for page := 1; page <= maxIssuePages; page++ {
-		path := "/repos/" + repo + "/pulls?" + url.Values{
-			"state":    {"open"},
-			"per_page": {strconv.Itoa(githubPerPage)},
-			"page":     {strconv.Itoa(page)},
-		}.Encode()
-
-		var raw []struct {
-			Head struct {
-				Ref string `json:"ref"`
-			} `json:"head"`
-		}
-		if err := p.getJSON(ctx, path, token, &raw); err != nil {
-			return nil, fmt.Errorf("list open PRs %s: %w", repo, err)
-		}
-
-		for _, pr := range raw {
-			if pr.Head.Ref != "" {
-				branches[pr.Head.Ref] = true
-			}
-		}
-		if len(raw) < githubPerPage {
-			break
-		}
-		if page == maxIssuePages {
-			clog.FromContext(ctx).Warn("githubIssues trigger: reached open PR page limit, older open PRs may not be checked",
-				"repo", repo, "pages", maxIssuePages, "per_page", githubPerPage)
-		}
+	prs, err := p.client().ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "open"})
+	if err != nil {
+		return nil, err
+	}
+	branches := make(map[string]bool, len(prs))
+	for _, pr := range prs {
+		branches[pr.Head.Ref] = true
 	}
 	return branches, nil
 }
@@ -339,36 +250,14 @@ func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token strin
 // mergedPR returns the number of a merged pull request from branch, or 0. It lists only that branch's closed
 // pull requests, so it costs one small request per candidate issue.
 func (p *GitHubPoller) mergedPR(ctx context.Context, repo, branch, token string) (int, error) {
-	owner, _, _ := strings.Cut(repo, "/")
-	path := "/repos/" + repo + "/pulls?" + url.Values{
-		"state":    {"closed"},
-		"head":     {owner + ":" + branch},
-		"per_page": {"100"},
-	}.Encode()
-
-	var raw []struct {
-		Number   int     `json:"number"`
-		MergedAt *string `json:"merged_at"`
+	prs, err := p.client().ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "closed", Branch: branch})
+	if err != nil {
+		return 0, err
 	}
-	if err := p.getJSON(ctx, path, token, &raw); err != nil {
-		return 0, fmt.Errorf("list closed PRs %s %s: %w", repo, branch, err)
-	}
-	for _, pr := range raw {
-		if pr.MergedAt != nil && *pr.MergedAt != "" {
+	for _, pr := range prs {
+		if pr.Merged {
 			return pr.Number, nil
 		}
 	}
 	return 0, nil
-}
-
-func (p *GitHubPoller) getJSON(ctx context.Context, path, token string, dst any) error {
-	err := p.client().Do(ctx, http.MethodGet, path, token, nil, dst)
-	if err != nil {
-		var statusErr *github.StatusError
-		if errors.As(err, &statusErr) {
-			return fmt.Errorf("github api %s: %s", statusErr.Status, statusErr.Body)
-		}
-		return err
-	}
-	return nil
 }

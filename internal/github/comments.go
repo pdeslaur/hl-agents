@@ -14,10 +14,12 @@ const maxCommentPages = 10
 
 // Comment is a comment on an issue.
 type Comment struct {
-	ID                int64
-	Body              string
-	HTMLURL           string
-	Author            string
+	ID      int64
+	Body    string
+	HTMLURL string
+	Author  string
+	// AuthorType is User or Bot, among others.
+	AuthorType        string
 	AuthorAssociation string
 	CreatedAt         time.Time
 }
@@ -28,6 +30,7 @@ func newComment(c *gogithub.IssueComment) Comment {
 		Body:              c.GetBody(),
 		HTMLURL:           c.GetHTMLURL(),
 		Author:            c.GetUser().GetLogin(),
+		AuthorType:        c.GetUser().GetType(),
 		AuthorAssociation: c.GetAuthorAssociation(),
 		CreatedAt:         c.GetCreatedAt().Time,
 	}
@@ -73,13 +76,14 @@ func (c *Client) ListComments(ctx context.Context, token, repo string, number in
 	if err != nil {
 		return nil, fmt.Errorf("list comments on %s: %w", issueRef(repo, number), err)
 	}
-	opts := &gogithub.IssueListCommentsOptions{
-		ListOptions: gogithub.ListOptions{PerPage: perPage},
-	}
+	opts := &gogithub.IssueListCommentsOptions{}
 	if !since.IsZero() {
 		opts.Since = new(since.UTC())
 	}
-	items, more, err := readPages(gh.Issues.ListCommentsIter(ctx, owner, name, number, opts), maxCommentPages)
+	items, more, err := readPages(maxCommentPages, func(page gogithub.ListOptions) ([]*gogithub.IssueComment, *gogithub.Response, error) {
+		opts.ListOptions = page
+		return gh.Issues.ListComments(ctx, owner, name, number, opts)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list comments on %s: %w", issueRef(repo, number), err)
 	}
