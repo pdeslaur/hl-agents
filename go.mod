@@ -4,8 +4,9 @@ go 1.27.5
 
 require (
 	github.com/chainguard-dev/clog v1.8.1
-	github.com/pdeslaur/hl v0.4.1-0.20261220030300-c1623f6dec06
+	github.com/pdeslaur/hl v0.5.3-0.20261222020241-59ee1338bcf8
 	github.com/sethvargo/go-envconfig v1.4.3
+	github.com/spf13/cobra v1.10.2
 	github.com/spiffe/go-spiffe/v2 v2.10.0
 	go.yaml.in/yaml/v3 v3.0.5
 )
@@ -36,7 +37,6 @@ require (
 	github.com/rogpeppe/go-internal v1.15.0 // indirect
 	github.com/skeema/knownhosts v1.3.3 // indirect
 	github.com/sony/gobreaker/v2 v2.4.0 // indirect
-	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/tetratelabs/wabin v0.0.0-20230304001439-f6f874872834 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect

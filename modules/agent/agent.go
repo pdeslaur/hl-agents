@@ -17,9 +17,10 @@ import (
 func init() {
 	modules.Register("agents.agent", func() any { return new(Agent) })
 	modules.RegisterWorkload(modules.WorkloadKind{
-		Command: "agent",
-		Module:  "agents.agent",
-		Short:   "Manage agentic workloads",
+		Command:  "agent",
+		Module:   "agents.agent",
+		Short:    "Manage agentic workloads",
+		Commands: commands,
 	})
 }
 

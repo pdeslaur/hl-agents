@@ -13,6 +13,7 @@
 /guides/github-paths/
 /guides/github-prs/
 /guides/github-tokens/
+/guides/interactive-runs/
 /guides/questions/
 /guides/schedules-and-quotas/
 /guides/skills/
