@@ -34,7 +34,7 @@ At each [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) interv
 1. **Find work.** `hl-agentd` polls `repos` through `trigger`, skipping items that have reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
 2. **Check limits.** `hl-agentd` fills in [`prompt`]({{< relref "/guides/github-issues#write-the-prompt" >}}) and checks [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) and [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}).
 3. **Run the agent.** `hl-agentd` starts one [run]({{< relref "/learn/how-a-run-works" >}}) in a fresh microVM and waits for it to end.
-4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/guides/questions" >}}), records an audited path, or files audit findings as issues.
+4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/reconcilers/questions-and-answers" >}}), records an audited path, or files audit findings as issues.
 
 **Each sweep starts one run at most.** If the agent is already running, the sweep does nothing.
 

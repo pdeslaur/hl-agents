@@ -40,7 +40,7 @@ agents: "issues": {
 
 **The sign-in token comes from the host.** Copy `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` from a machine where you signed in to `agy`. `agy` also needs an empty `antigravity-oauth-token-unified-session` file next to it, which the image provides.
 
-**`agy` agents support [`questionIdentity`]({{< relref "/guides/questions" >}}) and Google usage limits.** With `questionIdentity`, `hl-agentd` mounts the MCP config at `/root/.gemini/config/mcp_config.json`, allows `ask_question` via `--settings`, and appends the question instructions to the prompt. An `agy` agent's [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) must use plan `"google"`.
+**`agy` agents support [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) and Google usage limits.** With `questionIdentity`, `hl-agentd` mounts the MCP config at `/root/.gemini/config/mcp_config.json`, allows `ask_question` via `--settings`, and appends the question instructions to the prompt. An `agy` agent's [usage limit]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) must use plan `"google"`.
 
 ## Write the prompt
 

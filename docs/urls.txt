@@ -27,8 +27,10 @@
 /reconcilers/
 /reconcilers/github-issues/
 /reconcilers/how-reconcilers-work/
+/reconcilers/questions-and-answers/
 /reference/
 /reference/configuration/
+/reference/guest-files-and-variables/
 /reference/hl-agentctl/
 /reference/http-api/
 /security/

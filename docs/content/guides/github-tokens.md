@@ -91,7 +91,7 @@ Every run gets these, with or without a token:
 | `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1` |
 | `IS_SANDBOX` | `1`. |
 
-A run on an issue also gets `HL_AGENTS_QUESTION_FILE` when the agent has a [`questionIdentity`]({{< relref "/guides/questions" >}}). It names the file the agent writes its question to. The `questionIdentity` token isn't passed to the microVM.
+For the question tool, `HL_AGENTS_QUESTION_FILE` and question files, see [Guest files and variables]({{< relref "/reference/guest-files-and-variables" >}}).
 
 **The SPIRE socket stays on the host.** Only `hl-agentd` uses it. The microVM gets the GitHub token, not the identity it was minted with.
 
