@@ -39,17 +39,14 @@ func (r *statRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRe
 func newTranscriptServer(t *testing.T, r runner.Runner) (*Server, string) {
 	t.Helper()
 	stateDir := filepath.Join(t.TempDir(), "state")
-	return &Server{
-		Config: fleet.Config{
-			WorkDir:  t.TempDir(),
-			StateDir: stateDir,
-			Agents: map[string]fleet.Agent{
-				"issue-worker": {Image: "ghcr.io/example/agent-claude:latest", DailyCap: 10},
-				"other":        {Image: "ghcr.io/example/agent-other:latest", DailyCap: 10, TranscriptPath: "/home/agent/.sessions"},
-			},
-		},
-		Runner: r,
-	}, stateDir
+	issueWorker := testAgent()
+	issueWorker.TranscriptPath = ""
+	other := testAgent()
+	other.TranscriptPath = "/home/agent/.sessions"
+	srv := newTestServer(t, stateDir, "issue-worker", issueWorker)
+	srv.Config.Agents["other"] = other
+	srv.Runner = r
+	return srv, stateDir
 }
 
 func TestDispatchKeepsTranscripts(t *testing.T) {
@@ -113,6 +110,7 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 func TestDispatchRecordsTranscriptsOfEarlyFailures(t *testing.T) {
 	srv, _ := newTranscriptServer(t, &statRunner{t: t})
 	srv.Config.Agents["issue-worker"] = fleet.Agent{Image: "img", DailyCap: 10, STSIdentity: "x", Repos: []string{"example/app"}}
+	srv.GitHubAuth = nil
 	rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "issue-worker"})
 	if err != nil {
 		t.Fatal(err)
@@ -161,10 +159,9 @@ func TestPruneTranscriptsUsesRetention(t *testing.T) {
 
 func TestNoTranscriptsWithoutStateDir(t *testing.T) {
 	fr := &statRunner{t: t}
-	srv := &Server{
-		Config: fleet.Config{WorkDir: t.TempDir(), Agents: map[string]fleet.Agent{"a": {Image: "img", DailyCap: 1}}},
-		Runner: fr,
-	}
+	srv := newTestServer(t, t.TempDir(), "a", testAgent())
+	srv.Config.StateDir = ""
+	srv.Runner = fr
 	rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "a"})
 	if err != nil {
 		t.Fatal(err)

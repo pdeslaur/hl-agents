@@ -14,7 +14,6 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/question"
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -272,31 +271,21 @@ func questionAgent() fleet.Agent {
 // hl-agentd started again on it.
 func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *fakeIssues, r runner.Runner) *Server {
 	t.Helper()
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	store, err := question.Open(QuestionsFile(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Server{
-		Config: fleet.Config{
-			WorkDir:  filepath.Join(stateDir, "work"),
-			StateDir: stateDir,
-			Agents:   map[string]fleet.Agent{"worker": agent},
-		},
-		Runner:       r,
-		Quotas:       qs,
-		GitHubAuth:   identMinter{},
-		Questions:    store,
-		ToolBinary:   "/opt/hl-agents/bin/hl-agentd",
-		IssueAPI:     gh,
-		questionPoll: time.Hour,
-		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
-			return issueSource{gh}, nil
-		},
+	s := newTestServer(t, stateDir, "worker", agent)
+	s.Runner = r
+	s.GitHubAuth = identMinter{}
+	s.Questions = store
+	s.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
+	s.IssueAPI = gh
+	s.questionPoll = time.Hour
+	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+		return issueSource{gh}, nil
 	}
+	return s
 }
 
 func reconcileOnce(t *testing.T, s *Server) *RunRecord {
