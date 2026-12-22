@@ -2,13 +2,18 @@ package agent
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/pdeslaur/hl"
+	agents "github.com/pdeslaur/hl-agents"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 	"github.com/pdeslaur/hl/bundle"
 	"github.com/pdeslaur/hl/modules"
+	"github.com/pdeslaur/hl/modules/moduletest"
 )
 
 func TestRender(t *testing.T) {
@@ -18,8 +23,10 @@ func TestRender(t *testing.T) {
 		User: "agents",
 		Home: "/var/lib/hl-agents",
 		Agent: fleet.Agent{
-			Image:       "ghcr.io/pdeslaur/agent-claude:latest",
-			Command:     []string{"--permission-mode", "auto"},
+			CLIs: []fleet.CLI{{
+				Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+				Command: []string{"--permission-mode", "auto"},
+			}},
 			Repos:       []string{"pdeslaur/hl-agents"},
 			TTL:         "30m",
 			DailyCap:    6,
@@ -61,7 +68,7 @@ func TestRender(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.Parts[0].Text), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Image != a.Image || got.DailyCap != 6 || got.Schedule != "1h" {
+	if len(got.CLIs) != 1 || got.CLIs[0].Image != a.CLIs[0].Image || got.DailyCap != 6 || got.Schedule != "1h" {
 		t.Errorf("unmarshaled = %+v", got)
 	}
 }
@@ -83,5 +90,79 @@ func TestRenderRejectsInvalidPromptAndInit(t *testing.T) {
 	err = a.Render(modules.Host{Name: "kvm01", Platform: bundle.Platform{Init: bundle.InitD}}, modules.NewBuilder(b, "bad", map[string]string{}))
 	if err == nil || !strings.Contains(err.Error(), "requires systemd") {
 		t.Errorf("err = %v, want requires systemd", err)
+	}
+}
+
+// TestSchemaChecksCLIs validates and decodes agents like hl check does.
+func TestSchemaChecksCLIs(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "cue.mod", "pkg", "github.com", "pdeslaur")
+	if err := os.CopyFS(filepath.Join(pkg, "hl"), hl.CUE); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(pkg, "hl-agents"), agents.CUE); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]string{
+		"cue.mod/module.cue": `module: "example.com/test"
+language: version: "v0.17.0"
+`,
+		"test.cue": `package test
+
+import (
+	"github.com/pdeslaur/hl-agents/modules/agent"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+#Fleet: fleet.#Agent
+#Alone: agent.#Agent & {name: "worker", host: "srv01"}
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const entry = `{image: "ghcr.io/example/agent:latest"}`
+	for _, kind := range []struct {
+		def    string
+		decode func(raw []byte) error
+	}{
+		{"#Fleet", func(raw []byte) error { return modules.Strict(raw, new(fleet.Agent)) }},
+		{"#Alone", func(raw []byte) error { return modules.Strict(raw, new(Agent)) }},
+	} {
+		def := moduletest.Definition(t, dir, kind.def)
+		for name, tc := range map[string]struct {
+			config string
+			valid  bool
+		}{
+			"one entry":               {`{clis: [` + entry + `]}`, true},
+			"no clis":                 {`{}`, false},
+			"empty clis":              {`{clis: []}`, false},
+			"two entries":             {`{clis: [` + entry + `, ` + entry + `]}`, false},
+			"agent field in an entry": {`{clis: [{image: "ghcr.io/example/agent:latest", ttl: "1h"}]}`, false},
+			"cli on agent":            {`{cli: "claude", clis: [` + entry + `]}`, false},
+			"model on agent":          {`{model: "opus", clis: [` + entry + `]}`, false},
+			"image on agent":          {`{image: "ghcr.io/example/agent:latest", clis: [` + entry + `]}`, false},
+			"command on agent":        {`{command: ["claude"], clis: [` + entry + `]}`, false},
+			"oauth on agent":          {`{oauth: {hostPath: "/a", guestPath: "/b"}, clis: [` + entry + `]}`, false},
+			"usageLimit on agent":     {`{usageLimit: {plan: "claude", maxPercent: 60}, clis: [` + entry + `]}`, false},
+			"transcriptPath on agent": {`{transcriptPath: "/a", clis: [` + entry + `]}`, false},
+		} {
+			t.Run(kind.def+"/"+name, func(t *testing.T) {
+				var fields map[string]any
+				err := def.Unify(def.Context().CompileString(tc.config)).Decode(&fields)
+				if err == nil {
+					delete(fields, "module") // hl reads it itself
+					var raw []byte
+					if raw, err = json.Marshal(fields); err == nil {
+						err = kind.decode(raw)
+					}
+				}
+				if (err == nil) != tc.valid {
+					t.Errorf("%s: err = %v, want valid = %t", tc.config, err, tc.valid)
+				}
+			})
+		}
 	}
 }

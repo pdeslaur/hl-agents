@@ -12,17 +12,15 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
+	"github.com/pdeslaur/hl-agents/internal/rex"
 )
 
 const (
-	connectTimeout = 15 * time.Second
 	// holderSeconds ends a forward that nothing closes. It has to outlast a first clone of a repository.
 	holderSeconds = "900"
 	// selectTries and selectWait give the Rex app time to notice a session that just opened.
@@ -31,7 +29,7 @@ const (
 )
 
 // ErrRemoteControlOff means that the Rex app refuses actions from other clients, as it does by default.
-var ErrRemoteControlOff = errors.New("Remote Control is off in the Rex app")
+var ErrRemoteControlOff = rex.ErrRemoteControlOff
 
 // Host is a machine that runs hl-agentd and a Rex server.
 type Host struct {
@@ -95,102 +93,54 @@ func postInteractive(ctx context.Context, sock string, req dispatcher.Interactiv
 // forward makes hl-agentd's socket available on this machine until closeForward is called.
 func (h Host) forward(ctx context.Context) (sock string, closeForward func() error, _ error) {
 	// A forward lives in a session. One of its own keeps it out of the sessions that agents work in.
-	out, err := h.rex(ctx, "new", "hl agent", "--shell=none", "--json", "--", "/usr/bin/sleep", holderSeconds)
-	if err != nil {
+	server := h.server()
+	holder, err := server.New(ctx, "hl agent", false, "/usr/bin/sleep", holderSeconds)
+	var failed *rex.Error
+	if errors.As(err, &failed) {
 		return "", nil, fmt.Errorf("reach the Rex server %q, which must be in `rex hosts`: %w", h.Rex, err)
 	}
-	var holder struct {
-		SessionID string `json:"session_id"`
-	}
-	if err := json.Unmarshal(out, &holder); err != nil || holder.SessionID == "" {
-		return "", nil, fmt.Errorf("rex new returned no session: %s", out)
+	if err != nil || holder.ID == "" {
+		return "", nil, fmt.Errorf("rex new returned no session: %s", holder.Output)
 	}
 	// Clean up even when ctx was canceled.
 	cleanCtx := context.WithoutCancel(ctx)
-	killHolder := func() error {
-		_, err := h.rex(cleanCtx, "kill", holder.SessionID)
-		return err
-	}
+	killHolder := func() error { return server.Kill(cleanCtx, holder.ID) }
 
 	dir, err := os.MkdirTemp("", "hl-agent")
 	if err != nil {
 		return "", nil, errors.Join(err, killHolder())
 	}
 	sock = filepath.Join(dir, "sock")
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, h.rexBin(), "-S", h.Rex, "forward", "new", "-s", holder.SessionID, "-L", sock+":"+h.Socket)
-	cmd.Stderr = &stderr
-	// Interrupted, rex removes the forward's block and socket.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGINT) }
-	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Start(); err != nil {
-		return "", nil, errors.Join(err, killHolder(), os.RemoveAll(dir))
+	cleanUp := func() error { return errors.Join(killHolder(), os.RemoveAll(dir)) }
+	stop, err := server.Forward(ctx, holder.ID, sock, h.Socket)
+	if err != nil {
+		return "", nil, errors.Join(err, cleanUp())
 	}
-	exited := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(exited)
-	}()
-	closeForward = func() error {
-		_ = cmd.Process.Signal(syscall.SIGINT) // may have exited
-		select {
-		case <-exited:
-		case <-time.After(5 * time.Second):
-			_ = cmd.Process.Kill()
-			<-exited
-		}
-		return errors.Join(killHolder(), os.RemoveAll(dir))
-	}
-
-	deadline := time.After(connectTimeout)
-	for {
-		if _, err := os.Stat(sock); err == nil {
-			return sock, closeForward, nil
-		}
-		select {
-		case <-exited:
-			err = fmt.Errorf("rex forward failed: %s", strings.TrimSpace(stderr.String()))
-		case <-deadline:
-			err = errors.New("rex forward didn't start in time")
-		case <-ctx.Done():
-			err = ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-			continue
-		}
-		return "", nil, errors.Join(err, closeForward())
-	}
-}
-
-type rexClient struct {
-	ClientID string `json:"client_id"`
-	Info     struct {
-		Kind  string `json:"kind"`
-		Label string `json:"label"`
-	} `json:"info"`
+	return sock, func() error {
+		stop()
+		return cleanUp()
+	}, nil
 }
 
 // Show brings the session to the front in this machine's Rex app. It returns ErrRemoteControlOff if the app
 // doesn't allow that.
 func (h Host) Show(ctx context.Context, sessionID string) error {
-	local, err := h.run(ctx, "client", "ls", "--json")
+	local, err := rex.Client{Bin: h.RexBin}.Apps(ctx)
 	if err != nil {
 		return err
 	}
-	remote, err := h.rex(ctx, "client", "ls", "--json")
+	server := h.server()
+	remote, err := server.Apps(ctx)
 	if err != nil {
 		return err
 	}
-	client, err := sameApp(local, remote)
+	app, err := sameApp(local, remote)
 	if err != nil {
 		return err
 	}
 	for try := 1; ; try++ {
-		_, err = h.rex(ctx, "-C", client, "do", "session.select", "session_id="+sessionID)
-		// Rex's exit status is the same for every failure.
-		if err != nil && strings.Contains(err.Error(), "not accepting actions") {
-			return ErrRemoteControlOff
-		}
-		if err == nil || try == selectTries {
+		err = server.SelectSession(ctx, app, sessionID)
+		if err == nil || errors.Is(err, ErrRemoteControlOff) || try == selectTries {
 			return err
 		}
 		select {
@@ -201,60 +151,16 @@ func (h Host) Show(ctx context.Context, sessionID string) error {
 	}
 }
 
-// sameApp returns the ID that this machine's Rex app has on the remote server. The app has another ID on each
-// server, but the same label. local and remote are the output of `rex client ls --json` on each.
-func sameApp(local, remote []byte) (string, error) {
-	apps := func(raw []byte) ([]rexClient, error) {
-		var list struct {
-			Clients []rexClient `json:"clients"`
-		}
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return nil, fmt.Errorf("parse rex client ls output: %w", err)
-		}
-		var out []rexClient
-		for _, c := range list.Clients {
-			if c.Info.Kind == "app" && c.Info.Label != "" {
-				out = append(out, c)
-			}
-		}
-		return out, nil
-	}
-	here, err := apps(local)
-	if err != nil {
-		return "", err
-	}
-	there, err := apps(remote)
-	if err != nil {
-		return "", err
-	}
-	for _, l := range here {
-		for _, r := range there {
-			if l.Info.Label == r.Info.Label {
-				return r.ClientID, nil
+// sameApp returns the ID that this machine's Rex app has on the remote server, given the apps on each.
+func sameApp(local, remote []rex.App) (string, error) {
+	for _, l := range local {
+		for _, r := range remote {
+			if l.Label != "" && l.Label == r.Label {
+				return r.ID, nil
 			}
 		}
 	}
 	return "", errors.New("the Rex app on this machine isn't connected to the host")
 }
 
-func (h Host) rex(ctx context.Context, args ...string) ([]byte, error) {
-	return h.run(ctx, append([]string{"-S", h.Rex}, args...)...)
-}
-
-func (h Host) run(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, h.rexBin(), args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("rex %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return out, nil
-}
-
-func (h Host) rexBin() string {
-	if h.RexBin != "" {
-		return h.RexBin
-	}
-	return "rex"
-}
+func (h Host) server() rex.Client { return rex.Client{Bin: h.RexBin, Host: h.Rex} }

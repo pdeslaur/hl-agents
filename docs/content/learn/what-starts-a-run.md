@@ -9,8 +9,10 @@ This agent runs on its own every six hours on `example/app`:
 
 ```cue
 agents: "deps": {
-	image:       "ghcr.io/example/agent-claude:latest"
-	command:     ["claude", "-p"]
+	clis: [{
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude", "-p"]
+	}]
 	prompt:      "Update the dependencies, run the tests and open a pull request."
 	repos:       ["example/app"]
 	stsIdentity: "agents"

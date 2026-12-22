@@ -1,10 +1,11 @@
 // Package question lets an agent ask one question on the GitHub issue it
 // works on, and reads the answer back from the issue's comments.
 //
-// The agent writes its question to a file in a folder mounted from the host.
-// Everything it writes is untrusted: this package reads the file only if it's
-// a regular file, caps its size and neutralizes what could notify people or
-// hide text before the question is posted.
+// The agent asks with the ask_question tool, which writes the question to a
+// file in a folder mounted from the host. Everything written there is
+// untrusted: this package reads the file only if it's a regular file, caps its
+// size and neutralizes what could notify people or hide text before the
+// question is posted.
 package question
 
 import (
@@ -12,7 +13,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
@@ -20,16 +20,6 @@ import (
 
 // GuestDir is where a run's question folder is mounted in the microVM.
 const GuestDir = "/run/hl-agents/question"
-
-// FileName is the file the agent writes its question to, in GuestDir.
-const FileName = "question.md"
-
-// GuestFile is the full path of the question file in the microVM. Runs get it
-// as $HL_AGENTS_QUESTION_FILE.
-const GuestFile = GuestDir + "/" + FileName
-
-// EnvVar is the variable that tells the agent where to write its question.
-const EnvVar = "HL_AGENTS_QUESTION_FILE"
 
 // Instructions tell the agent when to ask a question with the ask_question
 // tool. hl-agentd adds them to the agent's system prompt, so prompts don't
@@ -47,16 +37,6 @@ const MaxSize = 8 << 10
 
 // ErrTooLarge is returned for a question file over MaxSize.
 var ErrTooLarge = fmt.Errorf("question is larger than %d bytes", MaxSize)
-
-// ReadFile returns the question in dir, or "" when there's none. It refuses a
-// symlink or anything else that isn't a regular file, and a file over MaxSize.
-func ReadFile(dir string) (string, error) {
-	raw, err := readUntrusted(filepath.Join(dir, FileName))
-	if raw == nil || err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(raw)), nil
-}
 
 // readUntrusted returns the content of the file an agent wrote at path, or
 // nil when there's none. It refuses a symlink or anything else that isn't a

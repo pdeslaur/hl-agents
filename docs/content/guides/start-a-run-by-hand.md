@@ -20,13 +20,15 @@ import "github.com/pdeslaur/hl-agents/modules/fleet"
 
 hosts: srv01: modules: "fleet": fleet.#Fleet & {
 	agents: "claude": {
-		image:   "ghcr.io/example/agent-claude:latest"
-		command: ["claude"]
-		repos:   ["example/app"]
-		oauth: {
-			hostPath:  "/var/lib/hl-agents/oauth/claude.json"
-			guestPath: "/root/.claude/.credentials.json"
-		}
+		clis: [{
+			image:   "ghcr.io/example/agent-claude:latest"
+			command: ["claude"]
+			oauth: {
+				hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+				guestPath: "/root/.claude/.credentials.json"
+			}
+		}]
+		repos: ["example/app"]
 	}
 }
 ```
@@ -43,7 +45,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
      -- claude --dangerously-skip-permissions -p "Run the tests and explain any failure."
    ```
 
-   The command after `--` replaces the agent's whole [`command`]({{< relref "/reference/configuration#agent" >}}). `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
+   The command after `--` replaces the agent's whole [`command`]({{< relref "/reference/configuration#cli" >}}). `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
 
    With `-async`, the command returns once the run is accepted. See [`run`]({{< relref "/reference/hl-agentctl#run" >}}) for every option.
 

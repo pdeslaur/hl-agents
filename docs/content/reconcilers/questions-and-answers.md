@@ -15,8 +15,10 @@ Questions are off by default. They work with Claude Code and `agy`.
 
    ```cue
    agents: "issues": {
-   	image:            "ghcr.io/example/agent-claude:latest"
-   	command:          ["claude", "--dangerously-skip-permissions", "-p"]
+   	clis: [{
+   		image:   "ghcr.io/example/agent-claude:latest"
+   		command: ["claude", "--dangerously-skip-permissions", "-p"]
+   	}]
    	repos:            ["example/app"]
    	schedule:         "15m"
    	stsIdentity:      "agents"
@@ -94,5 +96,5 @@ Reply on the issue with a comment that starts with `/answer`, followed by a spac
 
 ## Reference
 
-- [Guest files and variables]({{< relref "/reference/guest-files-and-variables" >}}) for the `ask_question` tool format, CLI setup, file checks, `HL_AGENTS_QUESTION_FILE`, sanitizing, `questions.json` and retried posts
+- [Guest files and variables]({{< relref "/reference/guest-files-and-variables" >}}) for the `ask_question` tool format, CLI setup, file checks, sanitizing, `questions.json` and retried posts
 - [`#Agent`]({{< relref "/reference/configuration#agent" >}}) for `questionIdentity`

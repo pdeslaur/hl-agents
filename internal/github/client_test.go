@@ -5,25 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 )
-
-// handlerTransport serves requests with an http.Handler via httptest.ResponseRecorder,
-// without opening a network socket.
-type handlerTransport struct{ h http.Handler }
-
-func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	rec := httptest.NewRecorder()
-	t.h.ServeHTTP(rec, r)
-	return rec.Result(), nil
-}
 
 func newTestClient(apiURL string, h http.HandlerFunc) *Client {
 	return &Client{
 		APIURL:     apiURL,
-		HTTPClient: &http.Client{Transport: handlerTransport{h}},
+		HTTPClient: &http.Client{Transport: githubtest.Transport(h)},
 	}
 }
 

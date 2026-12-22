@@ -5,13 +5,11 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -22,12 +20,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, "state")
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	stateDir := t.TempDir()
 
 	treeJSON := `{
 		"sha": "root-1",
@@ -67,45 +60,26 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	newServer := func() *Server {
-		return &Server{
-			Config: fleet.Config{
-				Host:      "mini01",
-				Network:   "hl-agents",
-				ProxyPort: 3128,
-				WorkDir:   filepath.Join(dir, "work"),
-				StateDir:  stateDir,
-				Agents: map[string]fleet.Agent{
-					"auditor": {
-						Image:         "ghcr.io/pdeslaur/agent-claude:latest",
-						Command:       []string{"claude", "-p"},
-						Repos:         []string{"pdeslaur/hl-agents"},
-						TTL:           "10m",
-						DailyCap:      10,
-						DailyAttempts: 2,
-						Trigger: &fleet.Trigger{
-							GitHubPaths: &fleet.GitHubPathsTrigger{
-								Paths: []string{"internal/*", "cmd/*"},
-							},
-						},
-						Prompt: "Audit {{.Data.Path}}@{{.Data.TreeSHA}} on {{.Branch}}",
+		agent := testAgent()
+		agent.Repos = []string{"pdeslaur/hl-agents"}
+		agent.DailyAttempts = 2
+		agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*", "cmd/*"}}}
+		agent.Prompt = "Audit {{.Data.Path}}@{{.Data.TreeSHA}} on {{.Branch}}"
+		srv := newTestServer(t, stateDir, "auditor", agent)
+		srv.Runner = fr
+		srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+			return &reconcile.GitHubPathsSource{
+				Paths: tr.GitHubPaths.Paths,
+				Poller: &reconcile.GitHubPoller{
+					Client: &github.Client{
+						APIURL:     "https://api.github.example",
+						HTTPClient: httpClient,
 					},
 				},
-			},
-			Runner: fr,
-			Quotas: qs,
-			SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-				return &reconcile.GitHubPathsSource{
-					Paths: tr.GitHubPaths.Paths,
-					Poller: &reconcile.GitHubPoller{
-						Client: &github.Client{
-							APIURL:     "https://api.github.example",
-							HTTPClient: httpClient,
-						},
-					},
-				}, nil
-			},
-			now: func() time.Time { return now },
+			}, nil
 		}
+		srv.now = func() time.Time { return now }
+		return srv
 	}
 
 	srv := newServer()
@@ -167,12 +141,7 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 }
 
 func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, "state")
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	stateDir := t.TempDir()
 
 	httpClient := &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -207,43 +176,23 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 		},
 	}
 
-	srv := &Server{
-		Config: fleet.Config{
-			Host:      "mini01",
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   filepath.Join(dir, "work"),
-			StateDir:  stateDir,
-			Agents: map[string]fleet.Agent{
-				"auditor": {
-					Image:         "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:       []string{"claude", "-p"},
-					Repos:         []string{"pdeslaur/hl-agents"},
-					TTL:           "10m",
-					DailyCap:      10,
-					DailyAttempts: 1,
-					Trigger: &fleet.Trigger{
-						GitHubPaths: &fleet.GitHubPathsTrigger{
-							Paths: []string{"internal/*"},
-						},
-					},
-					Prompt: "Audit {{.Data.Path}}",
+	agent := testAgent()
+	agent.Repos = []string{"pdeslaur/hl-agents"}
+	agent.DailyAttempts = 1
+	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Prompt = "Audit {{.Data.Path}}"
+	srv := newTestServer(t, stateDir, "auditor", agent)
+	srv.Runner = fr
+	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+		return &reconcile.GitHubPathsSource{
+			Paths: tr.GitHubPaths.Paths,
+			Poller: &reconcile.GitHubPoller{
+				Client: &github.Client{
+					APIURL:     "https://api.github.example",
+					HTTPClient: httpClient,
 				},
 			},
-		},
-		Runner: fr,
-		Quotas: qs,
-		SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-			return &reconcile.GitHubPathsSource{
-				Paths: tr.GitHubPaths.Paths,
-				Poller: &reconcile.GitHubPoller{
-					Client: &github.Client{
-						APIURL:     "https://api.github.example",
-						HTTPClient: httpClient,
-					},
-				},
-			}, nil
-		},
+		}, nil
 	}
 
 	// Poll 1: internal/a fails (exit 1) -> SHA is NOT recorded, attempt 1/1 used for internal/a.
@@ -272,12 +221,7 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 }
 
 func TestReconcileGitHubPathsPreviousCommit(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, "state")
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	stateDir := t.TempDir()
 
 	// Every commit changes the folder.
 	branchCommit := "c1"
@@ -309,36 +253,22 @@ func TestReconcileGitHubPathsPreviousCommit(t *testing.T) {
 			}
 		},
 	}
-	srv := &Server{
-		Config: fleet.Config{
-			Host:      "mini01",
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   filepath.Join(dir, "work"),
-			StateDir:  stateDir,
-			Agents: map[string]fleet.Agent{
-				"docs": {
-					Image:         "ghcr.io/example/agent-claude:latest",
-					Command:       []string{"claude", "-p"},
-					Repos:         []string{"example/app"},
-					TTL:           "10m",
-					DailyCap:      10,
-					DailyAttempts: 10,
-					Trigger:       &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"docs"}}},
-					Prompt:        "{{if .Data.PreviousCommit}}{{.Data.PreviousCommit}}..{{.Data.Commit}}{{else}}first {{.Data.Commit}}{{end}}",
+	agent := testAgent()
+	agent.DailyAttempts = 10
+	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"docs"}}}
+	agent.Prompt = "{{if .Data.PreviousCommit}}{{.Data.PreviousCommit}}..{{.Data.Commit}}{{else}}first {{.Data.Commit}}{{end}}"
+	srv := newTestServer(t, stateDir, "docs", agent)
+	srv.Runner = fr
+	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+		return &reconcile.GitHubPathsSource{
+			Paths: tr.GitHubPaths.Paths,
+			Poller: &reconcile.GitHubPoller{
+				Client: &github.Client{
+					APIURL:     "https://api.github.example",
+					HTTPClient: httpClient,
 				},
 			},
-		},
-		Runner: fr,
-		Quotas: qs,
-		SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-			return &reconcile.GitHubPathsSource{
-				Paths: tr.GitHubPaths.Paths,
-				Poller: &reconcile.GitHubPoller{
-					Client: &github.Client{APIURL: "https://api.github.example", HTTPClient: httpClient},
-				},
-			}, nil
-		},
+		}, nil
 	}
 
 	for _, step := range []struct {

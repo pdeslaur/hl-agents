@@ -11,8 +11,8 @@ import (
 )
 
 // LoadConfig reads fleet.json and the agents/*.json files next to it, if any, which override its agents by name.
-// An agent with a setting it can't read is in Skipped instead of Agents, unless that setting is allowHosts,
-// which is an error.
+// An agent is in only one of Agents, Outdated and Skipped. One with a setting that can't be read is in Skipped,
+// unless that setting is allowHosts, which is an error.
 func LoadConfig(fleetPath string) (Config, error) {
 	raw, err := os.ReadFile(fleetPath)
 	if err != nil {
@@ -26,8 +26,7 @@ func LoadConfig(fleetPath string) (Config, error) {
 		return Config{}, fmt.Errorf("parse fleet config %s: %w", fleetPath, err)
 	}
 	cfg := file.Config
-	cfg.Agents = map[string]Agent{}
-	cfg.Skipped = map[string]SkippedAgent{}
+	cfg.Agents, cfg.Outdated, cfg.Skipped = map[string]Agent{}, map[string]Agent{}, map[string]SkippedAgent{}
 	for name, data := range file.Agents {
 		if err := cfg.addAgent(name, data); err != nil {
 			return Config{}, fmt.Errorf("parse agent %q in %s: %w", name, fleetPath, err)
@@ -69,10 +68,15 @@ func (c *Config) addAgent(name string, data []byte) error {
 		return err
 	}
 	delete(c.Agents, name)
+	delete(c.Outdated, name)
 	delete(c.Skipped, name)
 	var a Agent
 	if err := json.Unmarshal(data, &a); err != nil {
 		c.Skipped[name] = SkippedAgent{Err: err, AllowHosts: network.AllowHosts}
+		return nil
+	}
+	if _, err := a.CLI(); err != nil {
+		c.Outdated[name] = a
 		return nil
 	}
 	c.Agents[name] = a

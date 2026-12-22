@@ -33,16 +33,16 @@ type Policy struct {
 
 // Handler serves the HTTP proxy requests and HTTPS CONNECT tunnels that its Policy allows.
 type Handler struct {
-	Dialer    *net.Dialer
 	Transport http.RoundTripper
 
+	dial   func(ctx context.Context, network, addr string) (net.Conn, error)
 	policy atomic.Pointer[Policy]
 }
 
 // NewHandler returns an egress proxy Handler with sensible timeouts.
 func NewHandler(p Policy) *Handler {
 	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	h := &Handler{Dialer: d}
+	h := &Handler{dial: d.DialContext}
 	h.SetPolicy(p)
 	h.Transport = &http.Transport{
 		DialContext:         h.dialSafe,
@@ -181,7 +181,7 @@ func (h *Handler) dialSafe(ctx context.Context, network, addr string) (net.Conn,
 
 	var lastErr error
 	for _, ip := range allowed {
-		conn, err := h.Dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		conn, err := h.dial(ctx, network, net.JoinHostPort(ip.String(), port))
 		if err == nil {
 			return conn, nil
 		}
