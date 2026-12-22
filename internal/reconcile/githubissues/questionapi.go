@@ -1,4 +1,4 @@
-package question
+package githubissues
 
 import (
 	"context"
@@ -11,10 +11,10 @@ import (
 // a deleted one.
 var ErrNotFound = github.ErrNotFound
 
-// API is the part of GitHub's API that questions use. github.Client
+// QuestionAPI is the part of GitHub's API that questions use. github.Client
 // implements it. Every call takes the token of the agent's questionIdentity,
 // which stays on the host.
-type API interface {
+type QuestionAPI interface {
 	GetIssue(ctx context.Context, token, repo string, issue int) (github.Issue, error)
 	UpdateIssueBody(ctx context.Context, token, repo string, issue int, body string) error
 	CreateComment(ctx context.Context, token, repo string, issue int, body string) (github.Comment, error)

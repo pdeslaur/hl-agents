@@ -1,4 +1,10 @@
-// Package githubissues finds the open GitHub issues that agents work on.
+// Package githubissues finds the open GitHub issues that agents work on. It
+// posts the question an agent asked on its issue, and reads the answer back
+// from the issue's comments.
+//
+// The agent asks with the tool in the askquestion package. What it wrote is
+// untrusted: it's sanitized to neutralize what could notify people or hide
+// text before the question is posted.
 package githubissues
 
 import (

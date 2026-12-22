@@ -1,4 +1,4 @@
-package question
+package githubissues
 
 import (
 	"encoding/json"
@@ -43,24 +43,24 @@ type Question struct {
 // Posted reports whether q's comment is on the issue.
 func (q Question) Posted() bool { return q.CommentID != 0 }
 
-// Key identifies the issue a question is on. An issue has one question at most.
-func Key(repo string, issue int) string {
+// QuestionKey identifies the issue a question is on. An issue has one question at most.
+func QuestionKey(repo string, issue int) string {
 	return repo + "#" + strconv.Itoa(issue)
 }
 
-// Key returns Key(q.Repo, q.Issue).
-func (q Question) Key() string { return Key(q.Repo, q.Issue) }
+// Key returns QuestionKey(q.Repo, q.Issue).
+func (q Question) Key() string { return QuestionKey(q.Repo, q.Issue) }
 
-// Store keeps the open questions in a JSON file, so they outlive a restart.
-type Store struct {
+// QuestionStore keeps the open questions in a JSON file, so they outlive a restart.
+type QuestionStore struct {
 	mu   sync.Mutex
 	path string
 	qs   map[string]Question
 }
 
-// Open loads or initializes a Store at path.
-func Open(path string) (*Store, error) {
-	s := &Store{path: path, qs: map[string]Question{}}
+// OpenQuestions loads or initializes a QuestionStore at path.
+func OpenQuestions(path string) (*QuestionStore, error) {
+	s := &QuestionStore{path: path, qs: map[string]Question{}}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
@@ -80,7 +80,7 @@ func Open(path string) (*Store, error) {
 
 // Add saves q unless its issue already has a question, and reports whether it
 // did.
-func (s *Store) Add(q Question) (bool, error) {
+func (s *QuestionStore) Add(q Question) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.qs[q.Key()]; ok {
@@ -95,7 +95,7 @@ func (s *Store) Add(q Question) (bool, error) {
 }
 
 // Update replaces the question on q's issue.
-func (s *Store) Update(q Question) error {
+func (s *QuestionStore) Update(q Question) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old, had := s.qs[q.Key()]
@@ -112,10 +112,10 @@ func (s *Store) Update(q Question) error {
 }
 
 // Delete removes the question on repo's issue, if there's one.
-func (s *Store) Delete(repo string, issue int) error {
+func (s *QuestionStore) Delete(repo string, issue int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	k := Key(repo, issue)
+	k := QuestionKey(repo, issue)
 	old, ok := s.qs[k]
 	if !ok {
 		return nil
@@ -129,15 +129,15 @@ func (s *Store) Delete(repo string, issue int) error {
 }
 
 // Get returns the question on repo's issue.
-func (s *Store) Get(repo string, issue int) (Question, bool) {
+func (s *QuestionStore) Get(repo string, issue int) (Question, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	q, ok := s.qs[Key(repo, issue)]
+	q, ok := s.qs[QuestionKey(repo, issue)]
 	return q, ok
 }
 
 // List returns agent's questions, oldest first.
-func (s *Store) List(agent string) []Question {
+func (s *QuestionStore) List(agent string) []Question {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Question
@@ -150,7 +150,7 @@ func (s *Store) List(agent string) []Question {
 	return out
 }
 
-func (s *Store) saveLocked() error {
+func (s *QuestionStore) saveLocked() error {
 	list := make([]Question, 0, len(s.qs))
 	for _, q := range s.qs {
 		list = append(list, q)

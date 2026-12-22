@@ -21,7 +21,6 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
@@ -286,7 +285,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	if poll == 0 {
 		poll = time.Hour
 	}
-	questions, err := question.Open(QuestionsFile(f.stateDir()))
+	questions, err := githubissues.OpenQuestions(QuestionsFile(f.stateDir()))
 	if err != nil {
 		f.t.Fatal(err)
 	}

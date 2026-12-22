@@ -1,4 +1,4 @@
-package question
+package githubissues
 
 import (
 	"os"
@@ -20,17 +20,17 @@ func TestCommentForgedMarker(t *testing.T) {
 	}
 }
 
-func TestTextOf(t *testing.T) {
+func TestQuestionText(t *testing.T) {
 	body := CommentBody(Question{Agent: "worker", Nonce: "n1", Text: "Which flag, --foo or --bar?"})
-	if got := TextOf("worker", "n1", body); got != "Which flag, --foo or --bar?" {
-		t.Errorf("TextOf() = %q", got)
+	if got := QuestionText("worker", "n1", body); got != "Which flag, --foo or --bar?" {
+		t.Errorf("QuestionText() = %q", got)
 	}
 	edited := strings.Replace(body, "--foo or --bar", "[redacted]", 1)
-	if got := TextOf("worker", "n1", edited); got != "Which flag, [redacted]?" {
-		t.Errorf("TextOf(edited) = %q", got)
+	if got := QuestionText("worker", "n1", edited); got != "Which flag, [redacted]?" {
+		t.Errorf("QuestionText(edited) = %q", got)
 	}
-	if got := TextOf("worker", "n1", "rewritten by @someone\r\n"); got != "rewritten by @\u200bsomeone" {
-		t.Errorf("TextOf(rewritten) = %q", got)
+	if got := QuestionText("worker", "n1", "rewritten by @someone\r\n"); got != "rewritten by @\u200bsomeone" {
+		t.Errorf("QuestionText(rewritten) = %q", got)
 	}
 }
 
@@ -55,9 +55,9 @@ Reply with ` + "`/answer <number>`" + ` and any extra notes.
 	if body != want {
 		t.Fatalf("CommentBody() =\n%s\nwant\n%s", body, want)
 	}
-	if got, want := TextOf("worker", "n1", body), "How should the config be shared with the guest?\n\n"+
+	if got, want := QuestionText("worker", "n1", body), "How should the config be shared with the guest?\n\n"+
 		"1. Mount the config folder read-only\n2. Bake it into the images (recommended)\n3. Fetch it at startup"; got != want {
-		t.Errorf("TextOf() = %q, want %q", got, want)
+		t.Errorf("QuestionText() = %q, want %q", got, want)
 	}
 }
 
@@ -170,7 +170,7 @@ func TestAddDecision(t *testing.T) {
 
 func TestStorePersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "q", "questions.json")
-	s, err := Open(path)
+	s, err := OpenQuestions(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestStorePersists(t *testing.T) {
 		t.Fatalf("questions file mode = %v, %v", fi.Mode(), err)
 	}
 
-	s, err = Open(path)
+	s, err = OpenQuestions(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestStorePersists(t *testing.T) {
 	if err := s.Delete("o/r", 7); err != nil {
 		t.Fatal(err)
 	}
-	s, _ = Open(path)
+	s, _ = OpenQuestions(path)
 	if _, ok := s.Get("o/r", 7); ok {
 		t.Fatal("question still there after Delete")
 	}
@@ -239,9 +239,9 @@ func TestStoreLoadsCurrentFormat(t *testing.T) {
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(path)
+	s, err := OpenQuestions(path)
 	if err != nil {
-		t.Fatalf("Open() = %v", err)
+		t.Fatalf("OpenQuestions() = %v", err)
 	}
 	got, ok := s.Get("o/r", 7)
 	if !ok {

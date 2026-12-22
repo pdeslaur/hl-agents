@@ -1,10 +1,4 @@
-// Package question posts the question an agent asked on the GitHub issue it
-// works on, and reads the answer back from the issue's comments.
-//
-// The agent asks with the tool in the askquestion package. What it wrote is
-// untrusted: it's sanitized to neutralize what could notify people or hide
-// text before the question is posted.
-package question
+package githubissues
 
 import (
 	"crypto/rand"
@@ -69,10 +63,10 @@ func HasMarker(body, nonce string) bool {
 	return strings.Contains(body, marker(nonce))
 }
 
-// TextOf returns the question shown in a question comment, as it reads now:
-// someone with access to the repository may have edited it, for instance to
-// remove a private detail.
-func TextOf(agent, nonce, body string) string {
+// QuestionText returns the question shown in a question comment, as it reads
+// now: someone with access to the repository may have edited it, for instance
+// to remove a private detail.
+func QuestionText(agent, nonce, body string) string {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	body = strings.ReplaceAll(body, marker(nonce), "")
 	body = strings.TrimPrefix(strings.TrimSpace(body), header(agent))

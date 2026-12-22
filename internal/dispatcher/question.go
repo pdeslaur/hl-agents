@@ -13,7 +13,6 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -48,7 +47,7 @@ func (s *Server) questionsOn(agent fleet.Agent) bool {
 		s.Questions != nil && s.GitHubAuth != nil && s.Config.StateDir != "" && s.ToolBinary != ""
 }
 
-func (s *Server) issueAPI() question.API {
+func (s *Server) issueAPI() githubissues.QuestionAPI {
 	if s.IssueAPI != nil {
 		return s.IssueAPI
 	}
@@ -258,11 +257,11 @@ func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, r
 	if err != nil {
 		return err
 	}
-	nonce, err := question.NewNonce()
+	nonce, err := githubissues.NewNonce()
 	if err != nil {
 		return err
 	}
-	q := question.Question{
+	q := githubissues.Question{
 		Agent:          agentName,
 		Repo:           repo,
 		Issue:          issue,
@@ -285,7 +284,7 @@ func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, r
 // post posts q's comment, unless an earlier attempt that hl-agentd didn't
 // see the end of already did. A failure is kept for the next sweep to retry,
 // until maxFailedPosts.
-func (s *Server) post(ctx context.Context, agent fleet.Agent, q question.Question) error {
+func (s *Server) post(ctx context.Context, agent fleet.Agent, q githubissues.Question) error {
 	log := clog.FromContext(ctx)
 	err := s.tryPost(ctx, agent, &q)
 	if err == nil {
@@ -300,7 +299,7 @@ func (s *Server) post(ctx context.Context, agent fleet.Agent, q question.Questio
 	return errors.Join(err, s.Questions.Update(q))
 }
 
-func (s *Server) tryPost(ctx context.Context, agent fleet.Agent, q *question.Question) error {
+func (s *Server) tryPost(ctx context.Context, agent fleet.Agent, q *githubissues.Question) error {
 	tok, err := s.questionToken(ctx, agent, q.Repo)
 	if err != nil {
 		return err
@@ -314,14 +313,14 @@ func (s *Server) tryPost(ctx context.Context, agent fleet.Agent, q *question.Que
 			return err
 		}
 		for i := range comments {
-			if question.HasMarker(comments[i].Body, q.Nonce) {
+			if githubissues.HasMarker(comments[i].Body, q.Nonce) {
 				c = &comments[i]
 				break
 			}
 		}
 	}
 	if c == nil {
-		created, err := api.CreateComment(ctx, tok, q.Repo, q.Issue, question.CommentBody(*q))
+		created, err := api.CreateComment(ctx, tok, q.Repo, q.Issue, githubissues.CommentBody(*q))
 		if err != nil {
 			return err
 		}
@@ -355,7 +354,7 @@ func (s *Server) sweepQuestions(ctx context.Context, agentName string, agent fle
 	return answered
 }
 
-func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent fleet.Agent, q question.Question) (answered bool, _ error) {
+func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent fleet.Agent, q githubissues.Question) (answered bool, _ error) {
 	log := clog.FromContext(ctx)
 	api := s.issueAPI()
 	tok, err := s.questionToken(ctx, agent, q.Repo)
@@ -363,7 +362,7 @@ func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent flee
 		return false, err
 	}
 	iss, err := api.GetIssue(ctx, tok, q.Repo, q.Issue)
-	if errors.Is(err, question.ErrNotFound) || err == nil && iss.State != "open" {
+	if errors.Is(err, githubissues.ErrNotFound) || err == nil && iss.State != "open" {
 		log.Info("dropping question: issue closed or gone", "agent", agentName, "repo", q.Repo, "issue", q.Issue)
 		return false, s.Questions.Delete(q.Repo, q.Issue)
 	}
@@ -375,7 +374,7 @@ func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent flee
 	}
 
 	asked, err := api.GetComment(ctx, tok, q.Repo, q.CommentID)
-	if errors.Is(err, question.ErrNotFound) {
+	if errors.Is(err, githubissues.ErrNotFound) {
 		log.Info("dropping question: its comment was deleted", "agent", agentName, "repo", q.Repo, "issue", q.Issue)
 		return false, s.Questions.Delete(q.Repo, q.Issue)
 	}
@@ -387,20 +386,20 @@ func (s *Server) sweepQuestion(ctx context.Context, agentName string, agent flee
 	if err != nil {
 		return false, err
 	}
-	c := question.FindAnswer(comments, q.CommentID, q.PostedAt)
+	c := githubissues.FindAnswer(comments, q.CommentID, q.PostedAt)
 	if c == nil {
 		return false, nil
 	}
-	answer, _ := question.ParseAnswer(c.Body)
+	answer, _ := githubissues.ParseAnswer(c.Body)
 
 	// A body that has the answer already was updated by a sweep that stopped
 	// before it saw the end.
-	if !question.HasDecision(iss.Body, c.HTMLURL) {
-		body := question.AddDecision(iss.Body, question.Decision{
+	if !githubissues.HasDecision(iss.Body, c.HTMLURL) {
+		body := githubissues.AddDecision(iss.Body, githubissues.Decision{
 			// The comment as it reads now, in case someone edited it.
-			Question:    question.TextOf(q.Agent, q.Nonce, asked.Body),
+			Question:    githubissues.QuestionText(q.Agent, q.Nonce, asked.Body),
 			QuestionURL: q.CommentURL,
-			Answer:      question.Chosen(answer, q.Options),
+			Answer:      githubissues.Chosen(answer, q.Options),
 			AnswerURL:   c.HTMLURL,
 			Author:      c.Author,
 		})
