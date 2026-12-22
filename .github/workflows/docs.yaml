@@ -7,10 +7,9 @@ on:
         paths:
             - "docs/**"
             - .github/workflows/docs.yaml
+    # On every pull request, because a required check that doesn't run blocks
+    # the merge.
     pull_request:
-        paths:
-            - "docs/**"
-            - .github/workflows/docs.yaml
     workflow_dispatch:
 
 permissions:

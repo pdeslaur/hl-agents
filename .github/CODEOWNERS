@@ -1,1 +1,22 @@
-* @pdeslaur
+# Changes to these files need an owner's approval. Other pull requests can merge
+# once their checks pass.
+
+# CI, releases and this file.
+/.github/ @pdeslaur
+
+# Dependencies.
+/go.mod @pdeslaur
+/go.sum @pdeslaur
+
+# The proxy that limits what agents can reach.
+/.ko.yaml @pdeslaur
+/cmd/hl-agents-proxy/ @pdeslaur
+/internal/proxy/ @pdeslaur
+
+# GitHub tokens, text and files from agents, and the microVM's boundary.
+/internal/githubauth/ @pdeslaur
+/internal/untrusted/ @pdeslaur
+/internal/runner/ @pdeslaur
+
+# What hl installs and runs on hosts.
+/modules/ @pdeslaur
