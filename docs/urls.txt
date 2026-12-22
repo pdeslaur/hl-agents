@@ -30,6 +30,7 @@
 /reconcilers/github-pull-requests/
 /reconcilers/how-reconcilers-work/
 /reconcilers/questions-and-answers/
+/reconcilers/repository-paths/
 /reference/
 /reference/configuration/
 /reference/guest-files-and-variables/
