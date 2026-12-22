@@ -62,6 +62,7 @@ type Issue struct {
 	// The fields below are only for pull requests.
 
 	Assignees []string
+	UpdatedAt time.Time
 	HeadSHA   string
 	// HeadRepo is the fork that has Branch. When empty, it's the repository itself.
 	HeadRepo string
@@ -72,7 +73,8 @@ type Issue struct {
 	MergeableState string
 	// Commits are oldest first.
 	Commits []Commit
-	// CheckRuns are those of the commit HeadSHA.
+	// CheckSuites and CheckRuns are those of the commit HeadSHA.
+	CheckSuites   []CheckSuite
 	CheckRuns     []CheckRun
 	ReviewThreads []ReviewThread
 }
@@ -84,9 +86,23 @@ type Commit struct {
 	CommittedAt time.Time
 }
 
+// CheckSuite is the group of check runs that one GitHub App has on a commit.
+type CheckSuite struct {
+	// App is the slug of the GitHub App.
+	App    string
+	Status string
+	// Conclusion is empty until the suite is completed.
+	Conclusion string
+	// CheckRuns is the reported number of check runs. Issue.CheckRuns doesn't change it.
+	CheckRuns int
+	CreatedAt time.Time
+}
+
 // CheckRun is a check run on a commit.
 type CheckRun struct {
-	Name   string
+	Name string
+	// App is the slug of the GitHub App that published it.
+	App    string
 	Status string
 	// Conclusion is empty until the run is completed.
 	Conclusion string
@@ -205,6 +221,7 @@ func New(t testing.TB, repo, token string) *GitHub {
 	g.mux.HandleFunc("GET "+base+"/pulls", g.listPullRequests)
 	g.mux.HandleFunc("GET "+base+"/pulls/{number}", g.getPullRequest)
 	g.mux.HandleFunc("GET "+base+"/pulls/{number}/commits", g.listCommits)
+	g.mux.HandleFunc("GET "+base+"/commits/{sha}/check-suites", g.listCheckSuites)
 	g.mux.HandleFunc("GET "+base+"/commits/{sha}/check-runs", g.listCheckRuns)
 	g.mux.HandleFunc("GET "+base+"/issues", g.listIssues)
 	g.mux.HandleFunc("POST "+base+"/issues", g.createIssue)
@@ -440,6 +457,7 @@ func (g *GitHub) getPullRequest(w http.ResponseWriter, r *http.Request) {
 	// Lists don't have these.
 	out["mergeable"] = pr.Mergeable
 	out["mergeable_state"] = pr.MergeableState
+	out["commits"] = len(pr.Commits)
 	reply(w, http.StatusOK, out)
 }
 
@@ -466,28 +484,49 @@ func (g *GitHub) listCommits(w http.ResponseWriter, r *http.Request) {
 	replyPage(w, r, out)
 }
 
+func (g *GitHub) listCheckSuites(w http.ResponseWriter, r *http.Request) {
+	if !onlyHas(r, "page", "per_page") {
+		g.unknown(w, r)
+		return
+	}
+	g.replyChecks(w, r, "check_suites", func(pr *Issue) (out []object) {
+		for _, suite := range pr.CheckSuites {
+			out = append(out, checkSuiteJSON(suite))
+		}
+		return out
+	})
+}
+
 func (g *GitHub) listCheckRuns(w http.ResponseWriter, r *http.Request) {
 	if !onlyHas(r, "filter", "page", "per_page") || cmp.Or(r.URL.Query().Get("filter"), "latest") != "latest" {
 		g.unknown(w, r)
 		return
 	}
+	g.replyChecks(w, r, "check_runs", func(pr *Issue) (out []object) {
+		for _, run := range pr.CheckRuns {
+			out = append(out, checkRunJSON(run))
+		}
+		return out
+	})
+}
+
+// replyChecks replies with the page that r asks for of the checks on its commit, in the field key.
+func (g *GitHub) replyChecks(w http.ResponseWriter, r *http.Request, key string, checks func(*Issue) []object) {
 	sha := r.PathValue("sha")
 	found := false
-	var runs []object
+	var out []object
 	for _, issue := range g.issues {
 		if issue.HeadSHA != sha {
 			continue
 		}
 		found = true
-		for _, run := range issue.CheckRuns {
-			runs = append(runs, checkRunJSON(run))
-		}
+		out = append(out, checks(issue)...)
 	}
 	if !found {
 		reply(w, http.StatusUnprocessableEntity, object{"message": "No commit found for SHA: " + sha})
 		return
 	}
-	reply(w, http.StatusOK, object{"total_count": len(runs), "check_runs": pageItems(w, r, runs)})
+	reply(w, http.StatusOK, object{"total_count": len(out), key: pageItems(w, r, out)})
 }
 
 func (g *GitHub) listIssues(w http.ResponseWriter, r *http.Request) {
@@ -770,17 +809,18 @@ func (g *GitHub) pullRequestJSON(pr *Issue) object {
 		head["repo"] = object{"full_name": repo}
 	}
 	out := object{
-		"number":    pr.Number,
-		"title":     pr.Title,
-		"body":      pr.Body,
-		"state":     pr.State,
-		"labels":    labelsJSON(pr.Labels),
-		"assignees": assignees,
-		"html_url":  g.htmlURL(pr),
-		"user":      object{"login": pr.Author},
-		"head":      head,
-		"base":      object{"ref": defaultBranch, "repo": object{"full_name": g.repo}},
-		"merged_at": nil,
+		"number":     pr.Number,
+		"title":      pr.Title,
+		"body":       pr.Body,
+		"state":      pr.State,
+		"labels":     labelsJSON(pr.Labels),
+		"assignees":  assignees,
+		"html_url":   g.htmlURL(pr),
+		"user":       object{"login": pr.Author},
+		"head":       head,
+		"base":       object{"ref": defaultBranch, "repo": object{"full_name": g.repo}},
+		"updated_at": pr.UpdatedAt,
+		"merged_at":  nil,
 	}
 	if !pr.MergedAt.IsZero() {
 		out["merged_at"] = pr.MergedAt
@@ -796,8 +836,23 @@ func labelsJSON(names []string) []object {
 	return labels
 }
 
+func checkSuiteJSON(suite CheckSuite) object {
+	out := object{
+		"app":                     object{"slug": suite.App},
+		"status":                  suite.Status,
+		"conclusion":              nil,
+		"latest_check_runs_count": suite.CheckRuns,
+		"created_at":              suite.CreatedAt,
+	}
+	if suite.Conclusion != "" {
+		out["conclusion"] = suite.Conclusion
+	}
+	return out
+}
+
 func checkRunJSON(run CheckRun) object {
 	out := object{
+		"app":        object{"slug": run.App},
 		"name":       run.Name,
 		"status":     run.Status,
 		"conclusion": nil,
@@ -831,6 +886,7 @@ func copyIssue(issue *Issue) Issue {
 	out.Labels = slices.Clone(issue.Labels)
 	out.Assignees = slices.Clone(issue.Assignees)
 	out.Commits = slices.Clone(issue.Commits)
+	out.CheckSuites = slices.Clone(issue.CheckSuites)
 	out.CheckRuns = slices.Clone(issue.CheckRuns)
 	out.ReviewThreads = slices.Clone(issue.ReviewThreads)
 	return out
