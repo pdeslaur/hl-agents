@@ -22,7 +22,7 @@ repositories:
   - app
 ```
 
-See [GitHub Tokens]({{< relref "/guides/github-tokens#turn-on-tokens" >}}) for how to set this up. Once a run has a token from this policy, the boundary around it works like this:
+See [Let an agent push]({{< relref "/guides/let-an-agent-push#turn-on-tokens" >}}) for how to set this up. Once a run has a token from this policy, the boundary around it works like this:
 
 **The microVM isolates the host, not its own mounts.** Each run executes in its own rootless [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}) with a fresh clone at `/work`. Host files, the SPIRE socket, the `hl-agentd` and Rex sockets, and other runs' transcripts stay outside. Any credential file you mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}) is read only, so the agent can't edit it, but it can still read it.
 

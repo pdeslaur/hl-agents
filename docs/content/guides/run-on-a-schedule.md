@@ -7,7 +7,7 @@ Set a [`schedule`]({{< relref "/reference/configuration#agent" >}}) on an agent 
 
 ## 1. Set `schedule` and `prompt`
 
-Add `schedule` and `prompt` to the agent in CUE. Include [`stsIdentity`]({{< relref "/guides/github-tokens" >}}) if the agent pushes branches or opens pull requests:
+Add `schedule` and `prompt` to the agent in CUE. Include [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}) if the agent pushes branches or opens pull requests:
 
 ```cue
 agents: "deps": {

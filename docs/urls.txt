@@ -16,6 +16,7 @@
 /guides/github-tokens/
 /guides/install-hl-agents/
 /guides/interactive-runs/
+/guides/let-an-agent-push/
 /guides/questions/
 /guides/read-a-past-run/
 /guides/run-on-a-schedule/

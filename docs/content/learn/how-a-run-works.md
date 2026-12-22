@@ -15,7 +15,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude \
 ```
 
 1. **Accept the run.** `hl-agentd` checks that the agent may use `example/app`, checks its [`usageLimit`]({{< relref "/reference/configuration#agent" >}}), then counts the run against [`dailyCap`]({{< relref "/reference/configuration#agent" >}}). If any check fails, the run is refused.
-2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/github-tokens" >}}) for `example/app`.
+2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) for `example/app`.
 3. **Prepare the clone and branch.** `hl-agentd` updates a host-side bare mirror, creates the [clone](#clone) and checks out the [branch](#branch).
 4. **Open the session and microVM.** `hl-agentd` opens a [Rex session](#session) named `fix-login` that starts the [microVM](#microvm) with `/work`, proxy settings and the token, if any.
 5. **Wait for the run to end.** `hl-agentd` waits for the agent to exit, up to [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), or closes a finished Claude Code session.
