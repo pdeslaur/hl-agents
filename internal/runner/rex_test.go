@@ -716,6 +716,67 @@ func TestSessionOpen(t *testing.T) {
 	}
 }
 
+func TestSessionAlive(t *testing.T) {
+	r := &RexKrunRunner{Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+		if args[0] == "server" {
+			return []byte(`{"started_at":"2026-12-22T05:35:39.714213734Z"}`), 0, nil
+		}
+		return []byte(`{"sessions":[{"session_id":"session:a"}]}`), 0, nil
+	}}
+	started := time.Date(2026, 12, 22, 5, 35, 39, 714213734, time.UTC)
+	for _, tt := range []struct {
+		name   string
+		id     string
+		opened time.Time
+		want   bool
+	}{
+		{"open", "session:a", started.Add(time.Minute), true},
+		{"closed", "session:b", started.Add(time.Minute), false},
+		{"reopened by a Rex restart", "session:a", started.Add(-time.Minute), false},
+	} {
+		if got, err := r.SessionAlive(t.Context(), tt.id, tt.opened); err != nil || got != tt.want {
+			t.Errorf("%s: SessionAlive = %v, %v, want %v", tt.name, got, err, tt.want)
+		}
+	}
+}
+
+func TestWaitResult(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		out     string
+		code    int
+		unknown bool
+	}{
+		{"agent exits with 3", `{"exit_code":3}`, 3, false},
+		{"block already closed", "", 0, true},
+	} {
+		r := &RexKrunRunner{Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+			if args[0] == "wait" {
+				return []byte(tt.out), 3, errors.New("exit status 3")
+			}
+			return nil, 0, nil
+		}}
+		res, err := r.Wait(t.Context(), "session:a", "block:a", RunRequest{TTL: time.Hour})
+		if res.ExitCode != tt.code || errors.Is(err, errResultUnknown) != tt.unknown {
+			t.Errorf("%s: Wait = %+v, %v, want exit code %d, unknown %t", tt.name, res, err, tt.code, tt.unknown)
+		}
+	}
+}
+
+// Podman may not have read the file yet when hl-agentd stops.
+func TestRexKrunRunnerKeepsEnvFileWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	dir := t.TempDir()
+	r := &RexKrunRunner{Exec: newFakeRex().exec, EnvDir: dir}
+	_, _ = r.Run(ctx, RunRequest{
+		Label: "x", Image: "img", ContainerName: "c", ExtraEnv: map[string]string{"A": "b"},
+		OnStart: func(string, string) { cancel() },
+	})
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Errorf("env files = %v, %v, want one", files, err)
+	}
+}
+
 // TestRexKrunRunnerRemovesContainer checks that a microVM doesn't outlive its
 // session: ending a Rex session leaves the container running.
 func TestRexKrunRunnerRemovesContainer(t *testing.T) {

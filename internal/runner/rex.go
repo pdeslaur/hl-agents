@@ -147,6 +147,12 @@ type RexKrunRunner struct {
 	Now func() time.Time
 }
 
+// rexNotFound is what rex wait exits with when its block is already gone. An
+// agent can exit with it too, but rex wait then prints the exit code.
+const rexNotFound = 3
+
+var errResultUnknown = errors.New("result unknown: the agent ended before hl-agentd waited on it")
+
 // defaultPoll is how often a run is checked for being finished.
 const defaultPoll = 10 * time.Second
 
@@ -203,7 +209,14 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		return RunResult{}, notStarted(err)
 	}
 	if envFile != "" {
-		defer os.Remove(envFile)
+		defer func() {
+			// hl-agentd is stopping. Podman reads the file only once it has
+			// pulled the image, and the caller finds it in EnvDir later.
+			if r.EnvDir != "" && errors.Is(ctx.Err(), context.Canceled) {
+				return
+			}
+			os.Remove(envFile)
+		}()
 	}
 
 	newArgs := r.buildNewArgs(req, envFile)
@@ -228,7 +241,14 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	if req.OnStart != nil {
 		req.OnStart(created.SessionID, blockID)
 	}
+	return r.Wait(ctx, created.SessionID, blockID, req)
+}
 
+// Wait waits up to req.TTL for the microVM process of a run that Run started,
+// as Run does, even in another process. It only uses the fields of req that
+// matter once a run has started.
+func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req RunRequest) (RunResult, error) {
+	execFn := r.execFn()
 	waitArgs := []string{"wait", "--json"}
 	if req.TTL > 0 {
 		waitArgs = append(waitArgs, "--for", req.TTL.String())
@@ -236,20 +256,25 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	waitArgs = append(waitArgs, blockID)
 
 	res := RunResult{
-		SessionID: created.SessionID,
+		SessionID: sessionID,
 		BlockID:   blockID,
 	}
+	var out []byte
 	var exitCode int
 	var waitErr error
 	if req.FinishDir != "" && req.CloseAfter > 0 || req.Close != nil {
-		exitCode, res.Closed, waitErr = r.waitOrClose(ctx, execFn, waitArgs, created.SessionID, req)
+		out, exitCode, res.Closed, waitErr = r.waitOrClose(ctx, execFn, waitArgs, sessionID, req)
 	} else {
-		_, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
+		out, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
 	}
 	res.ExitCode = exitCode
 	r.end(ctx, execFn, req, res)
 	if res.Closed {
 		return res, nil
+	}
+	if exitCode == rexNotFound && len(out) == 0 {
+		res.ExitCode = 0
+		return res, errResultUnknown
 	}
 	if podmanStartFailed(exitCode) {
 		return res, notStarted(fmt.Errorf("container didn't start: podman exited %d", exitCode))
@@ -354,16 +379,38 @@ func (r *RexKrunRunner) SessionOpen(ctx context.Context, id string) (bool, error
 	return false, nil
 }
 
+// SessionAlive reports whether the Rex session with the ID id, opened at
+// opened, is open and still runs what it was started with. Rex reopens its
+// sessions when it restarts, without their processes.
+func (r *RexKrunRunner) SessionAlive(ctx context.Context, id string, opened time.Time) (bool, error) {
+	open, err := r.SessionOpen(ctx, id)
+	if err != nil || !open {
+		return false, err
+	}
+	out, _, err := r.execFn()(ctx, r.rexBin(), "server", "status", "--json")
+	if err != nil {
+		return false, fmt.Errorf("rex server status failed: %w", err)
+	}
+	var status struct {
+		StartedAt time.Time `json:"started_at"`
+	}
+	if err := json.Unmarshal(out, &status); err != nil {
+		return false, fmt.Errorf("parse rex server status output: %w", err)
+	}
+	return !status.StartedAt.After(opened), nil
+}
+
 // waitOrClose runs rex wait, and closes the session once the agent has stayed
-// finished for req.CloseAfter, or once req.Close is closed. closed reports
-// whether it did.
+// finished for req.CloseAfter, or once req.Close is closed. out is what rex
+// wait printed, and closed reports whether it closed the session.
 //
 // Clients attached to the session don't keep it open: the Rex app attaches to
 // every session on a server, whether or not anyone is looking at it. A person
 // who sends the agent a prompt starts it working again, which restarts the
 // wait; text typed but not sent is lost when the session closes.
-func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitArgs []string, sessionID string, req RunRequest) (exitCode int, closed bool, err error) {
+func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitArgs []string, sessionID string, req RunRequest) (out []byte, exitCode int, closed bool, err error) {
 	type waited struct {
+		out  []byte
 		code int
 		err  error
 	}
@@ -371,8 +418,8 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 	defer cancel()
 	done := make(chan waited, 1)
 	go func() {
-		_, code, err := execFn(waitCtx, r.rexBin(), waitArgs...)
-		done <- waited{code, err}
+		out, code, err := execFn(waitCtx, r.rexBin(), waitArgs...)
+		done <- waited{out, code, err}
 	}()
 
 	now := r.Now
@@ -392,7 +439,7 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 	for {
 		select {
 		case w := <-done:
-			return w.code, false, w.err
+			return w.out, w.code, false, w.err
 		case <-ticker.C:
 		}
 		if !closeNow(req.Close) && (watch == nil || !watch.due(now())) {
@@ -402,16 +449,16 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 			// The process may have just exited and taken the session along.
 			select {
 			case w := <-done:
-				return w.code, false, w.err
+				return w.out, w.code, false, w.err
 			default:
 			}
-			return code, false, fmt.Errorf("close finished session: %w", err)
+			return nil, code, false, fmt.Errorf("close finished session: %w", err)
 		}
 		select {
 		case w := <-done:
-			return w.code, true, nil
+			return w.out, w.code, true, nil
 		case <-time.After(closeTimeout):
-			return 0, true, nil
+			return nil, 0, true, nil
 		}
 	}
 }

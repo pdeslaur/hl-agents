@@ -210,8 +210,8 @@ func TestDraftSanitize(t *testing.T) {
 	if _, err := (Draft{Question: "Q?", Options: []string{"a", "\x00"}}).Sanitize(); err == nil {
 		t.Fatal("Sanitize() kept an option left empty")
 	}
-	if !(Draft{Question: "Q?", Options: []string{"a", "use tok-x"}}).Contains("tok-x") {
-		t.Fatal("Contains() missed an option")
+	if !(Draft{Question: "Q?", Options: []string{"a", "use tok-x"}}).ContainsFunc(func(s string) bool { return strings.Contains(s, "tok-x") }) {
+		t.Fatal("ContainsFunc() missed an option")
 	}
 }
 

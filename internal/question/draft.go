@@ -87,13 +87,13 @@ func (d *Draft) Check() error {
 	return nil
 }
 
-// Contains reports whether s appears in any of d's fields.
-func (d Draft) Contains(s string) bool {
-	if strings.Contains(d.Question, s) {
+// ContainsFunc reports whether match returns true for any of d's fields.
+func (d Draft) ContainsFunc(match func(string) bool) bool {
+	if match(d.Question) {
 		return true
 	}
 	for _, o := range d.Options {
-		if strings.Contains(o, s) {
+		if match(o) {
 			return true
 		}
 	}

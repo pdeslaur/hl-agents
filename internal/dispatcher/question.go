@@ -118,8 +118,43 @@ func (s *Server) openQuestions(ctx context.Context, p *preparedRun, guestToken s
 	}
 }
 
+// reopenQuestions goes on with the question folder of a run that's picked up,
+// or returns nil when it has none.
+func (s *Server) reopenQuestions(ctx context.Context, p *preparedRun, dir string) *questionRun {
+	if dir == "" {
+		return nil
+	}
+	if !s.questionsOn(p.agent) {
+		clog.FromContext(ctx).Warn("questions are off for this run", "agent", p.record.Agent,
+			"reason", questionsOffReason(s, p.agent))
+		return nil
+	}
+	q := &questionRun{
+		s:         s,
+		agentName: p.record.Agent,
+		agent:     p.agent,
+		repo:      p.repo,
+		issue:     p.issue,
+		dir:       dir,
+		asked:     make(chan struct{}),
+	}
+	// No run starts on an issue with an open question, so one is this run's.
+	for _, open := range s.Questions.List(q.agentName) {
+		if open.Repo != q.repo || open.Issue != q.issue {
+			continue
+		}
+		q.handled = true
+		if open.Posted() {
+			close(q.asked)
+		}
+	}
+	return q
+}
+
 func questionsOffReason(s *Server, agent fleet.Agent) string {
 	switch {
+	case agent.QuestionIdentity == "":
+		return "the agent has no questionIdentity"
 	case agent.CheckQuestionIdentity() != nil:
 		return agent.CheckQuestionIdentity().Error()
 	case s.GitHubAuth == nil:
@@ -203,6 +238,26 @@ func (q *questionRun) posted() bool {
 	}
 }
 
+// start watches the question folder every interval. Call stop once the run is
+// over, with whether to look for a last question.
+func (q *questionRun) start(ctx context.Context, interval time.Duration) (stop func(last bool)) {
+	if interval <= 0 {
+		interval = defaultQuestionPoll
+	}
+	stopped, watched := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(watched)
+		q.watch(ctx, interval, stopped)
+	}()
+	return func(last bool) {
+		close(stopped)
+		<-watched
+		if last {
+			q.check(ctx, true)
+		}
+	}
+}
+
 // close removes the run's question folder.
 func (q *questionRun) close(ctx context.Context) {
 	q.s.removeRunFolder(ctx, q.dir)
@@ -211,7 +266,7 @@ func (q *questionRun) close(ctx context.Context) {
 // ask saves the question on repo's issue and posts it. The issue is the one
 // the run was started for: nothing the agent writes chooses it.
 func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw question.Draft, guestToken string) error {
-	if guestToken != "" && raw.Contains(guestToken) {
+	if raw.ContainsFunc(func(text string) bool { return hasGuestToken(text, guestToken) }) {
 		return errors.New("the question contains the run's GitHub token")
 	}
 	d, err := raw.Sanitize()

@@ -63,8 +63,14 @@ Interactive Claude Code (without `-p`) doesn't exit when it finishes. By default
 
 ## Restarts
 
-Restarting `hl-agentd`, or a crash, interrupts its runs. When `hl-agentd` starts again, and before it looks for work, it closes their sessions, removes their microVMs, deletes their clones and temporary files, and logs `run interrupted by a restart` with the agent and issue. It doesn't continue them: a reconciler finds the work again at a later sweep.
+Agents keep working while `hl-agentd` restarts, such as for an update. When it starts again, and before it looks for work, it picks up each run whose session is still open: it closes the session when the agent is done, posts its question and records its result. [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) still counts from when the session opened, and no scheduled run of that agent starts in the meantime. You can keep working in an open interactive run.
 
-**Open interactive runs are left alone.** You can keep working in the session. Sessions that `hl-agentd` didn't start aren't touched either.
+**The result can be lost with `keepOpen: false`.** If the agent exits while `hl-agentd` is down, Rex doesn't keep its exit code. The run is recorded as `failed` with the error `result unknown`.
 
-**A run that can't be cleaned up keeps its files.** `hl-agentd` tries again every minute, and starts no other run of that agent on the same label until it's done.
+**Runs that can't be picked up are cleaned up.** `hl-agentd` closes the session, removes the microVM, deletes the clone and temporary files, and logs `run interrupted by a restart` with the agent, issue and reason. A reconciler finds the work again at a later sweep. This happens when:
+
+- The session ended, such as when the host or the Rex server restarted.
+- The run had no session yet, because it was still being set up.
+- The agent is no longer in the fleet's config.
+
+**A run that can't be cleaned up keeps its files.** `hl-agentd` tries again every minute, and starts no other run of that agent on the same label until it's done. Sessions that `hl-agentd` didn't start are never touched.

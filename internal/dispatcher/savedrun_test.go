@@ -17,9 +17,11 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -32,8 +34,13 @@ type fakeHost struct {
 	sessions   map[string]bool
 	containers map[string]bool
 	n          int
-	// ended unblocks the rex wait of a block, with its exit code.
+	// ended unblocks every rex wait of a block, with its exit code. A block
+	// that isn't in it is closed.
 	ended map[string]chan int
+	// rexStarted is when the Rex server started.
+	rexStarted time.Time
+	// waitedFor is the time limit of the last rex wait.
+	waitedFor time.Duration
 	// failKill, failRm and failLs make rex kill, podman rm and rex ls fail.
 	failKill, failRm, failLs bool
 }
@@ -55,15 +62,27 @@ func (h *fakeHost) exec(ctx context.Context, _ string, args ...string) ([]byte, 
 		h.ended["block:"+id] = make(chan int, 1)
 		return fmt.Appendf(nil, `{"session_id":%q,"initial_windows":[{"block_ids":[%q]}]}`, id, "block:"+id), 0, nil
 	case "wait":
-		ended := h.ended[args[len(args)-1]]
+		ended, ok := h.ended[args[len(args)-1]]
+		if !ok {
+			return nil, 3, errors.New("not found")
+		}
+		limit, err := time.ParseDuration(args[slices.Index(args, "--for")+1])
+		if err != nil || limit <= 0 {
+			return nil, 2, errors.New("--for must be greater than zero")
+		}
+		h.waitedFor = limit
 		h.mu.Unlock()
 		defer h.mu.Lock()
 		select {
 		case code := <-ended:
+			ended <- code
+			out := fmt.Appendf(nil, `{"exit_code":%d}`, code)
 			if code != 0 {
-				return nil, code, errors.New("exit status")
+				return out, code, errors.New("exit status")
 			}
-			return nil, 0, nil
+			return out, 0, nil
+		case <-time.After(limit):
+			return nil, 1, errors.New("wait timed out")
 		case <-ctx.Done():
 			return nil, 1, ctx.Err()
 		}
@@ -72,7 +91,13 @@ func (h *fakeHost) exec(ctx context.Context, _ string, args ...string) ([]byte, 
 			return fail("can't kill " + args[1])
 		}
 		delete(h.sessions, args[1])
+		select {
+		case h.ended["block:"+args[1]] <- 1:
+		default: // its process already ended
+		}
 		return nil, 0, nil
+	case "server":
+		return fmt.Appendf(nil, `{"started_at":%q}`, h.rexStarted.Format(time.RFC3339Nano)), 0, nil
 	case "ls":
 		if h.failLs {
 			return fail("no rex server")
@@ -104,6 +129,11 @@ func (h *fakeHost) set(f func()) {
 	f()
 }
 
+// restartRex ends every process, and leaves the sessions open without them.
+func (h *fakeHost) restartRex() {
+	h.set(func() { h.rexStarted = time.Now() })
+}
+
 func (h *fakeHost) state() (sessions, containers []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -128,10 +158,38 @@ type restartFixture struct {
 	t    *testing.T
 	dir  string
 	host *fakeHost
-	log  bytes.Buffer
+	log  logBuffer
 	// paths has the agent audit paths, with findings, instead of working on
 	// issues, with questions.
 	paths bool
+	// change, when set, changes the agent.
+	change func(*fleet.Agent)
+	// noAgents leaves the config without the agent.
+	noAgents bool
+	// poll is how often hl-agentd checks its runs, an hour when zero.
+	poll     time.Duration
+	issues   *fakeIssues
+	findings *fakeFindingsAPI
+	// crash ends the last hl-agentd without letting it clean up.
+	crash func()
+}
+
+// logBuffer is a bytes.Buffer that runs can log to while a test reads it.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func newRestartFixture(t *testing.T) *restartFixture {
@@ -143,7 +201,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	}
 	git(t, repo, "init", "-q", "-b", "main")
 	git(t, repo, "commit", "-q", "--allow-empty", "-m", "first")
-	return &restartFixture{t: t, dir: dir, host: newFakeHost()}
+	return &restartFixture{t: t, dir: dir, host: newFakeHost(), issues: newFakeIssues(), findings: newFakeFindingsAPI(), crash: func() {}}
 }
 
 // ctx logs to f.log.
@@ -153,9 +211,27 @@ func (f *restartFixture) ctx() context.Context {
 
 func (f *restartFixture) stateDir() string { return filepath.Join(f.dir, "state") }
 
-// start is a new hl-agentd, and stop has it stop like SIGTERM does.
+// start is a new hl-agentd, and stop has it stop like SIGTERM does. The one
+// before crashes, unless it was stopped.
 func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	f.t.Helper()
+	f.crash()
+	crashed := make(chan struct{})
+	f.crash = sync.OnceFunc(func() { close(crashed) })
+	exec := func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+		out, code, err := f.host.exec(ctx, name, args...)
+		select {
+		case <-crashed:
+			<-ctx.Done()
+			return nil, 1, ctx.Err()
+		default:
+			return out, code, err
+		}
+	}
+	poll := f.poll
+	if poll == 0 {
+		poll = time.Hour
+	}
 	questions, err := question.Open(QuestionsFile(f.stateDir()))
 	if err != nil {
 		f.t.Fatal(err)
@@ -173,7 +249,10 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		agent.QuestionIdentity = "questions"
 		agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
 	}
-	r := &runner.RexKrunRunner{Exec: f.host.exec, Poll: time.Hour, EnvDir: EnvDir(f.stateDir())}
+	if f.change != nil {
+		f.change(&agent)
+	}
+	r := &runner.RexKrunRunner{Exec: exec, Poll: poll, EnvDir: EnvDir(f.stateDir())}
 	s = &Server{
 		Config: fleet.Config{
 			WorkDir:  work,
@@ -182,6 +261,8 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		},
 		Runner:          r,
 		SessionOpen:     r.SessionOpen,
+		SessionAlive:    r.SessionAlive,
+		WaitRun:         r.Wait,
 		CloseSession:    r.CloseSession,
 		RemoveContainer: r.RemoveContainer,
 		Containers:      r.Containers,
@@ -189,13 +270,19 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		GitHubAuth:      identMinter{},
 		Questions:       questions,
 		ToolBinary:      "/usr/bin/hl-agentd",
+		IssueAPI:        f.issues,
+		FindingsAPI:     f.findings,
+		questionPoll:    poll,
+	}
+	if f.noAgents {
+		s.Config.Agents = nil
 	}
 	ctx, stop = context.WithCancel(f.ctx())
 	f.t.Cleanup(func() {
 		stop()
 		waitEnded(f.t, s, "claude") // it still writes to f.dir
 	})
-	s.CleanUpInterrupted(ctx)
+	s.RestoreRuns(ctx)
 	s.StartScheduler(ctx)
 	return s, ctx, stop
 }
@@ -206,7 +293,7 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	label := reconcile.RunLabel(issue)
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, prompt: "Fix it"}
 	if f.paths {
-		req.pathWork = &reconcile.PathWork{Path: "internal"}
+		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc"}
 	}
 	if _, err := s.DispatchAsync(ctx, req); err != nil {
 		f.t.Fatal(err)
@@ -287,12 +374,9 @@ func TestCleanUpInterrupted(t *testing.T) {
 			if strings.Contains(string(raw), "tok-") {
 				t.Errorf("saved run has a token: %s", raw)
 			}
-			want := runFileCount
-			if !crash {
-				want-- // the runner deleted the token file
-			}
-			f.checkFiles(want)
+			f.checkFiles(runFileCount)
 
+			f.host.restartRex()
 			f.start()
 			f.host.check(t, 1, 2)
 			f.checkFiles(0)
@@ -316,6 +400,7 @@ func TestCleanUpFindings(t *testing.T) {
 	if files := f.files(); !slices.ContainsFunc(files, func(p string) bool { return strings.HasPrefix(p, "findings/") }) {
 		t.Fatalf("files = %v, want a findings folder", files)
 	}
+	f.host.restartRex()
 	f.start()
 	f.host.check(t, 0, 0)
 	f.checkFiles(0)
@@ -349,6 +434,7 @@ func TestCleanUpFails(t *testing.T) {
 			f.run(ctx, s, 7)
 			f.run(ctx, s, 8)
 			f.host.set(func() { *tt.fail(f.host) = true })
+			f.host.restartRex()
 
 			s, ctx, _ = f.start()
 			f.host.check(t, 2*tt.sessions, 2)
@@ -376,6 +462,7 @@ func TestReconcileSkipsHeldIssue(t *testing.T) {
 	s, ctx, _ := f.start()
 	f.run(ctx, s, 7)
 	f.host.set(func() { f.host.failKill = true })
+	f.host.restartRex()
 	s, ctx, _ = f.start()
 	var skipped bool
 	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
@@ -465,7 +552,7 @@ func TestCleanUpKeepsOpenInteractive(t *testing.T) {
 				before = f.files()
 			}
 
-			s, ctx, _ = f.start()
+			s, _, _ = f.start()
 			f.host.check(t, 1, 1)
 			if got := f.files(); !slices.Equal(got, before) {
 				t.Errorf("files = %v, want %v", got, before)
@@ -475,11 +562,14 @@ func TestCleanUpKeepsOpenInteractive(t *testing.T) {
 			}
 
 			// Once the person closes it, only its clone stays.
-			f.host.set(func() { clear(f.host.sessions) })
+			f.host.set(func() {
+				clear(f.host.sessions)
+				f.host.ended["block:session:1"] <- 1
+			})
 			if legacy {
 				f.start()
 			} else {
-				s.checkRuns(ctx)
+				waitEnded(t, s, "claude")
 			}
 			f.host.check(t, 0, 0)
 			if got := f.files(); !slices.Equal(got, []string{"claude/fix"}) {
@@ -507,8 +597,11 @@ func TestCleanUpUnreadable(t *testing.T) {
 		if log := f.log.String(); !strings.Contains(log, "level=ERROR") || !strings.Contains(log, bad) {
 			t.Errorf("no error about %s: %s", bad, log)
 		}
-		if !s.held("claude", "issue-7") || !s.held("claude", "issue-8") {
+		if !s.held("claude", "issue-7") {
 			t.Error("an issue whose agent may still be working isn't held")
+		}
+		if got := s.running["claude"]; got != 1 {
+			t.Errorf("%d runs picked up, want the one that can be read", got)
 		}
 	}
 }
@@ -572,4 +665,341 @@ func TestCleanUpRexUnavailable(t *testing.T) {
 	s.checkRuns(ctx)
 	f.host.check(t, 0, 0)
 	f.checkFiles(0)
+}
+
+// record returns the only run that s knows.
+func (f *restartFixture) record(s *Server) RunRecord {
+	f.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.runs) != 1 {
+		f.t.Fatalf("%d runs, want 1", len(s.runs))
+	}
+	return *s.runs[0]
+}
+
+// openedAgo makes the saved run's session as old as age.
+func (f *restartFixture) openedAgo(age time.Duration) {
+	f.t.Helper()
+	file := f.savedRun()
+	container := strings.TrimSuffix(filepath.Base(file), ".json")
+	run, err := readRun(file, container)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	run.Wait.OpenedAt = time.Now().Add(-age)
+	if err := statefile.WriteJSON(file, run, 0o700, 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// write writes a file in the folder that root holds for the only run.
+func (f *restartFixture) write(root, name, content string) {
+	f.t.Helper()
+	dirs, err := filepath.Glob(filepath.Join(f.stateDir(), root, "issue-*"))
+	if err != nil || len(dirs) != 1 {
+		f.t.Fatalf("folders in %s = %v, %v, want one", root, dirs, err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs[0], name), []byte(content), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestPickUpRun(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		crash  bool
+		code   int
+		status string
+	}{
+		{"succeeds after a crash", true, 0, "succeeded"},
+		{"succeeds after a stop", false, 0, "succeeded"},
+		{"fails", false, 3, "failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRestartFixture(t)
+			s, ctx, stop := f.start()
+			f.run(ctx, s, 7)
+			before := f.record(s)
+			if !tt.crash {
+				stop()
+				waitEnded(t, s, "claude")
+			}
+
+			s, _, _ = f.start()
+			f.host.check(t, 1, 1)
+			f.checkFiles(runFileCount)
+			if got := f.record(s); got != before {
+				t.Errorf("picked-up run = %+v, want %+v", got, before)
+			}
+			if s.beginSweep("claude") {
+				t.Error("a scheduled run can start next to the picked-up one")
+			}
+
+			f.host.set(func() { clear(f.host.containers) }) // podman run --rm
+			f.host.ended["block:session:1"] <- tt.code
+			waitEnded(t, s, "claude")
+			if got := f.record(s); got.Status != tt.status || got.ExitCode != tt.code || got.Error != "" || got.FinishedAt == nil {
+				t.Errorf("record = %+v, want %s with exit code %d", got, tt.status, tt.code)
+			}
+			f.checkFiles(0)
+			if log := f.log.String(); !strings.Contains(log, "picked-up run completed") || strings.Contains(log, "interrupted by a restart") {
+				t.Errorf("log = %s, want the run completed and not interrupted", log)
+			}
+			if !s.beginSweep("claude") {
+				t.Error("no scheduled run can start once the picked-up one is over")
+			}
+		})
+	}
+}
+
+func TestPickUpRunThatEnded(t *testing.T) {
+	for _, keepOpen := range []bool{true, false} {
+		t.Run(fmt.Sprintf("keepOpen=%t", keepOpen), func(t *testing.T) {
+			f := newRestartFixture(t)
+			f.change = func(a *fleet.Agent) { a.KeepOpen = keepOpen }
+			s, ctx, stop := f.start()
+			f.run(ctx, s, 7)
+			stop()
+			waitEnded(t, s, "claude")
+			f.host.set(func() {
+				clear(f.host.containers)
+				if !keepOpen {
+					// Rex closes the block, and the exit code is lost.
+					clear(f.host.ended)
+				}
+			})
+			if keepOpen {
+				f.host.ended["block:session:1"] <- 0
+			}
+
+			s, _, _ = f.start()
+			waitEnded(t, s, "claude")
+			f.checkFiles(0)
+			got := f.record(s)
+			if keepOpen {
+				f.host.check(t, 1, 0)
+				if got.Status != "succeeded" {
+					t.Errorf("record = %+v, want succeeded", got)
+				}
+				return
+			}
+			f.host.check(t, 0, 0)
+			if got.Status != "failed" || got.ExitCode != 0 || !strings.Contains(got.Error, "result unknown") {
+				t.Errorf("record = %+v, want failed with an unknown result", got)
+			}
+			if log := f.log.String(); !strings.Contains(log, "result unknown") {
+				t.Errorf("unknown result not logged: %s", log)
+			}
+		})
+	}
+}
+
+func TestPickUpClosesFinishedSession(t *testing.T) {
+	f := newRestartFixture(t)
+	f.poll = time.Millisecond
+	f.change = func(a *fleet.Agent) { a.CloseAfter = "1ms" }
+	s, ctx, stop := f.start()
+	f.run(ctx, s, 7)
+	stop()
+	waitEnded(t, s, "claude")
+	f.write("finish", runner.FinishFileName, "1")
+
+	s, _, _ = f.start()
+	waitEnded(t, s, "claude")
+	f.host.check(t, 0, 0)
+	f.checkFiles(0)
+	if got := f.record(s); got.Status != "succeeded" {
+		t.Errorf("record = %+v, want succeeded", got)
+	}
+}
+
+const askedDraft = `{"question":"%s","options":["a","b"],"recommendation":1}`
+
+func TestPickUpPostsQuestion(t *testing.T) {
+	f := newRestartFixture(t)
+	f.poll = time.Millisecond
+	s, ctx, stop := f.start()
+	f.run(ctx, s, qIssue)
+	stop()
+	waitEnded(t, s, "claude")
+	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+
+	s, _, _ = f.start()
+	waitEnded(t, s, "claude")
+	f.host.check(t, 0, 0)
+	f.checkFiles(0)
+	if got := f.record(s); got.Status != "succeeded" {
+		t.Errorf("record = %+v, want succeeded", got)
+	}
+	if posts, _ := f.issues.snapshot(); len(posts) != 1 || !strings.Contains(posts[0], "Which one?") {
+		t.Errorf("posts = %q, want the question", posts)
+	}
+}
+
+// The restart comes after the question was posted, and before its session was
+// closed.
+func TestPickUpRunThatAsked(t *testing.T) {
+	f := newRestartFixture(t)
+	f.poll = time.Millisecond
+	f.change = func(a *fleet.Agent) { a.CloseAfter = "off" }
+	s, ctx, stop := f.start()
+	f.run(ctx, s, qIssue)
+	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+	<-f.issues.posted
+	for range 1000 {
+		if qs := s.Questions.List("claude"); len(qs) == 1 && qs[0].Posted() {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	stop()
+	waitEnded(t, s, "claude")
+
+	s, _, _ = f.start()
+	f.host.check(t, 1, 1)
+	f.host.ended["block:session:1"] <- 1
+	waitEnded(t, s, "claude")
+	if got := f.record(s); got.Status != "succeeded" {
+		t.Errorf("record = %+v, want succeeded", got)
+	}
+	if posts, _ := f.issues.snapshot(); len(posts) != 1 {
+		t.Errorf("%d posts, want 1: %q", len(posts), posts)
+	}
+}
+
+func TestPickUpNeverPostsToken(t *testing.T) {
+	f := newRestartFixture(t)
+	s, ctx, stop := f.start()
+	f.run(ctx, s, qIssue)
+	stop()
+	waitEnded(t, s, "claude")
+	f.write("questions/runs", question.JSONFileName, fmt.Sprintf(askedDraft, "Is ghs_0123456789abcdefghijABCDEFGHIJ012345 right?"))
+	f.host.ended["block:session:1"] <- 0
+
+	s, _, _ = f.start()
+	waitEnded(t, s, "claude")
+	if posts, _ := f.issues.snapshot(); len(posts) != 0 {
+		t.Errorf("posts = %q, want none", posts)
+	}
+	if log := f.log.String(); !strings.Contains(log, "contains the run's GitHub token") {
+		t.Errorf("refused question not logged: %s", log)
+	}
+}
+
+func TestPickUpAudit(t *testing.T) {
+	f := newRestartFixture(t)
+	f.paths = true
+	s, ctx, stop := f.start()
+	f.run(ctx, s, 7)
+	stop()
+	waitEnded(t, s, "claude")
+	f.write("findings", findings.FileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
+	f.host.ended["block:session:1"] <- 0
+
+	s, _, _ = f.start()
+	waitEnded(t, s, "claude")
+	if got := f.record(s); got.Status != "succeeded" {
+		t.Errorf("record = %+v, want succeeded", got)
+	}
+	st, err := s.pathStore("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" {
+		t.Errorf("audit = %+v, %t, want tree abc: %s", got, ok, f.log.String())
+	}
+}
+
+func TestPickUpCountsTTLFromStart(t *testing.T) {
+	f := newRestartFixture(t) // ttl is 1h
+	s, ctx, stop := f.start()
+	f.run(ctx, s, 7)
+	stop()
+	waitEnded(t, s, "claude")
+
+	f.openedAgo(50 * time.Minute)
+	f.host.set(func() { f.host.waitedFor = 0 })
+	s, _, stop = f.start()
+	var got time.Duration
+	for range 1000 {
+		f.host.set(func() { got = f.host.waitedFor })
+		if got != 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if got <= 9*time.Minute || got > 10*time.Minute {
+		t.Errorf("waits for %s, want the 10m that are left", got)
+	}
+	stop()
+	waitEnded(t, s, "claude")
+
+	f.openedAgo(2 * time.Hour)
+	s, _, _ = f.start()
+	waitEnded(t, s, "claude")
+	if got := f.record(s); got.Status != "failed" || got.ExitCode != 1 {
+		t.Errorf("record = %+v, want failed with exit code 1", got)
+	}
+}
+
+func TestPickUpInteractive(t *testing.T) {
+	f := newRestartFixture(t)
+	s, ctx, stop := f.start()
+	if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Label: "fix"}); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	waitEnded(t, s, "claude")
+
+	f.openedAgo(2 * time.Hour)
+	s, _, _ = f.start()
+	waitEnded(t, s, "claude")
+	f.host.check(t, 0, 0)
+	if got := f.files(); !slices.Equal(got, []string{"claude/fix"}) {
+		t.Errorf("files = %v, want only the clone", got)
+	}
+	if is, err := s.loadInteractive("claude", "fix"); err != nil || is == nil {
+		t.Errorf("interactive session = %+v, %v, want it kept to resume", is, err)
+	}
+}
+
+func TestPickUpUnknownAgent(t *testing.T) {
+	f := newRestartFixture(t)
+	s, ctx, stop := f.start()
+	f.run(ctx, s, 7)
+	stop()
+	waitEnded(t, s, "claude")
+
+	f.noAgents = true
+	f.start()
+	f.host.check(t, 0, 0)
+	f.checkFiles(0)
+	if log := f.log.String(); !strings.Contains(log, "run interrupted by a restart") || !strings.Contains(log, `unknown agent \"claude\"`) {
+		t.Errorf("interrupted run not logged with its reason: %s", log)
+	}
+}
+
+func TestPickUpOnceRexAnswers(t *testing.T) {
+	f := newRestartFixture(t)
+	s, ctx, _ := f.start()
+	f.run(ctx, s, 7)
+	f.host.set(func() { f.host.failLs = true })
+	s, ctx, _ = f.start()
+	s.checkRuns(ctx)
+	f.host.check(t, 1, 1)
+	if !s.held("claude", "issue-7") {
+		t.Error("an issue whose agent may still be working isn't held")
+	}
+
+	f.host.set(func() { f.host.failLs = false })
+	s.checkRuns(ctx)
+	if s.held("claude", "issue-7") || !s.isRunning("claude") {
+		t.Error("run not picked up")
+	}
+	f.host.ended["block:session:1"] <- 0
+	waitEnded(t, s, "claude")
+	if got := f.record(s); got.Status != "succeeded" {
+		t.Errorf("record = %+v, want succeeded", got)
+	}
 }

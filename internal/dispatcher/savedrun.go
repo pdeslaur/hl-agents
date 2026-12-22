@@ -14,6 +14,8 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -26,7 +28,7 @@ const runCheckInterval = time.Minute
 // cleanupTimeout bounds closing one run's session and removing its container.
 const cleanupTimeout = 30 * time.Second
 
-// savedRun is what it takes to clean up after a run. It's on disk from before
+// savedRun is what it takes to pick a run up or clean up after it. It's on disk from before
 // the run has any file until its microVM is gone. It never has a secret.
 type savedRun struct {
 	Agent string `json:"agent"`
@@ -44,6 +46,8 @@ type savedRun struct {
 	Clone bool `json:"clone,omitempty"`
 	// Folders are the run's temporary folders.
 	Folders []string `json:"folders,omitempty"`
+	// Wait is nil once the run is over, and for a run that's never picked up.
+	Wait *savedWait `json:"wait,omitempty"`
 
 	// going is set until this process is done with the run. Server.mu guards
 	// it.
@@ -53,6 +57,26 @@ type savedRun struct {
 	interrupted bool
 	// warned is set once a failed cleanup was logged.
 	warned bool
+}
+
+// savedWait is what it takes to wait on a run again and record its result.
+type savedWait struct {
+	// BlockID and OpenedAt, which the TTL counts from, are empty until the
+	// run's Rex session is open.
+	BlockID       string        `json:"blockId,omitempty"`
+	OpenedAt      time.Time     `json:"openedAt,omitzero"`
+	TTL           time.Duration `json:"ttl"`
+	KeepOpen      bool          `json:"keepOpen,omitempty"`
+	CloseAfter    time.Duration `json:"closeAfter,omitempty"`
+	Model         string        `json:"model,omitempty"`
+	TranscriptDir string        `json:"transcriptDir,omitempty"`
+	QuestionDir   string        `json:"questionDir,omitempty"`
+	FinishDir     string        `json:"finishDir,omitempty"`
+	FindingsDir   string        `json:"findingsDir,omitempty"`
+	// PathWork is saved without its prior findings.
+	PathWork   *reconcile.PathWork `json:"pathWork,omitempty"`
+	AttemptKey string              `json:"attemptKey,omitempty"`
+	AttemptDay string              `json:"attemptDay,omitempty"`
 }
 
 // logAttrs names the run in the log.
@@ -137,7 +161,7 @@ func (s *Server) keepRun(run *savedRun) {
 }
 
 // stopping reports whether hl-agentd is stopping. Runs then leave their files:
-// their agents may still be working, and the next start cleans up after them.
+// their agents may still be working, and the next start picks them up.
 func (s *Server) stopping() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,7 +186,10 @@ func (s *Server) runOver(ctx context.Context, run *savedRun) {
 	if run == nil || s.stopping() {
 		return
 	}
-	run.Clone, run.Folders = false, nil
+	run.Clone, run.Folders, run.Wait = false, nil, nil
+	if err := s.removeEnvFiles(run); err != nil {
+		clog.FromContext(ctx).Warn("delete run's environment failed", run.logAttrs("err", err)...)
+	}
 	// The run's context can be done, such as when the person who started it
 	// stopped waiting.
 	if s.endRun(context.WithoutCancel(ctx), run) {
@@ -246,9 +273,7 @@ func (s *Server) forgetRun(ctx context.Context, run *savedRun) {
 	if run.Clone && s.Worktrees != nil {
 		errs = append(errs, s.Worktrees.Remove(run.Agent, run.Label))
 	}
-	errs = append(errs, removeEntries(EnvDir(s.Config.StateDir), func(name string) bool {
-		return !strings.HasPrefix(name, run.ContainerName+"-")
-	}))
+	errs = append(errs, s.removeEnvFiles(run))
 	if err := errors.Join(errs...); err != nil {
 		log.Warn("delete run's files failed", run.logAttrs("err", err)...)
 	}
@@ -259,6 +284,12 @@ func (s *Server) forgetRun(ctx context.Context, run *savedRun) {
 	defer s.mu.Unlock()
 	delete(s.savedRuns, run.ContainerName)
 	delete(s.heldRuns, run.ContainerName)
+}
+
+func (s *Server) removeEnvFiles(run *savedRun) error {
+	return removeEntries(EnvDir(s.Config.StateDir), func(name string) bool {
+		return !strings.HasPrefix(name, run.ContainerName+"-")
+	})
 }
 
 // removeEntries deletes what's in dir, except the names that keep returns true
@@ -342,26 +373,45 @@ func readRun(file, container string) (*savedRun, error) {
 	return &run, nil
 }
 
-// CleanUpInterrupted cleans up after the runs that an earlier hl-agentd left:
-// it closes their sessions, removes their microVMs and deletes their files.
-// Interactive runs that are still open are left alone. Call it before anything
-// can start a run.
+// RestoreRuns picks up the runs that an earlier hl-agentd left, and cleans up
+// after those that it can't: it closes their sessions, removes their microVMs
+// and deletes their files. Interactive runs that are still open are never
+// closed. Call it before anything can start a run.
 //
 // It deletes nothing when a saved run can't be read, since that run's agent
 // may still be using any of the files.
-func (s *Server) CleanUpInterrupted(ctx context.Context) {
+func (s *Server) RestoreRuns(ctx context.Context) {
 	if s.Config.StateDir == "" || !s.canCleanUp() {
 		return
 	}
+	// Picked-up runs already need it to tell that hl-agentd is stopping.
+	s.mu.Lock()
+	s.schedCtx = ctx
+	s.mu.Unlock()
+
 	log := clog.FromContext(ctx)
-	runs, unreadable, err := s.readRuns()
-	for _, run := range runs {
-		if run.Interactive {
+	saved, unreadable, err := s.readRuns()
+	var runs, unsure []*savedRun
+	for _, run := range saved {
+		follow, err := s.pickUp(ctx, run)
+		if err == nil {
+			// Last, so that a run that ends doesn't race with the cleanup.
+			defer func() { go follow() }()
 			continue
 		}
-		run.interrupted = true
-		s.hold(run.ContainerName)
-		log.Warn("run interrupted by a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339))...)
+		if !run.Interactive {
+			run.interrupted = true
+			s.hold(run.ContainerName)
+		}
+		if errors.Is(err, errRexUnavailable) {
+			log.Error("can't tell if run is still going, trying again every "+runCheckInterval.String(), run.logAttrs("session", run.SessionID, "err", err)...)
+			unsure = append(unsure, run)
+			continue
+		}
+		if run.interrupted {
+			log.Warn("run interrupted by a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339), "reason", err)...)
+		}
+		runs = append(runs, run)
 	}
 	if err != nil {
 		for _, container := range unreadable {
@@ -370,12 +420,149 @@ func (s *Server) CleanUpInterrupted(ctx context.Context) {
 		log.Error("not cleaning up interrupted runs: fix or delete the saved runs that can't be read, then restart hl-agentd", "err", err)
 		return
 	}
+	for _, run := range unsure {
+		s.keepRun(run)
+	}
 	for _, run := range runs {
 		s.keepRun(run)
 		s.endRun(ctx, run)
 	}
 	if err := s.removeStrays(ctx); err != nil {
 		log.Error("not deleting files that no saved run accounts for", "err", err)
+	}
+}
+
+var errRexUnavailable = errors.New("can't reach Rex")
+
+// pickUp takes over a run that an earlier hl-agentd left, and returns the
+// function that follows it to its end. Its error says why it can't, and is
+// errRexUnavailable when trying again later can help.
+func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ error) {
+	if run.SessionID == "" || run.Wait == nil || s.SessionAlive == nil || s.WaitRun == nil {
+		return nil, errors.New("there's nothing to wait on")
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
+	alive, err := s.SessionAlive(checkCtx, run.SessionID, run.Wait.OpenedAt)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errRexUnavailable, err)
+	}
+	if !alive {
+		return nil, errors.New("its session is gone")
+	}
+	agent, ok := s.agentConfig(run.Agent)
+	if !ok {
+		return nil, fmt.Errorf("%w %q", errUnknownAgent, run.Agent)
+	}
+	var is *interactiveSession
+	if run.Interactive {
+		if is, err = s.loadInteractive(run.Agent, run.Label); err != nil {
+			return nil, err
+		}
+		if is == nil {
+			return nil, errors.New("its interactive session isn't saved")
+		}
+	}
+	var clone string
+	if run.Clone || run.Interactive {
+		if clone, err = s.Worktrees.Reuse(run.Agent, run.Label); err != nil {
+			return nil, err
+		}
+	}
+
+	p := &preparedRun{
+		agent:       agent,
+		repo:        run.Repo,
+		label:       run.Label,
+		closeAfter:  run.Wait.CloseAfter,
+		issue:       run.Issue,
+		pathWork:    run.Wait.PathWork,
+		attemptKey:  run.Wait.AttemptKey,
+		attemptDay:  run.Wait.AttemptDay,
+		saved:       run,
+		interactive: is,
+		record: &RunRecord{
+			Label:         run.Label,
+			Agent:         run.Agent,
+			Repo:          run.Repo,
+			Status:        "running",
+			SessionID:     run.SessionID,
+			BlockID:       run.Wait.BlockID,
+			StartedAt:     run.StartedAt,
+			Model:         run.Wait.Model,
+			TranscriptDir: run.Wait.TranscriptDir,
+			ContainerName: run.ContainerName,
+		},
+	}
+	run.interrupted = false
+	s.mu.Lock()
+	run.going = true
+	delete(s.heldRuns, run.ContainerName)
+	s.mu.Unlock()
+	s.keepRun(run)
+	s.recordStart(p.record)
+	s.holdTranscripts(p.record.TranscriptDir)
+	clog.FromContext(ctx).Info("picked up run after a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339))...)
+	return func() { s.followPickedUp(ctx, p, clone) }, nil
+}
+
+// followPickedUp is what execute does once a run has started. clone is the
+// run's clone, empty when it has none.
+func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone string) {
+	defer s.recordEnd(p.record)
+	defer s.closeTranscripts(ctx, p.label, p.record.TranscriptDir)
+	run, wait, folders := p.saved, p.saved.Wait, p.saved.Folders
+	defer s.runOver(ctx, run)
+	if clone != "" {
+		defer s.closeClone(ctx, p, clone)
+	}
+	defer func() {
+		for _, dir := range folders {
+			s.removeRunFolder(ctx, dir)
+		}
+	}()
+
+	q := s.reopenQuestions(ctx, p, wait.QuestionDir)
+	s.follow(ctx, p, q, wait.FindingsDir, "", func(asked <-chan struct{}) (runner.RunResult, error) {
+		return s.WaitRun(ctx, run.SessionID, wait.BlockID, runner.RunRequest{
+			// Rex refuses a wait that isn't positive. This still gets the
+			// result of an agent that ended before its time limit.
+			TTL:           max(time.Until(wait.OpenedAt.Add(wait.TTL)), time.Second),
+			KeepOpen:      wait.KeepOpen,
+			FinishDir:     wait.FinishDir,
+			CloseAfter:    wait.CloseAfter,
+			Close:         asked,
+			ContainerName: run.ContainerName,
+		})
+	})
+
+	s.mu.Lock()
+	rec := *p.record
+	s.mu.Unlock()
+	if rec.Status != "running" {
+		attrs := run.logAttrs("status", rec.Status, "exit", rec.ExitCode)
+		if rec.Error != "" {
+			attrs = append(attrs, "err", rec.Error)
+		}
+		clog.FromContext(ctx).Info("picked-up run completed", attrs...)
+	}
+}
+
+// closeClone lets go of the clone of a picked-up run, and deletes it unless
+// the run is interactive.
+func (s *Server) closeClone(ctx context.Context, p *preparedRun, clone string) {
+	if s.stopping() {
+		return
+	}
+	s.Worktrees.Release(clone)
+	var err error
+	if p.interactive != nil {
+		err = s.saveInteractive(p.interactive)
+	} else {
+		err = s.Worktrees.Remove(p.record.Agent, p.label)
+	}
+	if err != nil {
+		clog.FromContext(ctx).Warn("close clone failed", "label", p.label, "err", err)
 	}
 }
 
@@ -460,7 +647,8 @@ func (s *Server) StartRunCheck(ctx context.Context) {
 }
 
 // checkRuns removes the microVMs of runs that are over and whose session has
-// closed since, and tries again to clean up after interrupted runs.
+// closed since, and tries again to pick up or clean up after the runs that an
+// earlier hl-agentd left.
 func (s *Server) checkRuns(ctx context.Context) {
 	s.mu.Lock()
 	var runs []*savedRun
@@ -471,6 +659,16 @@ func (s *Server) checkRuns(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	for _, run := range runs {
+		if run.Wait != nil {
+			follow, err := s.pickUp(ctx, run)
+			if err == nil {
+				go follow()
+				continue
+			}
+			if errors.Is(err, errRexUnavailable) {
+				continue
+			}
+		}
 		if s.endRun(ctx, run) {
 			clog.FromContext(ctx).Info("cleaned up after run", run.logAttrs("container", run.ContainerName)...)
 		}
