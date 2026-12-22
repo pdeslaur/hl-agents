@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/pdeslaur/hl-agents/internal/question"
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 const (
@@ -103,7 +103,7 @@ func ManagedLabel(identity, auditPath string) string {
 	sum := sha256.Sum256([]byte(raw))
 	hash := hex.EncodeToString(sum[:6]) // 12 hex chars
 	budget := maxLabelLen - 1 - len(hash)
-	prefix := truncateUTF8(raw, budget)
+	prefix := untrusted.Truncate(raw, budget)
 	return prefix + "-" + hash
 }
 
@@ -125,28 +125,14 @@ func cleanAuditPath(p string) string {
 	return c
 }
 
-func truncateUTF8(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	n := 0
-	for i := range s {
-		if i > maxBytes {
-			return s[:n]
-		}
-		n = i
-	}
-	return s[:n]
-}
-
 // RenderIssue formats a finding as a GitHub issue title and body, embedding
 // the JSON finding comment at the end of the body.
 func RenderIssue(f Finding) (title, body string, err error) {
 	sanitized := Finding{
 		ID:    f.ID,
-		Title: question.Sanitize(f.Title),
-		Body:  question.Sanitize(f.Body),
-		Path:  question.Sanitize(f.Path),
+		Title: untrusted.Sanitize(f.Title),
+		Body:  untrusted.Sanitize(f.Body),
+		Path:  untrusted.Sanitize(f.Path),
 	}
 	encoded, err := Encode(sanitized)
 	if err != nil {

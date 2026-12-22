@@ -367,6 +367,9 @@ func TestManagedLabel(t *testing.T) {
 		if len(l1) > maxLabelLen || utf8.RuneCountInString(l1) > maxLabelLen {
 			t.Fatalf("ManagedLabel(%q) len = %d, want <= %d", l1, len(l1), maxLabelLen)
 		}
+		if want := "hl:auditor:packages/services/billing/-f802cbd5ef25"; l1 != want {
+			t.Fatalf("ManagedLabel(%q) = %q, want %q", p1, l1, want)
+		}
 		if l1 != ManagedLabel("auditor", p1) {
 			t.Fatalf("ManagedLabel is not deterministic: %q", l1)
 		}
@@ -375,6 +378,14 @@ func TestManagedLabel(t *testing.T) {
 		}
 		if !strings.HasPrefix(l1, "hl:auditor:") {
 			t.Fatalf("expected prefix hl:auditor:, got %q", l1)
+		}
+	})
+
+	t.Run("long path keeps trailing space before hash", func(t *testing.T) {
+		p := strings.Repeat("a", 25) + " " + strings.Repeat("b", 30)
+		want := "hl:auditor:aaaaaaaaaaaaaaaaaaaaaaaaa -c1fde66b7071"
+		if got := ManagedLabel("auditor", p); got != want {
+			t.Fatalf("ManagedLabel(%q) = %q, want %q", p, got, want)
 		}
 	})
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 func TestReadFile(t *testing.T) {
@@ -85,25 +86,9 @@ func TestReadFile(t *testing.T) {
 	})
 }
 
-func TestSanitize(t *testing.T) {
-	for in, want := range map[string]string{
-		"ask @octocat or @org/team":     "ask @\u200boctocat or @\u200borg/team",
-		"hidden <!-- @admin --> text":   "hidden &lt;!-- @\u200badmin --> text",
-		"entity &#64;octocat &commat;x": "entity &amp;#64;octocat &amp;commat;x",
-		"hex &#x40;octocat":             "hex &amp;#x40;octocat",
-		"a\r\nb\x00c\x1b[31m":           "a\nbc[31m",
-		"plain question?":               "plain question?",
-		"email me@example.com":          "email me@\u200bexample.com",
-	} {
-		if got := Sanitize(in); got != want {
-			t.Errorf("Sanitize(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestCommentForgedMarker(t *testing.T) {
 	// A question can't carry the marker of another question.
-	forged := Sanitize(marker("abc"))
+	forged := untrusted.Sanitize(marker("abc"))
 	if HasMarker(CommentBody(Question{Agent: "worker", Nonce: "real", Text: forged}), "abc") {
 		t.Fatal("a sanitized question kept a forged marker")
 	}

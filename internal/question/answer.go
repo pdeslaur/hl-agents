@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 // answerCommand starts a comment that answers an open question.
@@ -108,9 +110,9 @@ func quote(text, nl string) string {
 func (d Decision) markdown(nl string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**Question** ([comment](%s)):%s%s", d.QuestionURL, nl, nl)
-	b.WriteString(quote(Sanitize(d.Question), nl))
+	b.WriteString(quote(untrusted.Sanitize(d.Question), nl))
 	fmt.Fprintf(&b, "%s%s**Answer** from `%s` ([comment](%s)):%s%s", nl, nl, d.Author, d.AnswerURL, nl, nl)
-	b.WriteString(quote(Sanitize(d.Answer), nl))
+	b.WriteString(quote(untrusted.Sanitize(d.Answer), nl))
 	return b.String()
 }
 
