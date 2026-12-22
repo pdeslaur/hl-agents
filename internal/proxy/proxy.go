@@ -1,3 +1,5 @@
+// Temporary.
+
 // Package proxy implements an HTTP/CONNECT egress proxy for agent microVMs.
 // It allows public HTTP/HTTPS traffic while blocking RFC1918, loopback,
 // link-local, multicast, and Tailscale/CGNAT (100.64.0.0/10) destinations.
@@ -281,4 +283,3 @@ func splitHostPort(hostport, defaultPort string) (string, string, error) {
 	}
 	return hostport, defaultPort, nil
 }
-// Temporary.
