@@ -1,8 +1,10 @@
 package githubtest_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +34,10 @@ func TestUnknownRequestFailsTheTest(t *testing.T) {
 		"issue list":   {http.MethodGet, "/repos/o/r/issues/1/events"},
 		"filter":       {http.MethodGet, "/repos/o/r/issues?assignee=me"},
 		"sort":         {http.MethodGet, "/repos/o/r/issues?sort=updated"},
+		"pull filter":  {http.MethodGet, "/repos/o/r/pulls?base=main"},
+		"pull sort":    {http.MethodGet, "/repos/o/r/pulls?sort=updated"},
+		"fork's head":  {http.MethodGet, "/repos/o/r/pulls?head=fork:fix"},
+		"one level":    {http.MethodGet, "/repos/o/r/git/trees/main"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -94,6 +100,59 @@ func TestIssues(t *testing.T) {
 	}
 	if _, err := c.GetIssue(t.Context(), "wrong", "o/r", 7); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("GetIssue() with the wrong token: err = %v, want a 401", err)
+	}
+}
+
+func TestPullRequests(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	gh.AddIssue(githubtest.Issue{Title: "not a pull request"})
+	gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "fix", State: "closed", MergedAt: time.Now()})
+	gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "fix", State: "closed"})
+	gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "other", State: "closed"})
+	gh.AddIssue(githubtest.Issue{IsPullRequest: true, Branch: "fix"})
+
+	open, err := c.ListPullRequests(t.Context(), "", "o/r", github.PullRequestQuery{State: "open"})
+	if err != nil || len(open) != 1 || open[0].Number != 5 || open[0].Head.Ref != "fix" {
+		t.Errorf("open pull requests = %+v, %v, want #5 from fix", open, err)
+	}
+	closed, err := c.ListPullRequests(t.Context(), "", "o/r", github.PullRequestQuery{State: "closed", Branch: "fix"})
+	if err != nil || len(closed) != 2 || closed[0].Number != 3 || closed[0].Merged || closed[1].Number != 2 || !closed[1].Merged {
+		t.Errorf("closed pull requests from fix = %+v, %v, want #3, then #2 merged", closed, err)
+	}
+
+	requests := gh.Requests()
+	if len(requests) != 2 || requests[1].Path != "/repos/o/r/pulls" || requests[1].Query.Get("head") != "o:fix" {
+		t.Errorf("Requests() = %+v, want two lists of pull requests, the last with head o:fix", requests)
+	}
+	if writes := gh.Writes(); len(writes) != 0 {
+		t.Errorf("Writes() = %+v, want none", writes)
+	}
+}
+
+func TestTree(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	branch, err := c.GetDefaultBranch(t.Context(), "", "o/r")
+	if err != nil {
+		t.Fatalf("GetDefaultBranch() err = %v", err)
+	}
+	if _, err := c.GetBranchCommit(t.Context(), "", "o/r", branch); !errors.Is(err, github.ErrNotFound) {
+		t.Errorf("GetBranchCommit() of an empty repository: err = %v, want ErrNotFound", err)
+	}
+
+	gh.Push("commit-1", githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-1"})
+	gh.Push("commit-2", githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-2"})
+	commit, err := c.GetBranchCommit(t.Context(), "", "o/r", branch)
+	if err != nil || commit != "commit-2" {
+		t.Errorf("GetBranchCommit() = %q, %v, want commit-2", commit, err)
+	}
+	for commit, sha := range map[string]string{"commit-1": "sha-1", "commit-2": "sha-2"} {
+		got, err := c.GetTree(t.Context(), "", "o/r", commit)
+		want := github.Tree{SHA: commit, Entries: []github.TreeEntry{{Path: "cmd", Type: "tree", SHA: sha}}}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("GetTree(%s) = %+v, %v, want %+v", commit, got, err, want)
+		}
 	}
 }
 

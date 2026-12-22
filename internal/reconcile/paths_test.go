@@ -3,6 +3,7 @@ package reconcile
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -110,48 +111,21 @@ func TestPathLabel(t *testing.T) {
 }
 
 func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
-	treeJSON := `{
-		"sha": "root-sha",
-		"truncated": false,
-		"tree": [
-			{"path": "cmd", "type": "tree", "sha": "sha-cmd"},
-			{"path": "cmd/hl-agentd", "type": "tree", "sha": "sha-agentd-1"},
-			{"path": "internal", "type": "tree", "sha": "sha-internal"},
-			{"path": "internal/dispatcher", "type": "tree", "sha": "sha-disp-1"},
-			{"path": "internal/reconcile", "type": "tree", "sha": "sha-rec-1"},
-			{"path": "internal/reconcile/source.go", "type": "blob", "sha": "sha-blob"}
-		]
-	}`
-
-	var gotAuth string
-	poller := &GitHubPoller{
-		Client: &github.Client{
-			APIURL: "https://api.github.example",
-			HTTPClient: &http.Client{
-				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					gotAuth = r.Header.Get("Authorization")
-					switch r.URL.Path {
-					case "/repos/pdeslaur/hl-agents":
-						return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
-					case "/repos/pdeslaur/hl-agents/git/ref/heads/main":
-						return jsonResp(http.StatusOK, `{"object": {"type": "commit", "sha": "commit-1"}}`), nil
-					case "/repos/pdeslaur/hl-agents/git/trees/commit-1":
-						if r.URL.Query().Get("recursive") != "1" {
-							t.Errorf("recursive = %q, want 1", r.URL.Query().Get("recursive"))
-						}
-						return jsonResp(http.StatusOK, treeJSON), nil
-					default:
-						return jsonResp(http.StatusNotFound, `not found`), nil
-					}
-				}),
-			},
-		},
-	}
+	// The fake rejects requests without this token.
+	gh := githubtest.New(t, "pdeslaur/hl-agents", "ghs_tok")
+	gh.Push("commit-1",
+		githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-cmd"},
+		githubtest.TreeEntry{Path: "cmd/hl-agentd", Type: "tree", SHA: "sha-agentd-1"},
+		githubtest.TreeEntry{Path: "internal", Type: "tree", SHA: "sha-internal"},
+		githubtest.TreeEntry{Path: "internal/dispatcher", Type: "tree", SHA: "sha-disp-1"},
+		githubtest.TreeEntry{Path: "internal/reconcile", Type: "tree", SHA: "sha-rec-1"},
+		githubtest.TreeEntry{Path: "internal/reconcile/source.go", Type: "blob", SHA: "sha-blob"},
+	)
 
 	audits := map[string]PathAudit{}
 	src := &GitHubPathsSource{
 		Paths:  []string{"internal/*", "cmd/*"},
-		Poller: poller,
+		Poller: newTestPoller(gh),
 		Lookup: func(repo, p string) (PathAudit, bool) {
 			rec, ok := audits[repo+" "+p]
 			return rec, ok
@@ -177,9 +151,6 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 		if item == nil {
 			t.Fatalf("poll %d: Next() = nil, want %s", i+1, want.path)
 		}
-		if gotAuth != "Bearer ghs_tok" {
-			t.Errorf("Authorization = %q, want Bearer ghs_tok", gotAuth)
-		}
 		pw, ok := item.Data.(*PathWork)
 		if !ok || pw.Path != want.path || pw.TreeSHA != want.sha {
 			t.Fatalf("poll %d: Data = %#v, want %+v", i+1, item.Data, want)
@@ -204,15 +175,11 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 	}
 
 	// internal/reconcile was audited longer ago than cmd/hl-agentd, so it goes first.
-	treeJSON = `{
-		"sha": "root-sha-2",
-		"truncated": false,
-		"tree": [
-			{"path": "cmd/hl-agentd", "type": "tree", "sha": "sha-agentd-2"},
-			{"path": "internal/dispatcher", "type": "tree", "sha": "sha-disp-1"},
-			{"path": "internal/reconcile", "type": "tree", "sha": "sha-rec-2"}
-		]
-	}`
+	gh.Push("commit-2",
+		githubtest.TreeEntry{Path: "cmd/hl-agentd", Type: "tree", SHA: "sha-agentd-2"},
+		githubtest.TreeEntry{Path: "internal/dispatcher", Type: "tree", SHA: "sha-disp-1"},
+		githubtest.TreeEntry{Path: "internal/reconcile", Type: "tree", SHA: "sha-rec-2"},
+	)
 
 	item, err = src.Next(context.Background(), []string{"pdeslaur/hl-agents"}, tokenFor, nil)
 	if err != nil {
@@ -250,31 +217,29 @@ func TestGitHubPathsSourceRotationAndSkipping(t *testing.T) {
 	if prompt != wantPrompt {
 		t.Errorf("prompt = %q, want %q", prompt, wantPrompt)
 	}
+
+	for _, commit := range []string{"commit-1", "commit-2"} {
+		queries := queriesTo(gh, "/repos/pdeslaur/hl-agents/git/trees/"+commit)
+		if len(queries) == 0 {
+			t.Errorf("the tree of %s was never read", commit)
+		}
+		for _, q := range queries {
+			if q.Get("recursive") != "1" {
+				t.Errorf("recursive = %q, want 1", q.Get("recursive"))
+			}
+		}
+	}
 }
 
 func TestGitHubPathsSourceTruncatedTree(t *testing.T) {
-	src := &GitHubPathsSource{
-		Paths: []string{"internal/*"},
-		Poller: &GitHubPoller{
-			Client: &github.Client{
-				APIURL: "https://api.github.example",
-				HTTPClient: &http.Client{
-					Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-						switch r.URL.Path {
-						case "/repos/o/big":
-							return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
-						case "/repos/o/big/git/ref/heads/main":
-							return jsonResp(http.StatusOK, `{"object": {"type": "commit", "sha": "commit-1"}}`), nil
-						case "/repos/o/big/git/trees/commit-1":
-							return jsonResp(http.StatusOK, `{"sha": "root", "truncated": true, "tree": []}`), nil
-						default:
-							return jsonResp(http.StatusNotFound, ``), nil
-						}
-					}),
-				},
-			},
-		},
-	}
+	gh := githubtest.New(t, "o/big", "")
+	gh.Push("commit-1")
+	mux := http.NewServeMux()
+	mux.Handle("/", gh)
+	mux.HandleFunc("/repos/o/big/git/trees/commit-1", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"sha": "root", "truncated": true, "tree": []}`)
+	})
+	src := &GitHubPathsSource{Paths: []string{"internal/*"}, Poller: newTestPoller(mux)}
 
 	item, err := src.Next(context.Background(), []string{"o/big"}, nil, nil)
 	if item != nil || !errors.Is(err, ErrTreeTruncated) {
@@ -374,34 +339,16 @@ func TestGitHubPathsSourceStateWithoutCommits(t *testing.T) {
 		t.Fatalf("OpenPathStore() error = %v", err)
 	}
 
-	commit, cmdSHA := "commit-1", "sha-cmd-1"
-	src := &GitHubPathsSource{
-		Paths:  []string{".", "cmd"},
-		Lookup: st.Get,
-		Poller: &GitHubPoller{Client: &github.Client{
-			APIURL: "https://api.github.example",
-			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Path {
-				case "/repos/o/r":
-					return jsonResp(http.StatusOK, `{"default_branch": "main"}`), nil
-				case "/repos/o/r/git/ref/heads/main":
-					return jsonResp(http.StatusOK, `{"object": {"type": "commit", "sha": "`+commit+`"}}`), nil
-				case "/repos/o/r/git/trees/" + commit:
-					// Like GitHub, the top-level sha is the commit's when asked by commit.
-					return jsonResp(http.StatusOK, `{"sha": "`+commit+`", "tree": [{"path": "cmd", "type": "tree", "sha": "`+cmdSHA+`"}]}`), nil
-				default:
-					return jsonResp(http.StatusNotFound, `not found`), nil
-				}
-			})},
-		}},
-	}
+	gh := githubtest.New(t, "o/r", "")
+	gh.Push("commit-1", githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-cmd-1"})
+	src := &GitHubPathsSource{Paths: []string{".", "cmd"}, Lookup: st.Get, Poller: newTestPoller(gh)}
 
 	item, err := src.Next(context.Background(), []string{"o/r"}, nil, nil)
 	if err != nil || item != nil {
 		t.Fatalf("unchanged: Next() = %+v, %v, want nil, nil", item, err)
 	}
 
-	commit, cmdSHA = "commit-2", "sha-cmd-2"
+	gh.Push("commit-2", githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-cmd-2"})
 	for _, want := range []PathWork{
 		{Path: ".", TreeSHA: "commit-2", Commit: "commit-2"},
 		{Path: "cmd", TreeSHA: "sha-cmd-2", Commit: "commit-2"},
