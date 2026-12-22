@@ -167,7 +167,7 @@ func questionAgent() fleet.Agent {
 // hl-agentd started again on it.
 func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *githubtest.GitHub, r runner.Runner) *Server {
 	t.Helper()
-	store, err := githubissues.OpenQuestions(QuestionsFile(stateDir))
+	store, err := githubissues.OpenQuestions(githubissues.QuestionsFile(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *git
 	s.Questions = store
 	s.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
 	useGitHub(s, gh)
-	s.questionPoll = time.Hour
+	s.triggerPoll = time.Hour
 	return s
 }
 
@@ -466,7 +466,7 @@ func TestQuestionAskedWhileRunning(t *testing.T) {
 			defer close(done)
 			reconcileOnce(t, srv)
 		}()
-		time.Sleep(srv.questionPoll)
+		time.Sleep(srv.triggerPoll)
 		synctest.Wait()
 		if len(questionPosts(gh)) == 0 {
 			t.Error("question not posted while the run was going")
@@ -488,7 +488,7 @@ func TestQuestionEndsRun(t *testing.T) {
 			gh := newQuestionGitHub(t)
 			r := &askRunner{ask: "Which flag?", interactive: true}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
-			srv.questionPoll = defaultQuestionPoll
+			srv.triggerPoll = 0 // the trigger's own
 			rec := reconcileOnce(t, srv)
 			if rec == nil || rec.Status != "succeeded" || rec.Error != "" {
 				t.Fatalf("run = %+v, want succeeded", rec)
@@ -665,27 +665,6 @@ func TestQuestionWithOptionsAnsweredFreely(t *testing.T) {
 	}
 }
 
-func TestQuestionPostedAtFirstValidRead(t *testing.T) {
-	gh := newQuestionGitHub(t)
-	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, &askRunner{})
-	q := &questionRun{s: srv, agentName: "worker", agent: questionAgent(), repo: qRepo, issue: qIssue, dir: t.TempDir()}
-	for _, step := range []struct {
-		content string
-		posts   int
-	}{
-		{`not json`, 0},
-		{optionsJSON, 1},
-	} {
-		if err := writeJSON(step.content)(q.dir); err != nil {
-			t.Fatal(err)
-		}
-		q.check(context.Background())
-		if posts := questionPosts(gh); len(posts) != step.posts {
-			t.Fatalf("posts after reading %q = %d, want %d", step.content, len(posts), step.posts)
-		}
-	}
-}
-
 func TestQuestionMarkdownFileIgnored(t *testing.T) {
 	gh := newQuestionGitHub(t)
 	r := &askRunner{write: func(dir string) error {
@@ -711,7 +690,7 @@ func TestSavedQuestionWithoutOptions(t *testing.T) {
 	start := func(t *testing.T, gh *githubtest.GitHub, fields string) *Server {
 		t.Helper()
 		stateDir := t.TempDir()
-		path := QuestionsFile(stateDir)
+		path := githubissues.QuestionsFile(stateDir)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}

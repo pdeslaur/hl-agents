@@ -88,7 +88,6 @@ type savedWait struct {
 	CLI           string        `json:"cli,omitempty"`
 	Model         string        `json:"model,omitempty"`
 	TranscriptDir string        `json:"transcriptDir,omitempty"`
-	QuestionDir   string        `json:"questionDir,omitempty"`
 	FinishDir     string        `json:"finishDir,omitempty"`
 	AttemptKey    string        `json:"attemptKey,omitempty"`
 	AttemptDay    string        `json:"attemptDay,omitempty"`
@@ -141,14 +140,14 @@ func (r *savedRun) logAttrs(more ...any) []any {
 	return append(attrs, more...)
 }
 
-// setEnded records how the run ended, if res tells. A run that asked has
-// nothing left to do. A nil run is ignored.
-func (r *savedRun) setEnded(res runner.RunResult, asked bool) {
+// setEnded records how the run ended, if res tells. A run that worked,
+// as its trigger says, has nothing left to do. A nil run is ignored.
+func (r *savedRun) setEnded(res runner.RunResult, worked bool) {
 	if r == nil {
 		return
 	}
-	r.Ended = res.Closed || res.Exited || res.TimedOut || asked
-	if res.Exited && !asked {
+	r.Ended = res.Closed || res.Exited || res.TimedOut || worked
+	if res.Exited && !worked {
 		r.setExited()
 	}
 }
@@ -180,15 +179,14 @@ func tempRoots(stateDir string) []string {
 		filepath.Join(stateDir, "finish"),
 		filepath.Join(stateDir, "skills"),
 		filepath.Join(stateDir, "files"),
-		filepath.Join(questionsRoot(stateDir), "runs"),
 		usage.Dir(stateDir, usage.PlanGoogle),
 	)
 }
 
 // runFolders lists the temporary folders of a run, without those it doesn't
 // have.
-func runFolders(questionDir, finishDir string, extra []reconcile.Folder, skills *runSkills, files *runFiles) []string {
-	dirs := []string{questionDir, finishDir}
+func runFolders(finishDir string, extra []reconcile.Folder, skills *runSkills, files *runFiles) []string {
+	dirs := []string{finishDir}
 	for _, folder := range extra {
 		dirs = append(dirs, folder.HostPath)
 	}
@@ -507,7 +505,7 @@ func (s *Server) readHooks(run *savedRun) error {
 		restore = s.hooksFrom
 	}
 	var err error
-	if run.hooks, err = restore(run.Agent, agent, run.Repo, run.Wait.Hooks); err != nil {
+	if run.hooks, err = restore(run.Agent, agent, run.Repo, run.Issue, run.Wait.Hooks); err != nil {
 		return fmt.Errorf("parse saved run %s: %w", s.savedRunFile(run.ContainerName), err)
 	}
 	return nil
@@ -688,15 +686,14 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 	}()
 
 	tab := run.tab()
-	q := s.reopenQuestions(ctx, p, wait.QuestionDir)
-	s.follow(ctx, p, q, func(asked <-chan struct{}) (runner.RunResult, error) {
+	s.follow(ctx, p, func(done <-chan struct{}) (runner.RunResult, error) {
 		return s.WaitRun(ctx, tab, runner.RunRequest{
 			// Rex refuses a wait that isn't positive. This still gets the
 			// result of an agent that ended before its time limit.
 			TTL:           max(time.Until(run.EndsAt), time.Second),
 			KeepOpen:      run.KeepOpen,
 			FinishDir:     wait.FinishDir,
-			Close:         asked,
+			Close:         done,
 			ContainerName: run.ContainerName,
 		})
 	})

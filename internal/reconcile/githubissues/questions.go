@@ -11,6 +11,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -30,6 +31,8 @@ type Questions struct {
 	StateDir string
 	// ToolBinary serves the question tool in the microVM.
 	ToolBinary string
+	// Poll is how often a run is checked for a question while it's going, 10 seconds when zero.
+	Poll time.Duration
 	// ResetAttempts gives a work item a fresh set of dailyAttempts.
 	ResetAttempts func(agentName, repo, label string) error
 }
@@ -37,14 +40,15 @@ type Questions struct {
 // Source returns the Source for an agent with a githubIssues trigger.
 func (qs *Questions) Source(agentName string, agent fleet.Agent) *Source {
 	src := New(agent.Trigger.GitHubIssues, qs.Client)
-	if qs.OffReason(agent) == "" {
+	src.hooks = func(repo string, issue int) reconcile.Hooks { return qs.Hooks(agentName, agent, repo, issue) }
+	if qs.offReason(agent) == "" {
 		src.questions, src.agentName, src.agent = qs, agentName, agent
 	}
 	return src
 }
 
-// OffReason says why agent can't ask questions, or returns "" when it can.
-func (qs *Questions) OffReason(agent fleet.Agent) string {
+// offReason says why agent can't ask questions, or returns "" when it can.
+func (qs *Questions) offReason(agent fleet.Agent) string {
 	if agent.QuestionIdentity == "" {
 		return "the agent has no questionIdentity"
 	}
@@ -70,9 +74,9 @@ func (qs *Questions) token(ctx context.Context, agent fleet.Agent, repo string) 
 	return tok, nil
 }
 
-// Ask saves the question on repo's issue and posts it. The issue is the one
+// ask saves the question on repo's issue and posts it. The issue is the one
 // the run was started for: nothing the agent writes chooses it.
-func (qs *Questions) Ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw askquestion.Draft, guestToken string) error {
+func (qs *Questions) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw askquestion.Draft, guestToken string) error {
 	if raw.ContainsFunc(func(text string) bool { return untrusted.HasGuestToken(text, guestToken) }) {
 		return errors.New("the question contains the run's GitHub token")
 	}

@@ -70,7 +70,7 @@ func main() {
 		log.Fatalf("open quota store: %v", err)
 	}
 
-	questions, err := githubissues.OpenQuestions(dispatcher.QuestionsFile(stateDir))
+	questions, err := githubissues.OpenQuestions(githubissues.QuestionsFile(stateDir))
 	if err != nil {
 		log.Fatalf("open question store: %v", err)
 	}

@@ -21,7 +21,6 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
-	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -54,10 +53,9 @@ type DispatchRequest struct {
 	// when it has none.
 	itemURL     string
 	pullRequest int
-	// issue is the issue the run was started for, the only one it can ask a
-	// question on.
+	// issue is the issue the run was started for, zero when there's none.
 	issue int
-	// hooks are what the run's trigger does before and after it, nil for none.
+	// hooks are what the run's trigger does around it, nil for none.
 	hooks reconcile.Hooks
 	// branch is the existing remote branch to check out when checkoutExisting
 	// is set.
@@ -127,7 +125,7 @@ type Server struct {
 	Questions *githubissues.QuestionStore
 	// ToolBinary is hl-agentd's own binary on the host, a static Linux one.
 	// It's mounted read-only in the guest of a run with MCP tools, to serve
-	// them there. Questions are off without it.
+	// them there.
 	ToolBinary string
 	// GitHub is the client that triggers use, one for github.com when nil.
 	GitHub *github.Client
@@ -147,9 +145,9 @@ type Server struct {
 	// after a restart without them.
 	SessionAlive func(ctx context.Context, id string, opened time.Time) (bool, error)
 	WaitRun      func(ctx context.Context, tab runner.Tab, req runner.RunRequest) (runner.RunResult, error)
-	// questionPoll is how often a run's question file is read while it's
-	// going, defaultQuestionPoll when zero.
-	questionPoll time.Duration
+	// triggerPoll is how often a trigger looks at a run that's going, the
+	// trigger's own default when zero.
+	triggerPoll time.Duration
 
 	mu         sync.Mutex
 	runs       []*RunRecord
@@ -173,7 +171,7 @@ type Server struct {
 	// triggers is what the triggers of all agents share.
 	triggers triggers
 	// restoreHooks, when set, replaces hooksFrom.
-	restoreHooks func(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Hooks, error)
+	restoreHooks func(agentName string, agent fleet.Agent, repo string, issue int, state json.RawMessage) (reconcile.Hooks, error)
 	// now is the clock that pauses and triggers use, time.Now when nil.
 	now func() time.Time
 
@@ -991,7 +989,6 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	opts := p.opts
 	// p.opts has every tool the agent can get, but a run only gets those it needs.
 	opts.MCPServers = nil
-	var tools []tool.Tool
 	var usageDir string
 	if p.opts.UsagePlan != "" {
 		usageDir = usage.Dir(s.Config.StateDir, p.opts.UsagePlan)
@@ -1003,15 +1000,18 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	proxyURL := s.proxyURL(p.record.Agent)
 
-	var questionDir string
-	q := s.openQuestions(ctx, p, ghToken)
-	if q != nil {
-		defer q.close(ctx)
-		questionDir = q.dir
-		tools = append(tools, askquestion.Tool)
+	var extras reconcile.Extras
+	if p.hooks != nil {
+		if extras, err = p.hooks.Before(ctx); err != nil {
+			s.setupFailed(ctx, p, 1, err)
+			return
+		}
 	}
-	if len(tools) > 0 {
-		opts.MCPServers = []harness.MCPServer{tool.Server(tools...)}
+	for _, folder := range extras.Folders {
+		defer s.removeRunFolder(ctx, folder.HostPath)
+	}
+	if len(extras.Tools) > 0 {
+		opts.MCPServers = []harness.MCPServer{tool.Server(extras.Tools...)}
 	}
 
 	finishDir, err := s.openFinish(p)
@@ -1051,17 +1051,6 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		defer s.removeRunFolder(ctx, guestFiles.dir)
 	}
 
-	var extras reconcile.Extras
-	if p.hooks != nil {
-		if extras, err = p.hooks.Before(ctx); err != nil {
-			s.setupFailed(ctx, p, 1, err)
-			return
-		}
-	}
-	for _, folder := range extras.Folders {
-		defer s.removeRunFolder(ctx, folder.HostPath)
-	}
-
 	var mounts []runner.Mount
 	if oauth != nil {
 		mounts = append(mounts, *oauth)
@@ -1072,14 +1061,6 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			HostPath:  usageDir,
 			GuestPath: usage.GuestDir,
 			Relabel:   runner.RelabelShared,
-		})
-	}
-	if questionDir != "" {
-		mounts = append(mounts, runner.Mount{
-			Name:      "question folder",
-			HostPath:  questionDir,
-			GuestPath: askquestion.GuestDir,
-			Relabel:   runner.RelabelPrivate,
 		})
 	}
 	for _, folder := range extras.Folders {
@@ -1095,7 +1076,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	} else {
 		maps.Copy(extraEnv, extras.Env)
 	}
-	if len(tools) > 0 {
+	if len(extras.Tools) > 0 {
 		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
 		// at the same time.
 		mounts = append(mounts, runner.Mount{
@@ -1134,11 +1115,10 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		wait.CLI = p.record.CLI
 		wait.Model = p.record.Model
 		wait.TranscriptDir = p.record.TranscriptDir
-		wait.QuestionDir = questionDir
 		wait.FinishDir = finishDir
 		wait.AttemptKey = p.attemptKey
 		wait.AttemptDay = p.attemptDay
-		p.saved.Folders = runFolders(questionDir, finishDir, extras.Folders, skills, guestFiles)
+		p.saved.Folders = runFolders(finishDir, extras.Folders, skills, guestFiles)
 		p.saved.Wait = wait
 		if err := s.saveRun(p.saved); err != nil {
 			s.setupFailed(ctx, p, 1, err)
@@ -1146,7 +1126,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}
 	}
 
-	s.follow(ctx, p, q, func(asked <-chan struct{}) (runner.RunResult, error) {
+	s.follow(ctx, p, func(done <-chan struct{}) (runner.RunResult, error) {
 		return s.Runner.Run(ctx, runner.RunRequest{
 			Label:         p.label,
 			Group:         p.group,
@@ -1161,35 +1141,33 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			Mounts:        mounts,
 			ExtraEnv:      extraEnv,
 			FinishDir:     finishDir,
-			Close:         asked,
+			Close:         done,
 			ContainerName: p.record.ContainerName,
 			OnStart:       func(tab runner.Tab) { s.tabOpened(ctx, p, tab) },
 		})
 	})
 }
 
-// follow has wait wait for p's run, posts its question and records its result.
-// wait closes the run's tab once its channel is closed. A run that's still
-// going when hl-agentd stops is left for the next start to pick up.
-func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, wait func(asked <-chan struct{}) (runner.RunResult, error)) {
+// follow has wait wait for p's run while its trigger watches it, and records
+// its result. wait closes the run's tab once its channel is closed. A run
+// that's still going when hl-agentd stops is left for the next start to pick
+// up.
+func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-chan struct{}) (runner.RunResult, error)) {
 	log := clog.FromContext(ctx)
-	var asked <-chan struct{}
-	stopWatch := func(bool) {}
-	if q != nil {
-		// Once the question is posted, the tab closes without waiting
-		// for the agent to be seen finished: it has nothing left to do.
-		asked = q.asked
-		stopWatch = q.start(ctx, s.questionPoll)
+	var done <-chan struct{}
+	stopWatch := func(bool) bool { return false }
+	if w, ok := p.hooks.(reconcile.Watcher); ok {
+		done, stopWatch = w.Watch(ctx, p.guestToken)
 	}
-	res, err := wait(asked)
+	res, err := wait(done)
 	left := ctx.Err() != nil && s.stopping()
-	stopWatch(!left)
+	worked := stopWatch(!left)
 	if left {
 		log.Info("hl-agentd is stopping, leaving run to its next start", "agent", p.record.Agent, "label", p.label)
 		return
 	}
 
-	p.saved.setEnded(res, q != nil && q.posted())
+	p.saved.setEnded(res, worked)
 	s.mu.Lock()
 	p.record.SessionID = res.SessionID
 	p.record.WindowID = res.WindowID
@@ -1204,12 +1182,9 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, wai
 	s.started(p.record.Agent)
 	defer s.findPullRequest(ctx, p)
 
-	if q != nil && q.posted() {
-		// The agent asked its question and stopped, which is how a run that
-		// needs an answer ends, whatever its exit code or the tab being
-		// closed.
-		log.Info("run ended after its question", "agent", p.record.Agent, "label", p.label, "exitCode", res.ExitCode)
-		s.afterRun(ctx, p, reconcile.Succeeded)
+	if worked {
+		// Whatever its exit code or the tab being closed.
+		s.afterRun(ctx, p, reconcile.Succeeded, res.ExitCode)
 		s.finish(ctx, p, "succeeded", 0, nil)
 		return
 	}
@@ -1217,16 +1192,16 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, wai
 		// Closing ends the process with an error of its own, but the agent
 		// was done.
 		log.Info("closed tab of finished agent", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
-		s.afterRun(ctx, p, reconcile.Succeeded)
+		s.afterRun(ctx, p, reconcile.Succeeded, res.ExitCode)
 		s.finish(ctx, p, "succeeded", 0, nil)
 		return
 	}
 	if err != nil || res.ExitCode != 0 {
-		s.afterRun(ctx, p, reconcile.Failed)
+		s.afterRun(ctx, p, reconcile.Failed, res.ExitCode)
 		s.finish(ctx, p, "failed", res.ExitCode, err)
 		return
 	}
-	s.afterRun(ctx, p, reconcile.Succeeded)
+	s.afterRun(ctx, p, reconcile.Succeeded, res.ExitCode)
 	s.finish(ctx, p, "succeeded", 0, nil)
 }
 

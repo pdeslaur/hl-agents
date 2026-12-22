@@ -13,6 +13,8 @@ import (
 	"testing/synctest"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -24,6 +26,11 @@ import (
 type fakeHooks struct {
 	folder    string
 	beforeErr error
+	tools     []tool.Tool
+	// done closes the run's tab once it's closed, and worked has the run be
+	// done with its work.
+	done   chan struct{}
+	worked bool
 
 	mu   sync.Mutex
 	ends []reconcile.End
@@ -32,6 +39,9 @@ type fakeHooks struct {
 	// ctxErr is the error of the context that After got.
 	ctxErr   error
 	restored int
+	// tokens and lasts are what Watch and its stop got.
+	tokens []string
+	lasts  []bool
 }
 
 type fakeState struct {
@@ -45,7 +55,29 @@ func (f *fakeHooks) Before(context.Context) (reconcile.Extras, error) {
 	return reconcile.Extras{
 		Folders: []reconcile.Folder{{Name: "fake folder", HostPath: f.folder, GuestPath: "/fake"}},
 		Env:     map[string]string{"FAKE": "yes"},
+		Tools:   f.tools,
 	}, os.MkdirAll(f.folder, 0o700)
+}
+
+func (f *fakeHooks) Watch(_ context.Context, guestToken string) (<-chan struct{}, func(bool) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokens = append(f.tokens, guestToken)
+	return f.done, func(last bool) bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.lasts = append(f.lasts, last)
+		return f.worked
+	}
+}
+
+func (f *fakeHooks) checkWatched(t *testing.T, tokens []string, lasts []bool) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.Equal(f.tokens, tokens) || !slices.Equal(f.lasts, lasts) {
+		t.Errorf("Watch got tokens %q and its stop got %v, want %q and %v", f.tokens, f.lasts, tokens, lasts)
+	}
 }
 
 func (f *fakeHooks) After(ctx context.Context, end reconcile.End) {
@@ -59,7 +91,7 @@ func (f *fakeHooks) After(ctx context.Context, end reconcile.End) {
 
 func (f *fakeHooks) State() any { return fakeState{Fake: f.folder} }
 
-func (f *fakeHooks) restore(_ string, _ fleet.Agent, _ string, state json.RawMessage) (reconcile.Hooks, error) {
+func (f *fakeHooks) restore(_ string, _ fleet.Agent, _ string, _ int, state json.RawMessage) (reconcile.Hooks, error) {
 	var saved fakeState
 	if err := json.Unmarshal(state, &saved); err != nil {
 		return nil, err
@@ -92,16 +124,20 @@ func TestHooksAfterRun(t *testing.T) {
 		runErr     error
 		beforeErr  error
 		mintErr    error
+		worked     bool
 		want       reconcile.Result
+		wantExit   int
 		wantStatus string
 	}{
 		{name: "success", want: reconcile.Succeeded, wantStatus: "succeeded"},
-		{name: "failure", result: runner.RunResult{ExitCode: 3}, want: reconcile.Failed, wantStatus: "failed"},
+		{name: "failure", result: runner.RunResult{ExitCode: 3}, want: reconcile.Failed, wantExit: 3, wantStatus: "failed"},
 		{name: "error", runErr: errors.New("timed out"), want: reconcile.Failed, wantStatus: "failed"},
-		{name: "closed session", result: runner.RunResult{Closed: true, ExitCode: 1}, want: reconcile.Succeeded, wantStatus: "succeeded"},
+		{name: "closed session", result: runner.RunResult{Closed: true, ExitCode: 1}, want: reconcile.Succeeded, wantExit: 1, wantStatus: "succeeded"},
+		{name: "work done", worked: true, result: runner.RunResult{ExitCode: 1}, want: reconcile.Succeeded, wantExit: 1, wantStatus: "succeeded"},
+		{name: "work done but not started", worked: true, runErr: runner.ErrNotStarted, want: reconcile.NotStarted, wantStatus: "failed"},
 		{name: "not started", runErr: runner.ErrNotStarted, want: reconcile.NotStarted, wantStatus: "failed"},
-		{name: "Before fails", beforeErr: errors.New("no disk"), want: reconcile.NotStarted, wantStatus: "failed"},
-		{name: "setup fails before Before", mintErr: errors.New("no token"), want: reconcile.NotStarted, wantStatus: "failed"},
+		{name: "Before fails", beforeErr: errors.New("no disk"), want: reconcile.NotStarted, wantExit: 1, wantStatus: "failed"},
+		{name: "setup fails before Before", mintErr: errors.New("no token"), want: reconcile.NotStarted, wantExit: 1, wantStatus: "failed"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			agent := testAgent()
@@ -109,7 +145,7 @@ func TestHooksAfterRun(t *testing.T) {
 			agent.Prompt = "Work"
 			agent.Trigger = &fleet.Trigger{}
 			s := newTestServer(t, t.TempDir(), "dev", agent)
-			hooks := &fakeHooks{folder: filepath.Join(t.TempDir(), "fake"), beforeErr: tt.beforeErr}
+			hooks := &fakeHooks{folder: filepath.Join(t.TempDir(), "fake"), beforeErr: tt.beforeErr, worked: tt.worked}
 			s.GitHubAuth = &fakeMinter{token: "tok", err: tt.mintErr}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -129,7 +165,7 @@ func TestHooksAfterRun(t *testing.T) {
 			if rec.Status != tt.wantStatus {
 				t.Errorf("status = %s, want %s", rec.Status, tt.wantStatus)
 			}
-			want := reconcile.End{Result: tt.want, GuestToken: "tok"}
+			want := reconcile.End{Result: tt.want, GuestToken: "tok", ExitCode: tt.wantExit}
 			if tt.mintErr != nil {
 				want.GuestToken = ""
 			}
@@ -148,6 +184,96 @@ func TestHooksAfterRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHooksGiveRunTool(t *testing.T) {
+	s := newTestServer(t, t.TempDir(), "dev", testAgent())
+	s.ToolBinary = "/opt/hl-agentd"
+	fr := &fakeRunner{}
+	s.Runner = fr
+	hooks := &fakeHooks{
+		folder: filepath.Join(t.TempDir(), "fake"),
+		tools:  []tool.Tool{{Name: "fake_tool", Instructions: "Use the fake tool."}},
+		done:   make(chan struct{}),
+	}
+	if _, err := s.Dispatch(t.Context(), DispatchRequest{Agent: "dev", Label: "item-1", hooks: hooks}); err != nil {
+		t.Fatal(err)
+	}
+	req := fr.lastReq
+	if !slices.ContainsFunc(req.Command, func(arg string) bool { return isMCPConfig(arg) && strings.Contains(arg, "fake_tool") }) ||
+		!slices.Contains(req.Command, "Use the fake tool.") {
+		t.Errorf("command = %q, want the tool from Before and its instructions", req.Command)
+	}
+	if m, ok := mountAt(req, tool.Binary); !ok || m.HostPath != s.ToolBinary {
+		t.Errorf("mounts = %+v, want the tool binary", req.Mounts)
+	}
+	if req.Close != (<-chan struct{})(hooks.done) {
+		t.Error("the run isn't closed by the channel from Watch")
+	}
+}
+
+// failingCLI fails to build what its error is set for.
+type failingCLI struct {
+	harness.CLI
+	command, files error
+}
+
+func (c failingCLI) Command(base []string, prompt string, o harness.Options) ([]string, error) {
+	if c.command != nil {
+		return nil, c.command
+	}
+	return c.CLI.Command(base, prompt, o)
+}
+
+func (c failingCLI) GuestFiles(harness.Options) (map[string][]byte, error) { return nil, c.files }
+
+func TestSetupFailsAfterBefore(t *testing.T) {
+	for name, cli := range map[string]failingCLI{
+		"command":    {command: errors.New("bad command")},
+		"guest file": {files: errors.New("bad file")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestServer(t, t.TempDir(), "dev", testAgent())
+			s.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("the run started, want it to fail before") }}
+			hooks := &fakeHooks{folder: filepath.Join(t.TempDir(), "fake")}
+			p, err := s.prepare(t.Context(), DispatchRequest{Agent: "dev", Label: "item-1", hooks: hooks})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cli.CLI = p.cli
+			p.cli = cli
+			s.execute(t.Context(), p)
+			hooks.checkEnds(t, reconcile.End{Result: reconcile.NotStarted, ExitCode: 1})
+			hooks.checkWatched(t, nil, nil)
+			if hooks.folderGone {
+				t.Error("the folder was missing in After, want Before to have created it")
+			}
+			if _, err := os.Stat(hooks.folder); !os.IsNotExist(err) {
+				t.Errorf("folder is still there after the run: %v", err)
+			}
+		})
+	}
+}
+
+func TestWatchAfterRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newHooksFixture(t)
+		f.hooks.worked = true
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
+		f.hooks.checkWatched(t, []string{"tok-agents"}, []bool{false})
+
+		s, _, _ = f.start()
+		f.host.ended["block:session:1"] <- 1
+		waitEnded(t, s, "claude")
+		f.hooks.checkWatched(t, []string{"tok-agents", ""}, []bool{false, true})
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded: its work is done", got)
+		}
+		f.hooks.checkEnds(t, reconcile.End{Result: reconcile.Succeeded, ExitCode: 1})
+	})
 }
 
 func newHooksFixture(t *testing.T) *restartFixture {

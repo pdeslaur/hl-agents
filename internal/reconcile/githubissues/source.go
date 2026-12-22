@@ -51,6 +51,8 @@ type Source struct {
 	questions *Questions
 	agentName string
 	agent     fleet.Agent
+	// hooks returns the Hooks of a run on an issue.
+	hooks func(repo string, issue int) reconcile.Hooks
 }
 
 // New returns the Source that t configures.
@@ -118,13 +120,17 @@ func (s *Source) next(ctx context.Context, repos []string, tokenFor reconcile.To
 		if iss == nil {
 			continue
 		}
-		return &reconcile.WorkItem{
+		item := &reconcile.WorkItem{
 			Repo:   repo,
 			Label:  RunLabel(iss.Number),
 			Branch: BranchName(iss.Number),
 			Issue:  iss,
 			Data:   iss,
-		}, nil
+		}
+		if s.hooks != nil {
+			item.Hooks = s.hooks(repo, iss.Number)
+		}
+		return item, nil
 	}
 	if !polled && len(errs) > 0 {
 		return nil, fmt.Errorf("githubIssues trigger: all repositories failed: %w", errors.Join(errs...))
