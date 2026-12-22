@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -109,10 +110,37 @@ func (s *Server) listInteractive(ctx context.Context) []*interactiveSession {
 	return out
 }
 
+// InteractiveRequest is the JSON payload for POST /interactive.
+type InteractiveRequest struct {
+	Agent string `json:"agent"`
+	Repo  string `json:"repo,omitempty"`
+	Label string `json:"label,omitempty"`
+	// Resume is the label of the session to take up again. It keeps its repo
+	// and label.
+	Resume string `json:"resume,omitempty"`
+}
+
+// handleInteractive has an endpoint of its own, so that an hl-agentd without
+// interactive runs refuses the request instead of starting another kind of run.
+func (s *Server) handleInteractive(baseCtx context.Context, w http.ResponseWriter, r *http.Request) {
+	var req InteractiveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	rec, err := s.DispatchInteractive(baseCtx, req)
+	if err != nil {
+		writeDispatchError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(rec)
+}
+
 // DispatchInteractive starts an interactive run, or takes up the one that
 // req.Resume names, and returns once its Rex session is open. The run goes on
 // until the person exits the agent or it reaches its ttl.
-func (s *Server) DispatchInteractive(ctx context.Context, req DispatchRequest) (RunRecord, error) {
+func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest) (RunRecord, error) {
 	if s.Config.StateDir == "" || s.Worktrees == nil {
 		return RunRecord{}, fmt.Errorf("%w: interactive runs need a state directory and worktrees", errInvalidRequest)
 	}
@@ -122,9 +150,6 @@ func (s *Server) DispatchInteractive(ctx context.Context, req DispatchRequest) (
 	}
 	if err := checkInteractive(req.Agent, agent); err != nil {
 		return RunRecord{}, fmt.Errorf("%w: %w", errInvalidRequest, err)
-	}
-	if len(req.Command) > 0 || req.WorkDir != "" {
-		return RunRecord{}, fmt.Errorf("%w: an interactive run can't set command or workDir", errInvalidRequest)
 	}
 
 	is := &interactiveSession{Agent: req.Agent}
@@ -147,24 +172,21 @@ func (s *Server) DispatchInteractive(ctx context.Context, req DispatchRequest) (
 			return *open, nil
 		}
 		is = saved
-		req.Repo, req.Label = saved.Repo, saved.Label
 	} else {
 		repo, err := interactiveRepo(req.Agent, agent, req.Repo)
 		if err != nil {
 			return RunRecord{}, fmt.Errorf("%w: %w", errInvalidRequest, err)
 		}
-		req.Repo = repo
 		if req.Label == "" {
 			req.Label = fmt.Sprintf("%s-%d", req.Agent, s.clock().Unix())
 		}
 		if !interactiveName.MatchString(req.Label) || !interactiveName.MatchString(req.Agent) {
 			return RunRecord{}, fmt.Errorf("%w: label %q can only have letters, digits, \".\", \"_\" and \"-\"", errInvalidRequest, req.Label)
 		}
-		is.Repo, is.Label = req.Repo, req.Label
+		is.Repo, is.Label = repo, req.Label
 	}
 
-	req.interactive = is
-	p, err := s.prepare(ctx, req)
+	p, err := s.prepare(ctx, DispatchRequest{Agent: is.Agent, Repo: is.Repo, Label: is.Label, interactive: is})
 	if err != nil {
 		return RunRecord{}, err
 	}
