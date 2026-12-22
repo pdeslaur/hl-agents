@@ -308,6 +308,16 @@ type Config struct {
 
 	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.
 	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
+
+	// Skipped holds the agents that LoadConfig couldn't read, by name. They must not run.
+	Skipped map[string]SkippedAgent `json:"-"`
+}
+
+// SkippedAgent is an agent with a setting that can't be read, such as one of the wrong type.
+type SkippedAgent struct {
+	Err error
+	// AllowHosts is still enforced, because an hl-agentd of another version may run the agent.
+	AllowHosts []string
 }
 
 // Render configures crun-krun, the agents user, Rex Server, fleet.json and hl-agentd's user service.

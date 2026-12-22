@@ -53,7 +53,7 @@ func main() {
 	var env envConfig
 	envconfig.MustProcess(ctx, &env)
 
-	cfg, err := fleet.LoadConfig(env.FleetConfig)
+	cfg, err := loadConfig(ctx, env.FleetConfig)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -171,6 +171,15 @@ func serveTool() {
 	}
 }
 
+// loadConfig is fleet.LoadConfig, and logs the agents it skipped.
+func loadConfig(ctx context.Context, fleetPath string) (fleet.Config, error) {
+	cfg, err := fleet.LoadConfig(fleetPath)
+	for name, a := range cfg.Skipped {
+		clog.FromContext(ctx).Error("not running agent: can't read its settings, apply it again", "agent", name, "err", a.Err)
+	}
+	return cfg, err
+}
+
 // watchConfig reloads agent definitions immediately on SIGHUP (triggered by
 // `hl agent apply`) and also polls fleet.json + config/agents/*.json so file
 // removals (e.g. `hl agent remove`) take effect without restarting hl-agentd.
@@ -186,7 +195,7 @@ func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) 
 		if !force && fp == lastFP {
 			return
 		}
-		cfg, err := fleet.LoadConfig(fleetPath)
+		cfg, err := loadConfig(ctx, fleetPath)
 		if err != nil {
 			log.Error("reload agent config failed", "err", err)
 			return

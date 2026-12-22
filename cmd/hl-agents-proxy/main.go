@@ -115,5 +115,10 @@ func agentPolicies(cfg fleet.Config) map[string][]string {
 			out[name] = a.AllowHosts
 		}
 	}
+	for name, a := range cfg.Skipped {
+		if len(a.AllowHosts) > 0 {
+			out[name] = a.AllowHosts
+		}
+	}
 	return out
 }
