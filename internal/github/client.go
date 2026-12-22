@@ -3,7 +3,7 @@
 // that no other package depends on the library. It only makes the calls: what
 // needs work, whom to trust and what to write is up to its callers.
 //
-// Do and GraphQL send requests that have no method of their own.
+// GraphQL sends queries that have no method of their own.
 package github
 
 import (
@@ -18,14 +18,12 @@ import (
 	"time"
 )
 
-// DefaultAPIURL is the GitHub API base URL.
-const DefaultAPIURL = "https://api.github.com"
+const defaultAPIURL = "https://api.github.com"
 
 const (
 	userAgent         = "hl-agents"
 	defaultTimeout    = 15 * time.Second
 	maxErrorBodyBytes = 1024
-	maxDiscardBytes   = 1 << 20
 	maxResponseBytes  = 16 << 20
 )
 
@@ -59,30 +57,10 @@ func (e *StatusError) Is(target error) bool {
 }
 
 // Client calls GitHub's API. Every call takes the token to use. A zero Client
-// uses DefaultAPIURL and a 15 second timeout.
+// uses https://api.github.com and a 15 second timeout.
 type Client struct {
 	APIURL     string
 	HTTPClient *http.Client
-}
-
-// Do sends a REST request for path (relative to APIURL) using token when
-// non-empty. When in is non-nil it is marshaled as JSON. When out is non-nil
-// the JSON response body (up to 16 MiB) is decoded into it.
-func (c *Client) Do(ctx context.Context, method, path, token string, in, out any) error {
-	resp, err := c.send(ctx, method, path, token, in)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return statusError(resp)
-	}
-	if out == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDiscardBytes))
-		return nil
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(out)
 }
 
 // GraphQL sends a GraphQL query to APIURL/graphql using token when non-empty.
@@ -96,7 +74,21 @@ func (c *Client) GraphQL(ctx context.Context, token, query string, variables map
 		Query:     query,
 		Variables: variables,
 	}
-	resp, err := c.send(ctx, http.MethodPost, "/graphql", token, payload)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url("/graphql"), bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -136,32 +128,8 @@ func (c *Client) GraphQL(ctx context.Context, token, query string, variables map
 	return nil
 }
 
-func (c *Client) send(ctx context.Context, method, path, token string, in any) (*http.Response, error) {
-	var body io.Reader
-	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.url(path), body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", userAgent)
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	return c.httpClient().Do(req)
-}
-
 func (c *Client) url(path string) string {
-	base := DefaultAPIURL
+	base := defaultAPIURL
 	if c != nil {
 		if trimmed := strings.TrimRight(c.APIURL, "/"); trimmed != "" {
 			base = trimmed

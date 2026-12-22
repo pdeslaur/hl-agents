@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -19,6 +20,7 @@ const (
 
 // CheckRun is a check run on a commit.
 type CheckRun struct {
+	ID   int64
 	Name string
 	// App is the slug of the GitHub App that published it.
 	App        string
@@ -29,6 +31,143 @@ type CheckRun struct {
 	Title      string
 	Summary    string
 	Text       string
+}
+
+func newCheckRun(r *gogithub.CheckRun) CheckRun {
+	return CheckRun{
+		ID:         r.GetID(),
+		Name:       r.GetName(),
+		App:        r.GetApp().GetSlug(),
+		Status:     r.GetStatus(),
+		Conclusion: r.GetConclusion(),
+		HTMLURL:    r.GetHTMLURL(),
+		DetailsURL: r.GetDetailsURL(),
+		Title:      r.GetOutput().GetTitle(),
+		Summary:    r.GetOutput().GetSummary(),
+		Text:       r.GetOutput().GetText(),
+	}
+}
+
+// CheckRunRequest is what CreateCheckRun and UpdateCheckRun send. Name is
+// required, and other empty fields are left out.
+type CheckRunRequest struct {
+	Name        string
+	Status      string
+	Conclusion  string
+	CompletedAt time.Time
+	Output      *CheckOutput
+}
+
+// CheckOutput is the text of a check run.
+type CheckOutput struct {
+	Title   string
+	Summary string
+	Text    string
+	// Annotations can have at most 50 entries, GitHub's limit per request.
+	Annotations []CheckAnnotation
+}
+
+// CheckAnnotation is a note on lines of a pull request's diff.
+type CheckAnnotation struct {
+	Path      string
+	StartLine int
+	EndLine   int
+	// AnnotationLevel is notice, warning or failure.
+	AnnotationLevel string
+	Title           string
+	Message         string
+}
+
+// CreateCheckRun adds a check run to a commit.
+func (c *Client) CreateCheckRun(ctx context.Context, token, repo, sha string, req CheckRunRequest) (CheckRun, error) {
+	if req.Name == "" {
+		return CheckRun{}, errors.New("create check run: name is required")
+	}
+	if sha == "" {
+		return CheckRun{}, errors.New("create check run: commit is required")
+	}
+	gh, owner, name, err := c.repoClient(token, repo)
+	if err != nil {
+		return CheckRun{}, fmt.Errorf("create check run %q on %s@%s: %w", req.Name, repo, sha, err)
+	}
+	created, _, err := gh.Checks.CreateCheckRun(ctx, owner, name, gogithub.CreateCheckRunOptions{
+		Name:        req.Name,
+		HeadSHA:     sha,
+		Status:      optional(req.Status),
+		Conclusion:  optional(req.Conclusion),
+		CompletedAt: checkTime(req.CompletedAt),
+		Output:      checkRunOutput(req.Output),
+	})
+	if err != nil {
+		return CheckRun{}, fmt.Errorf("create check run %q on %s@%s: %w", req.Name, repo, sha, apiError(err))
+	}
+	if created.GetID() == 0 {
+		return CheckRun{}, fmt.Errorf("create check run %q on %s@%s: response has no check run ID", req.Name, repo, sha)
+	}
+	return newCheckRun(created), nil
+}
+
+// UpdateCheckRun changes the check run with this id.
+func (c *Client) UpdateCheckRun(ctx context.Context, token, repo string, id int64, req CheckRunRequest) (CheckRun, error) {
+	if id <= 0 {
+		return CheckRun{}, errors.New("update check run: id must be positive")
+	}
+	if req.Name == "" {
+		return CheckRun{}, errors.New("update check run: name is required")
+	}
+	gh, owner, name, err := c.repoClient(token, repo)
+	if err != nil {
+		return CheckRun{}, fmt.Errorf("update check run %d on %s: %w", id, repo, err)
+	}
+	updated, _, err := gh.Checks.UpdateCheckRun(ctx, owner, name, id, gogithub.UpdateCheckRunOptions{
+		Name:        req.Name,
+		Status:      optional(req.Status),
+		Conclusion:  optional(req.Conclusion),
+		CompletedAt: checkTime(req.CompletedAt),
+		Output:      checkRunOutput(req.Output),
+	})
+	if err == nil && updated == nil {
+		err = errEmptyResponse
+	}
+	if err != nil {
+		return CheckRun{}, fmt.Errorf("update check run %d on %s: %w", id, repo, apiError(err))
+	}
+	out := newCheckRun(updated)
+	out.ID = id
+	return out, nil
+}
+
+// optional returns nil for an empty s, so that the request leaves it out.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func checkTime(t time.Time) *gogithub.Timestamp {
+	if t.IsZero() {
+		return nil
+	}
+	return &gogithub.Timestamp{Time: t.UTC().Truncate(time.Second)}
+}
+
+func checkRunOutput(o *CheckOutput) *gogithub.CheckRunOutput {
+	if o == nil {
+		return nil
+	}
+	out := &gogithub.CheckRunOutput{Title: &o.Title, Summary: &o.Summary, Text: optional(o.Text)}
+	for _, a := range o.Annotations {
+		out.Annotations = append(out.Annotations, &gogithub.CheckRunAnnotation{
+			Path:            &a.Path,
+			StartLine:       &a.StartLine,
+			EndLine:         &a.EndLine,
+			AnnotationLevel: &a.AnnotationLevel,
+			Title:           optional(a.Title),
+			Message:         &a.Message,
+		})
+	}
+	return out
 }
 
 // ListCheckRuns returns the latest run of each check on a commit. It reads up
@@ -60,17 +199,7 @@ func (c *Client) ListCheckRuns(ctx context.Context, token, repo, sha string) ([]
 	}
 	var out []CheckRun
 	for _, i := range items {
-		out = append(out, CheckRun{
-			Name:       i.GetName(),
-			App:        i.GetApp().GetSlug(),
-			Status:     i.GetStatus(),
-			Conclusion: i.GetConclusion(),
-			HTMLURL:    i.GetHTMLURL(),
-			DetailsURL: i.GetDetailsURL(),
-			Title:      i.GetOutput().GetTitle(),
-			Summary:    i.GetOutput().GetSummary(),
-			Text:       i.GetOutput().GetText(),
-		})
+		out = append(out, newCheckRun(i))
 	}
 	return out, nil
 }

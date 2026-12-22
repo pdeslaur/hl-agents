@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
@@ -91,28 +92,10 @@ type Finding struct {
 	Blocking bool   `json:"blocking,omitempty"`
 }
 
-// Annotation is one inline check annotation shown on a pull request diff.
-type Annotation struct {
-	Path            string `json:"path"`
-	StartLine       int    `json:"start_line"`
-	EndLine         int    `json:"end_line"`
-	AnnotationLevel string `json:"annotation_level"`
-	Message         string `json:"message"`
-	Title           string `json:"title,omitempty"`
-}
-
-// CheckOutput is the output section of a GitHub check run.
-type CheckOutput struct {
-	Title       string       `json:"title"`
-	Summary     string       `json:"summary"`
-	Text        string       `json:"text,omitempty"`
-	Annotations []Annotation `json:"annotations,omitempty"`
-}
-
 // Check is the completed check run conclusion and output produced from a review.
 type Check struct {
 	Conclusion string
-	Output     CheckOutput
+	Output     github.CheckOutput
 }
 
 // ChangedLines maps a file path to the 1-based lines that a pull request adds or modifies on its head side.
@@ -266,7 +249,7 @@ func BuildCheck(result *Result, readErr error, changed ChangedLines) Check {
 	if readErr != nil {
 		return Check{
 			Conclusion: ConclusionNeutral,
-			Output: CheckOutput{
+			Output: github.CheckOutput{
 				Title:   "Review findings were rejected",
 				Summary: truncateRunes(fmt.Sprintf("Could not publish review findings: %s.", readErr.Error()), MaxCheckSummaryChars, truncationSuffix),
 			},
@@ -275,7 +258,7 @@ func BuildCheck(result *Result, readErr error, changed ChangedLines) Check {
 	if result == nil {
 		return Check{
 			Conclusion: ConclusionNeutral,
-			Output: CheckOutput{
+			Output: github.CheckOutput{
 				Title:   "Review did not produce findings",
 				Summary: fmt.Sprintf("The review agent did not write %s.", FileName),
 			},
@@ -333,7 +316,7 @@ func BuildCheck(result *Result, readErr error, changed ChangedLines) Check {
 
 	return Check{
 		Conclusion: conclusion,
-		Output: CheckOutput{
+		Output: github.CheckOutput{
 			Title:       title,
 			Summary:     truncateRunes(summary, MaxCheckSummaryChars, truncationSuffix),
 			Text:        truncateRunes(text, MaxCheckTextChars, truncationSuffix),
@@ -386,11 +369,11 @@ func formatLocation(path string, line int) string {
 	}
 }
 
-func buildAnnotations(blocking, other []Finding, changed ChangedLines) []Annotation {
+func buildAnnotations(blocking, other []Finding, changed ChangedLines) []github.CheckAnnotation {
 	if len(changed) == 0 {
 		return nil
 	}
-	var out []Annotation
+	var out []github.CheckAnnotation
 	appendFrom := func(list []Finding, level string) {
 		for _, f := range list {
 			if len(out) >= MaxAnnotations {
@@ -399,7 +382,7 @@ func buildAnnotations(blocking, other []Finding, changed ChangedLines) []Annotat
 			if !changed.Contains(f.Path, f.Line) {
 				continue
 			}
-			out = append(out, Annotation{
+			out = append(out, github.CheckAnnotation{
 				Path:            f.Path,
 				StartLine:       f.Line,
 				EndLine:         f.Line,

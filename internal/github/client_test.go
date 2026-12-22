@@ -30,27 +30,25 @@ func newTestClient(apiURL string, h http.HandlerFunc) *Client {
 func TestClientHeaders(t *testing.T) {
 	var gotRequests []http.Header
 	var gotURLs []string
-	var gotBody map[string]string
+	var gotBody map[string]any
 	c := newTestClient("https://api.example/", func(w http.ResponseWriter, r *http.Request) {
 		gotRequests = append(gotRequests, r.Header.Clone())
 		gotURLs = append(gotURLs, r.URL.String())
 		if r.Method == http.MethodPost {
 			_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		}
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte(`{"default_branch":"main","number":1}`))
 	})
 
-	var out struct {
-		OK bool `json:"ok"`
+	branch, err := c.GetDefaultBranch(context.Background(), "", "o/r")
+	if err != nil {
+		t.Fatalf("GetDefaultBranch() error = %v", err)
 	}
-	if err := c.Do(context.Background(), http.MethodGet, "/repos/o/r", "", nil, &out); err != nil {
-		t.Fatalf("GET Do() error = %v", err)
+	if branch != "main" {
+		t.Fatalf("GetDefaultBranch() = %q, want main", branch)
 	}
-	if !out.OK {
-		t.Fatal("GET Do() did not decode response")
-	}
-	if err := c.Do(context.Background(), http.MethodPost, "/repos/o/r/issues", "secret-tok", map[string]string{"title": "hi"}, &out); err != nil {
-		t.Fatalf("POST Do() error = %v", err)
+	if _, err := c.CreateIssue(context.Background(), "secret-tok", "o/r", "hi", "", nil); err != nil {
+		t.Fatalf("CreateIssue() error = %v", err)
 	}
 	if gotBody["title"] != "hi" {
 		t.Errorf("POST body = %v, want title=hi", gotBody)
@@ -64,7 +62,8 @@ func TestClientHeaders(t *testing.T) {
 	}
 
 	getHdr := gotRequests[0]
-	if getHdr.Get("Accept") != "application/vnd.github+json" {
+	// go-github adds a preview media type for some operations.
+	if !strings.HasPrefix(getHdr.Get("Accept"), "application/vnd.github.") {
 		t.Errorf("GET Accept = %q", getHdr.Get("Accept"))
 	}
 	if getHdr.Get("User-Agent") != "hl-agents" {
@@ -78,7 +77,7 @@ func TestClientHeaders(t *testing.T) {
 	}
 
 	postHdr := gotRequests[1]
-	if postHdr.Get("Accept") != "application/vnd.github+json" {
+	if postHdr.Get("Accept") != "application/vnd.github.v3+json" {
 		t.Errorf("POST Accept = %q", postHdr.Get("Accept"))
 	}
 	if postHdr.Get("User-Agent") != "hl-agents" {
@@ -99,13 +98,13 @@ func TestClientNotFound(t *testing.T) {
 				http.Error(w, "missing resource", code)
 			})
 
-			err := c.Do(context.Background(), http.MethodGet, "/repos/o/r/issues/1", "tok", nil, nil)
+			err := operations["GetIssue"](context.Background(), c, "tok")
 			if !errors.Is(err, ErrNotFound) {
-				t.Fatalf("Do() err = %v, want ErrNotFound", err)
+				t.Fatalf("err = %v, want ErrNotFound", err)
 			}
 			var statusErr *StatusError
 			if !errors.As(err, &statusErr) {
-				t.Fatalf("Do() err = %T, want *StatusError", err)
+				t.Fatalf("err = %T, want *StatusError", err)
 			}
 			if statusErr.StatusCode != code {
 				t.Errorf("StatusCode = %d, want %d", statusErr.StatusCode, code)
@@ -114,8 +113,8 @@ func TestClientNotFound(t *testing.T) {
 				t.Errorf("Body = %q, want %q", statusErr.Body, "missing resource")
 			}
 			wantMsg := "not found on github: " + statusErr.Status
-			if err.Error() != wantMsg {
-				t.Errorf("Error() = %q, want %q", err.Error(), wantMsg)
+			if statusErr.Error() != wantMsg {
+				t.Errorf("Error() = %q, want %q", statusErr.Error(), wantMsg)
 			}
 		})
 	}
@@ -128,13 +127,13 @@ func TestClientOtherErrors(t *testing.T) {
 			_, _ = w.Write([]byte(`  {"message":"already_exists"}  `))
 		})
 
-		err := c.Do(context.Background(), http.MethodPost, "/repos/o/r/labels", "tok", map[string]string{"name": "x"}, nil)
+		err := operations["CreateIssue"](context.Background(), c, "tok")
 		if errors.Is(err, ErrNotFound) {
 			t.Fatalf("422 matched ErrNotFound: %v", err)
 		}
 		var statusErr *StatusError
 		if !errors.As(err, &statusErr) {
-			t.Fatalf("Do() err = %T, want *StatusError", err)
+			t.Fatalf("err = %T, want *StatusError", err)
 		}
 		if statusErr.StatusCode != http.StatusUnprocessableEntity {
 			t.Errorf("StatusCode = %d, want 422", statusErr.StatusCode)
@@ -142,7 +141,7 @@ func TestClientOtherErrors(t *testing.T) {
 		if statusErr.Body != `{"message":"already_exists"}` {
 			t.Errorf("Body = %q", statusErr.Body)
 		}
-		if got, want := err.Error(), `github api 422 Unprocessable Entity: {"message":"already_exists"}`; got != want {
+		if got, want := statusErr.Error(), `github api 422 Unprocessable Entity: {"message":"already_exists"}`; got != want {
 			t.Errorf("Error() = %q, want %q", got, want)
 		}
 	})
@@ -153,10 +152,10 @@ func TestClientOtherErrors(t *testing.T) {
 			_, _ = w.Write([]byte(strings.Repeat("x", 2048)))
 		})
 
-		err := c.Do(context.Background(), http.MethodGet, "/repos/o/r", "tok", nil, nil)
+		err := operations["GetDefaultBranch"](context.Background(), c, "tok")
 		var statusErr *StatusError
 		if !errors.As(err, &statusErr) {
-			t.Fatalf("Do() err = %T, want *StatusError", err)
+			t.Fatalf("err = %T, want *StatusError", err)
 		}
 		if len(statusErr.Body) != maxErrorBodyBytes {
 			t.Errorf("len(Body) = %d, want %d", len(statusErr.Body), maxErrorBodyBytes)
@@ -166,25 +165,24 @@ func TestClientOtherErrors(t *testing.T) {
 
 func TestClientEmptyBody(t *testing.T) {
 	c := newTestClient("https://api.example", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/no-content" {
+		if r.Method == http.MethodPatch {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
 	})
 
-	if err := c.Do(context.Background(), http.MethodDelete, "/no-content", "tok", nil, nil); err != nil {
-		t.Fatalf("Do() with nil out and 204 = %v, want nil", err)
+	if err := c.CloseIssue(context.Background(), "tok", "o/r", 7); err != nil {
+		t.Fatalf("CloseIssue() with 204 = %v, want nil", err)
 	}
-	var out map[string]any
-	if err := c.Do(context.Background(), http.MethodGet, "/empty", "tok", nil, &out); err == nil {
-		t.Fatal("Do() with non-nil out and empty body succeeded, want error")
+	if _, err := c.GetIssue(context.Background(), "tok", "o/r", 7); err == nil {
+		t.Fatal("GetIssue() with an empty body succeeded, want error")
 	}
 }
 
 func TestClientGraphQL(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		var gotAuth, gotContentType string
+		var gotAuth, gotContentType, gotAccept, gotUserAgent string
 		var gotPayload struct {
 			Query     string         `json:"query"`
 			Variables map[string]any `json:"variables"`
@@ -195,6 +193,8 @@ func TestClientGraphQL(t *testing.T) {
 			}
 			gotAuth = r.Header.Get("Authorization")
 			gotContentType = r.Header.Get("Content-Type")
+			gotAccept = r.Header.Get("Accept")
+			gotUserAgent = r.Header.Get("User-Agent")
 			_ = json.NewDecoder(r.Body).Decode(&gotPayload)
 			_, _ = w.Write([]byte(`{"data":{"viewer":{"login":"octocat"}}}`))
 		})
@@ -213,6 +213,9 @@ func TestClientGraphQL(t *testing.T) {
 		}
 		if gotAuth != "Bearer tok" || gotContentType != "application/json" {
 			t.Errorf("headers = auth:%q content-type:%q", gotAuth, gotContentType)
+		}
+		if gotAccept != "application/vnd.github+json" || gotUserAgent != "hl-agents" {
+			t.Errorf("headers = accept:%q user-agent:%q", gotAccept, gotUserAgent)
 		}
 		if gotPayload.Query != "query($n: Int!) { viewer { login } }" || gotPayload.Variables["n"] != float64(1) {
 			t.Errorf("payload = %+v", gotPayload)

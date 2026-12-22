@@ -20,82 +20,27 @@ func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
-func newTestGitHub(h http.HandlerFunc) *GitHub {
-	return &GitHub{
-		Client: &github.Client{
-			APIURL:     "https://api.example",
-			HTTPClient: &http.Client{Transport: handlerTransport{h}},
-		},
+func newTestGitHub(h http.HandlerFunc) *github.Client {
+	return &github.Client{
+		APIURL:     "https://api.example",
+		HTTPClient: &http.Client{Transport: handlerTransport{h}},
 	}
 }
 
-func TestGitHub_CreateAndUpdateCheckRun(t *testing.T) {
-	var gotMethod, gotPath, gotAuth string
-	var gotCreate CreateCheckRequest
-	var gotUpdate UpdateCheckRequest
-
-	gh := newTestGitHub(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		gotPath = r.URL.Path
-		gotAuth = r.Header.Get("Authorization")
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/repos/org/repo/check-runs":
-			if err := json.NewDecoder(r.Body).Decode(&gotCreate); err != nil {
-				t.Errorf("decode create: %v", err)
-			}
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(CheckRun{ID: 123, HTMLURL: "https://github.com/org/repo/runs/123"})
-		case r.Method == http.MethodPatch && r.URL.Path == "/repos/org/repo/check-runs/123":
-			if err := json.NewDecoder(r.Body).Decode(&gotUpdate); err != nil {
-				t.Errorf("decode update: %v", err)
-			}
-			_ = json.NewEncoder(w).Encode(CheckRun{ID: 123, HTMLURL: "https://github.com/org/repo/runs/123"})
-		default:
-			http.NotFound(w, r)
-		}
-	})
-
-	cr, err := gh.CreateCheckRun(context.Background(), "tok-1", "org/repo", CreateCheckRequest{
-		Name:    "agent-review",
-		HeadSHA: "abc123",
-		Status:  StatusInProgress,
-	})
-	if err != nil {
-		t.Fatalf("CreateCheckRun() err = %v", err)
-	}
-	if cr.ID != 123 || cr.HTMLURL != "https://github.com/org/repo/runs/123" {
-		t.Fatalf("CreateCheckRun() = %+v", cr)
-	}
-	if gotMethod != http.MethodPost || gotPath != "/repos/org/repo/check-runs" || gotAuth != "Bearer tok-1" {
-		t.Fatalf("request = %s %s auth=%q", gotMethod, gotPath, gotAuth)
-	}
-	if gotCreate.Name != "agent-review" || gotCreate.HeadSHA != "abc123" || gotCreate.Status != StatusInProgress {
-		t.Fatalf("create body = %+v", gotCreate)
-	}
-
-	cr, err = gh.UpdateCheckRun(context.Background(), "tok-2", "org/repo", 123, UpdateCheckRequest{
-		Status:     StatusCompleted,
-		Conclusion: ConclusionSuccess,
-		Output: &CheckOutput{
-			Title:   "Review passed: no findings",
-			Summary: "No findings.",
-		},
-	})
-	if err != nil {
-		t.Fatalf("UpdateCheckRun() err = %v", err)
-	}
-	if cr.ID != 123 {
-		t.Fatalf("UpdateCheckRun() = %+v", cr)
-	}
-	if gotMethod != http.MethodPatch || gotPath != "/repos/org/repo/check-runs/123" || gotAuth != "Bearer tok-2" {
-		t.Fatalf("request = %s %s auth=%q", gotMethod, gotPath, gotAuth)
-	}
-	if gotUpdate.Conclusion != ConclusionSuccess || gotUpdate.Output == nil || gotUpdate.Output.Title != "Review passed: no findings" {
-		t.Fatalf("update body = %+v", gotUpdate)
-	}
+// checkRunRequest is the part of a check run request that the tests read.
+type checkRunRequest struct {
+	Name        string `json:"name"`
+	HeadSHA     string `json:"head_sha"`
+	Conclusion  string `json:"conclusion"`
+	CompletedAt string `json:"completed_at"`
+	Output      *struct {
+		Summary     string            `json:"summary"`
+		Text        string            `json:"text"`
+		Annotations []json.RawMessage `json:"annotations"`
+	} `json:"output"`
 }
 
-func TestGitHub_ListPRChangedLines(t *testing.T) {
+func TestListChangedLines(t *testing.T) {
 	gh := newTestGitHub(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/org/repo/pulls/7/files" {
 			http.NotFound(w, r)
@@ -113,9 +58,9 @@ func TestGitHub_ListPRChangedLines(t *testing.T) {
 		})
 	})
 
-	changed, err := gh.ListPRChangedLines(context.Background(), "tok", "org/repo", 7)
+	changed, err := ListChangedLines(context.Background(), gh, "tok", "org/repo", 7)
 	if err != nil {
-		t.Fatalf("ListPRChangedLines() err = %v", err)
+		t.Fatalf("ListChangedLines() err = %v", err)
 	}
 	if !changed.Contains("internal/a.go", 2) {
 		t.Fatalf("expected internal/a.go:2 in %+v", changed)
@@ -130,7 +75,7 @@ func TestPublish(t *testing.T) {
 	changed := ChangedLines{"pkg/a.go": {15: {}}}
 
 	t.Run("creates completed failure check", func(t *testing.T) {
-		var gotReq CreateCheckRequest
+		var gotReq checkRunRequest
 		gh := newTestGitHub(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost || r.URL.Path != "/repos/org/repo/check-runs" {
 				http.NotFound(w, r)
@@ -138,7 +83,7 @@ func TestPublish(t *testing.T) {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&gotReq)
 			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(CheckRun{ID: 42, HTMLURL: "https://github.com/org/repo/runs/42"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42, "html_url": "https://github.com/org/repo/runs/42"})
 		})
 
 		dir := writeReviewFile(t, []byte(`{
@@ -183,14 +128,14 @@ func TestPublish(t *testing.T) {
 
 	t.Run("updates existing check run to neutral when secret leaked", func(t *testing.T) {
 		const secret = "ghs_secret_token_999"
-		var gotReq UpdateCheckRequest
+		var gotReq checkRunRequest
 		gh := newTestGitHub(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPatch || r.URL.Path != "/repos/org/repo/check-runs/77" {
 				http.NotFound(w, r)
 				return
 			}
 			_ = json.NewDecoder(r.Body).Decode(&gotReq)
-			_ = json.NewEncoder(w).Encode(CheckRun{ID: 77, HTMLURL: "https://github.com/org/repo/runs/77"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 77, "html_url": "https://github.com/org/repo/runs/77"})
 		})
 
 		dir := writeReviewFile(t, []byte(`{"findings": [{"title": "t", "body": "leaked `+secret+`"}]}`))
