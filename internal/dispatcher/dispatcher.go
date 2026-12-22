@@ -681,7 +681,8 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		agent.KeepOpen = false
 	}
 
-	if err := s.checkUsage(ctx, req.Agent, agent, cmd); err != nil {
+	opts.Model, err = s.checkUsage(ctx, req.Agent, agent, cmd)
+	if err != nil {
 		return nil, fmt.Errorf("agent %q: %w", req.Agent, err)
 	}
 

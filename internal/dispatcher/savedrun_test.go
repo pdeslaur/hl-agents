@@ -539,7 +539,7 @@ func TestCleanUpUsageCheck(t *testing.T) {
 	f := newRestartFixture(t)
 	s, ctx, _ := f.start()
 	a := s.Config.Agents["claude"]
-	go func() { _, _ = s.checkGoogleUsage(ctx, "claude", a, []string{"agy"}) }()
+	go func() { _, _ = s.checkGoogle(ctx, "claude", a, []string{"agy"}, false, true) }()
 	for range 1000 {
 		s.mu.Lock()
 		n := len(s.savedRuns)

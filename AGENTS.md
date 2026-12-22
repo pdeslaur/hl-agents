@@ -1,0 +1,56 @@
+# Working on hl-agents
+
+Rules for coding agents and people. `CLAUDE.md` loads this file.
+
+## Checks
+
+CI runs these on every pull request. Run them before you push:
+
+```bash
+gofmt -d .    # prints nothing when the code is formatted
+go vet ./...
+go test -race -count=1 ./...
+(cd example && HL_SPEC=. go run ../cmd/hl check)
+```
+
+If you changed `docs/`, also run `hugo --gc --minify` in that folder.
+
+## Code
+
+- Prefer the simple solution over the clever one, and match the style of the surrounding file.
+- Search for an existing helper before you write one.
+- Change only what the task needs. Mention other problems in the pull request instead of fixing them.
+
+## Comments
+
+Write a comment only for what the code can't say: a reason, a constraint, or a surprise in another program. Most functions need none.
+
+- Before you explain code, try a better name or a simpler shape.
+- Keep it to one line. Use more only when a reader would otherwise break something.
+- Don't comment a private field, helper or test whose name already says it.
+- Exported names get one sentence, plus what a caller must know to use them safely.
+- Describe the code as it is. History, issue numbers and what you changed go in the commit message.
+- When you change code, update or delete the comments it makes wrong.
+
+## Tests
+
+Use Go's standard library only: no assertion library, and no scripts in other languages.
+
+- Start a bug fix with a test that fails without it.
+- Test what a caller sees, not private details, so refactoring doesn't break the test.
+- Look for a fake or helper in the package's tests before you write one.
+- Don't wait with `time.Sleep`. Wait for an event, or run the test in `testing/synctest`, which has its own clock.
+- Use a table when only the data differs. Otherwise, write separate tests.
+- Say what you got and what you wanted in every failure message.
+- Never skip, delete or weaken a test to make it pass. Find out whether the code or the test is wrong.
+
+## Docs
+
+- When a change makes an existing page wrong, correct that sentence, table row or example.
+- Add an entry to the reference for a new option, command or endpoint.
+- Leave new pages, guides and longer explanations to issues that ask for them.
+- Follow [`docs/STYLE.md`](docs/STYLE.md).
+
+## Commits
+
+Use [Conventional Commits](https://www.conventionalcommits.org) for commits and pull request titles. [release-please](https://github.com/googleapis/release-please) builds releases and the changelog from them, so don't edit `CHANGELOG.md`.

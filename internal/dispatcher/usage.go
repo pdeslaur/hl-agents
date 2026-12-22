@@ -21,74 +21,116 @@ import (
 var ErrUsageLimitReached = errors.New("usage limit reached")
 
 // checkUsage returns ErrUsageLimitReached when agent's plan is used beyond its
-// usageLimit. Usage only goes up within a window, so an old report still counts:
-// it's compared with what the window allows now, which grows as its reset gets
-// closer. A report that can't be read doesn't block, because only a new run can
-// replace it. The Google plan's report is taken right before the run, by
-// checkGoogleUsage, and a check that fails doesn't block either.
-func (s *Server) checkUsage(ctx context.Context, name string, agent fleet.Agent, command []string) error {
+// usageLimit, and otherwise the model to run, which is agent's unless that's a
+// short agy name. Usage only goes up within a window, so an old report still
+// counts: it's compared with what the window allows now, which grows as its
+// reset gets closer. A report that can't be read doesn't block, because only a
+// new run can replace it. The Google plan's report is taken right before the
+// run, by checkGoogle, and a check that fails doesn't block either.
+func (s *Server) checkUsage(ctx context.Context, name string, agent fleet.Agent, command []string) (string, error) {
 	limit := agent.UsageLimit
-	if limit == nil {
-		return nil
-	}
+	google := limit != nil && limit.Plan == usage.PlanGoogle
+	short := agent.CLI == harness.Agy && harness.IsShortAgyModel(agent.Model)
+	model := agent.Model
 	var windows []usage.Window
 	var err error
-	if limit.Plan == usage.PlanGoogle {
-		windows, err = s.checkGoogleUsage(ctx, name, agent, command)
-	} else {
+	if google || short {
+		var dir string
+		dir, err = s.checkGoogle(ctx, name, agent, command, short, google)
+		defer s.removeRunFolder(ctx, dir)
+		if short {
+			var noMatch error
+			if model, noMatch = resolveModel(ctx, name, model, dir, err); noMatch != nil {
+				return "", fmt.Errorf("%w: %w", errInvalidRequest, noMatch)
+			}
+		}
+		if google && err == nil {
+			windows, err = usage.ReadGoogle(dir, model, time.Now())
+		}
+	} else if limit != nil {
 		windows, err = usage.Read(usage.Dir(s.Config.StateDir, limit.Plan), time.Now())
+	}
+	if limit == nil {
+		return model, nil
 	}
 	if err != nil {
 		clog.FromContext(ctx).Warn("ignoring usage report", "agent", name, "plan", limit.Plan, "err", err)
-		return nil
+		return model, nil
 	}
 	now := time.Now()
 	for _, w := range windows {
 		if allowed := w.Allowed(limit.MaxPercent, now); w.UsedPercent >= allowed {
-			return fmt.Errorf("%w: %s plan has used %.0f%% of its %s limit, %.0f%% allowed until it resets at %s (maxPercent %d)",
+			return "", fmt.Errorf("%w: %s plan has used %.0f%% of its %s limit, %.0f%% allowed until it resets at %s (maxPercent %d)",
 				ErrUsageLimitReached, limit.Plan, w.UsedPercent, w.Name, allowed, w.ResetsAt.Format(time.RFC3339), limit.MaxPercent)
 		}
 	}
-	return nil
+	return model, nil
 }
 
-// usageCheckTimeout bounds the microVM that checks the Google plan's usage.
+// resolveModel returns the model that the short name model stands for among
+// those that checkGoogle saved in dir, and fails when none matches. When the
+// models couldn't be listed, it returns model as it is: it may be an exact ID,
+// and agy rejects a name it doesn't know. checkErr is how the check failed, nil
+// if it didn't.
+func resolveModel(ctx context.Context, name, model, dir string, checkErr error) (string, error) {
+	log := clog.FromContext(ctx)
+	// dir can hold the models even when the check failed after listing them.
+	list, err := "", checkErr
+	if dir != "" {
+		list, err = usage.ReadModels(dir)
+	}
+	if err != nil {
+		if checkErr != nil {
+			err = checkErr
+		}
+		log.Warn("can't list agy's models, passing the model as it is", "agent", name, "model", model, "err", err)
+		return model, nil
+	}
+	resolved, err := harness.ResolveAgyModel(model, list)
+	if err != nil {
+		return "", err
+	}
+	log.Info("chose agy model", "agent", name, "model", model, "resolved", resolved)
+	return resolved, nil
+}
+
+// usageCheckTimeout bounds the microVM that checks agy's usage and models.
 const usageCheckTimeout = 2 * time.Minute
 
 // usageCheckLabel is the label a usage check is saved and its container named
 // with.
 const usageCheckLabel = "usage"
 
-// checkGoogleUsage starts a microVM with agent's image and sign-in token that
-// only runs agy usage --json, with command's program as agy, and returns the
-// windows of its report that apply to agent's model. The microVM gets no
-// workspace, prompt or GitHub token, and its report a folder of its own.
-func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.Agent, command []string) ([]usage.Window, error) {
+// checkGoogle starts a microVM with agent's image and sign-in token that only
+// runs agy models when models is set, and agy usage --json when report is, with
+// command's program as agy. It returns the folder with their output, which the
+// caller removes: it can hold some even when the check fails, and is empty when
+// there's no folder. The microVM gets no workspace, prompt or GitHub token.
+func (s *Server) checkGoogle(ctx context.Context, name string, agent fleet.Agent, command []string, models, report bool) (string, error) {
 	if s.Config.StateDir == "" {
-		return nil, errors.New("the fleet has no state directory to check usage in")
+		return "", errors.New("the fleet has no state directory to check usage or models in")
 	}
 	if len(command) == 0 {
-		return nil, errors.New("the agent has no command to check usage with")
+		return "", errors.New("the agent has no command to check usage or models with")
 	}
 	root := usage.Dir(s.Config.StateDir, usage.PlanGoogle)
 	if err := os.MkdirAll(root, 0o750); err != nil {
-		return nil, err
+		return "", err
 	}
 	now := time.Now()
 	container := transcript.ContainerName(name, transcript.NewRun("", name, usageCheckLabel, now))
 	saved, err := s.saveNewRun(savedRun{Agent: name, Label: usageCheckLabel, ContainerName: container, StartedAt: now.UTC()})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer s.runOver(ctx, saved)
 	dir, err := os.MkdirTemp(root, name+"-")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	defer s.removeRunFolder(ctx, dir)
 	saved.Folders = []string{dir}
 	if err := s.saveRun(saved); err != nil {
-		return nil, err
+		return dir, err
 	}
 
 	program := harness.Agy
@@ -113,7 +155,7 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 		Label:           fmt.Sprintf("%s-usage-%d", name, time.Now().UnixNano()),
 		Image:           agent.Image,
 		ClearEntrypoint: true,
-		Command:         usage.GoogleCommand(program),
+		Command:         usage.GoogleCommand(program, models, report),
 		Network:         s.Config.Network,
 		ProxyURL:        s.proxyURL(name),
 		TTL:             usageCheckTimeout,
@@ -127,10 +169,10 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("usage check: %w", err)
+		return dir, fmt.Errorf("agy check: %w", err)
 	}
 	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("usage check exited %d", res.ExitCode)
+		return dir, fmt.Errorf("agy check exited %d", res.ExitCode)
 	}
-	return usage.ReadGoogle(dir, agent.Model, time.Now())
+	return dir, nil
 }

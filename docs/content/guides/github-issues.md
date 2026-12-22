@@ -14,7 +14,7 @@ agents: "issues": {
 	cli:         "agy"
 	image:       "ghcr.io/example/agent-agy:latest"
 	command:     ["agy", "-p"]
-	model:       "gemini-4-neon-medium" // or a Claude model, e.g. "claude-opus-5-5-medium"
+	model:       "gemini-neon-medium" // or a Claude model, e.g. "claude-opus"
 	repos:       ["example/app"]
 	schedule:    "15m"
 	ttl:         "1h"
@@ -34,7 +34,7 @@ agents: "issues": {
 
 **`hl-agentd` runs `agy -p "<prompt>" --dangerously-skip-permissions`.** It adds `--model` when you set `model`. `--dangerously-skip-permissions` lets `agy` work without asking you to approve each step; the microVM then limits what it can do, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. Choose a mode instead by putting `--mode` before `-p` in `command`.
 
-**Choose either a Gemini or a Claude model with `model`.** Run `agy models` to list model IDs and display names (such as `gemini-4-neon-medium`, `Orchestrator (Neon)`, `claude-opus-5-5-medium`, or `claude-sonnet-5-5-high`). Claude models on `agy` are served through Google's API, so they still only need `*.googleapis.com` in `allowHosts`. If you omit `model`, `agy` picks its default, and a Google [`usageLimit`]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) stops the agent whenever either quota group is over the limit.
+**Choose either a Gemini or a Claude model with `model`.** A name without its version, such as `gemini-neon-medium` or `claude-opus`, [follows the latest model]({{< relref "/reference/configuration#models" >}}). Run `agy models` to list full IDs and display names, which stay fixed. Claude models on `agy` are served through Google's API, so they still only need `*.googleapis.com` in `allowHosts`. If you omit `model`, `agy` picks its default, and a Google [`usageLimit`]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) stops the agent whenever either quota group is over the limit.
 
 **The run ends when `agy` exits.** `agy -p` exits once its work is done, so the session needs no [`closeAfter`]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) to end.
 

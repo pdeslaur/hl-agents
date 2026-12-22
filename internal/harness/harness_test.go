@@ -122,6 +122,35 @@ func claudeSettings(t *testing.T, raw string) claudeSettingsJSON {
 	return s
 }
 
+func TestClaudeModel(t *testing.T) {
+	cli, _ := Lookup(Claude)
+	base := []string{"claude", "-p"}
+	for _, tc := range []struct {
+		model string
+		want  string
+	}{
+		{"claude-opus", "opus"},
+		{"claude-sonnet", "sonnet"},
+		{"claude-haiku", "haiku"},
+		{"claude-fable", "fable"},
+		{"opus", "opus"},
+		{"default", "default"},
+		{"claude-opus-5-5", "claude-opus-5-5"},
+		{"claude-sonnet-4-20250514", "claude-sonnet-4-20250514"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			got, err := cli.Command(base, "Fix #7", Options{Model: tc.model})
+			if err != nil {
+				t.Fatalf("Command() = %v", err)
+			}
+			want := []string{"claude", "-p", "Fix #7", "--model", tc.want}
+			if !slices.Equal(got, want) {
+				t.Errorf("Command() = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestClaudeCheck(t *testing.T) {
 	cli, _ := Lookup(Claude)
 	for name, tc := range map[string]struct {
@@ -132,6 +161,14 @@ func TestClaudeCheck(t *testing.T) {
 		"nothing":            {[]string{"claude"}, Options{}, ""},
 		"--model, no model":  {[]string{"claude", "--model", "haiku"}, Options{}, ""},
 		"model":              {[]string{"claude"}, Options{Model: "claude-opus-5-5"}, ""},
+		"family opus":        {[]string{"claude"}, Options{Model: "claude-opus"}, ""},
+		"family sonnet":      {[]string{"claude"}, Options{Model: "claude-sonnet"}, ""},
+		"family haiku":       {[]string{"claude"}, Options{Model: "claude-haiku"}, ""},
+		"family fable":       {[]string{"claude"}, Options{Model: "claude-fable"}, ""},
+		"alias":              {[]string{"claude"}, Options{Model: "opus"}, ""},
+		"non-family alias":   {[]string{"claude"}, Options{Model: "claude-default"}, "unknown Claude model"},
+		"unknown family":     {[]string{"claude"}, Options{Model: "claude-opsu"}, "unknown Claude model"},
+		"empty family":       {[]string{"claude"}, Options{Model: "claude-"}, "unknown Claude model"},
 		"model and --model":  {[]string{"claude", "--model", "haiku"}, Options{Model: "opus"}, "must not choose one with --model"},
 		"model and --model=": {[]string{"claude", "--model=haiku"}, Options{Model: "opus"}, "must not choose one with --model"},
 		"flag as model":      {[]string{"claude"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},

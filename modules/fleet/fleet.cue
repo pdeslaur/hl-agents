@@ -88,7 +88,7 @@ import "github.com/pdeslaur/hl/schema"
 	// "claude" needs cli "claude" and a command that starts Claude Code in
 	// interactive mode, which reports its usage. "google" needs cli "agy":
 	// before each run, hl-agentd checks the plan's usage in a short microVM
-	// that only runs "agy usage --json".
+	// that only runs "agy usage --json", and "agy models" when model needs it.
 	plan:       "claude" | "google"
 	maxPercent: int & >=1 & <=100
 }
@@ -113,10 +113,13 @@ import "github.com/pdeslaur/hl/schema"
 	// needs a command that ends with "-p" and runs once with the prompt, and
 	// its usageLimit must use plan "google".
 	cli: *"claude" | "claude" | "agy"
-	// Optional model for every run. For Claude Code, an alias such as "opus"
-	// follows the latest model of its family, while a full name stays fixed.
-	// When omitted, the CLI's default applies. command must not also choose
-	// one.
+	// Optional model for every run. For Claude Code, a family name such as
+	// "claude-opus" or an alias such as "opus" follows the latest model of its
+	// family, while a full name stays fixed. For agy, a name without its
+	// version, such as "claude-opus-high", runs the latest match that "agy
+	// models" lists before each run, at medium effort when it names none, while
+	// a full ID or display name stays fixed. When omitted, the CLI's default
+	// applies. command must not also choose one.
 	model?: string & != "" & !~"^-"
 	command: [...string] | *[]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
