@@ -56,9 +56,8 @@ func openWithClock(path string, now func() time.Time) (*Store, error) {
 	return s, nil
 }
 
-// TryConsume increments agent's count for today if it is below dailyCap.
-// A dailyCap <= 0 means unlimited. It returns the updated count and whether
-// the run is allowed.
+// TryConsume adds one to agent's count for today if it's below dailyCap, where <= 0 means unlimited.
+// It returns the updated count and whether the run is allowed.
 func (s *Store) TryConsume(agent string, dailyCap int) (int, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,9 +102,7 @@ func (s *Store) Day() string {
 	return s.st.Date
 }
 
-// GiveBack takes one off key's count, if day, from Day, is still today. A
-// count from an earlier day is already gone, and a count never goes below
-// zero.
+// GiveBack takes one off key's count, never below zero, if day, from Day, is still today.
 func (s *Store) GiveBack(key, day string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

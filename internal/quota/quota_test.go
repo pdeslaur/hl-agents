@@ -30,7 +30,6 @@ func TestStoreEnforcesCapPersistsAndRollsOver(t *testing.T) {
 		t.Fatalf("TryConsume at cap = (%d, %v, %v), want (2, false, nil)", used, ok, err)
 	}
 
-	// Reopening on the same day preserves counts.
 	reopened, err := openWithClock(path, clock)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
@@ -39,7 +38,6 @@ func TestStoreEnforcesCapPersistsAndRollsOver(t *testing.T) {
 		t.Fatalf("reopened count = %d, want 2", got)
 	}
 
-	// Advancing to the next UTC day resets counts.
 	now = now.Add(24 * time.Hour)
 	used, ok, err = reopened.TryConsume("sweeper", 2)
 	if err != nil || !ok || used != 1 {
@@ -102,7 +100,6 @@ func TestStoreGiveBack(t *testing.T) {
 		t.Fatalf("count after GiveBack = %d, want 1", got)
 	}
 
-	// It never goes below zero.
 	for range 3 {
 		if err := s.GiveBack(key, day); err != nil {
 			t.Fatal(err)
@@ -148,7 +145,6 @@ func TestStoreModesAndCurrentFormat(t *testing.T) {
 		t.Fatalf("quota file mode = %v, %v, want 0640", fi, err)
 	}
 
-	// Loading a file written in the current on-disk JSON format works.
 	existing := filepath.Join(t.TempDir(), "existing.json")
 	raw := "{\n  \"date\": \"2026-12-19\",\n  \"counts\": {\n    \"sweeper\": 3\n  }\n}\n"
 	if err := os.WriteFile(existing, []byte(raw), 0o640); err != nil {

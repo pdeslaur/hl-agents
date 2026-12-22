@@ -156,7 +156,6 @@ func TestGitHubPollerNextPRFiltersAndForks(t *testing.T) {
 	if f.DetailsURL != "https://github.com/o/r/runs/100" {
 		t.Errorf("DetailsURL = %q", f.DetailsURL)
 	}
-	// None of the skipped PRs (#1-#6) should have triggered per-PR detail requests.
 	for _, path := range requested {
 		for _, bad := range []string{"/pulls/1", "/pulls/2", "/pulls/3", "/pulls/4", "/pulls/5", "/pulls/6"} {
 			if strings.Contains(path, bad) {

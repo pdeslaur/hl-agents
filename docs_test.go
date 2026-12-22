@@ -14,13 +14,10 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// expiring matches text that ties a docs page to a moment in time: version
-// numbers, and words that are only true for a while.
+// expiring matches version numbers and words that are only true for a while.
 var expiring = regexp.MustCompile(`(?i)\bv\d+\.\d+|\b(newer than|as of|currently|recently|previously|as before|coming soon|at the moment|not yet supported|no longer supported)\b`)
 
-// TestDocsAreEvergreen enforces the "Evergreen pages" rules of docs/STYLE.md.
-// Fenced code blocks are skipped, because commands and output can hold
-// versions.
+// TestDocsAreEvergreen enforces docs/STYLE.md. It skips fenced code, because commands and output can hold versions.
 func TestDocsAreEvergreen(t *testing.T) {
 	pages := os.DirFS("docs/content")
 	err := fs.WalkDir(pages, ".", func(p string, d fs.DirEntry, err error) error {
@@ -54,9 +51,7 @@ func TestDocsAreEvergreen(t *testing.T) {
 	}
 }
 
-// TestDocsURLs enforces that every published URL in docs/urls.txt resolves to
-// either a page or a Hugo alias, every page is listed in docs/urls.txt, and no
-// alias collides with a page or another alias.
+// TestDocsURLs checks docs/urls.txt against the pages and aliases, so that published URLs keep working.
 func TestDocsURLs(t *testing.T) {
 	raw, err := os.ReadFile("docs/urls.txt")
 	if err != nil {

@@ -52,7 +52,6 @@ func TestPolicyWatcherReloadUpdatesAndKeepsLastValid(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 
-	// Update.
 	writeFile(t, agentPath, `{"allowHosts":["github.com","api.github.com"]}`)
 	if err := w.reload(); err != nil {
 		t.Fatalf("reload after update: %v", err)
@@ -61,7 +60,6 @@ func TestPolicyWatcherReloadUpdatesAndKeepsLastValid(t *testing.T) {
 		t.Errorf("solo after update = %v, want %v", got, want)
 	}
 
-	// Invalid config keeps the last valid policy.
 	writeFile(t, agentPath, `{not json`)
 	if err := w.reload(); err == nil {
 		t.Fatal("expected reload of invalid config to fail")
@@ -70,7 +68,6 @@ func TestPolicyWatcherReloadUpdatesAndKeepsLastValid(t *testing.T) {
 		t.Errorf("solo after failed reload = %v, want %v", got, want)
 	}
 
-	// Removal.
 	if err := os.Remove(agentPath); err != nil {
 		t.Fatal(err)
 	}

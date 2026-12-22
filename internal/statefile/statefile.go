@@ -9,9 +9,7 @@ import (
 	"path/filepath"
 )
 
-// WriteJSON marshals v as indented JSON with a trailing newline, writes it to
-// <path>.tmp (creating parent directories with dirMode if needed), and renames
-// it to path.
+// WriteJSON writes v to path as indented JSON through <path>.tmp, creating parent directories with dirMode.
 func WriteJSON(path string, v any, dirMode, fileMode fs.FileMode) error {
 	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

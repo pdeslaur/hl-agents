@@ -244,8 +244,6 @@ func TestBuildCheck_TableRows(t *testing.T) {
 			t.Fatalf("Summary = %q", chk.Output.Summary)
 		}
 
-		// Blocking finding must appear before non-blocking finding in text,
-		// with file, line, and actionable body.
 		blockingIdx := strings.Index(chk.Output.Text, "Missing auth check (`pkg/auth.go:42`)")
 		otherIdx := strings.Index(chk.Output.Text, "Style nit (`pkg/util.go:10`)")
 		if blockingIdx < 0 || otherIdx < 0 {
@@ -258,7 +256,6 @@ func TestBuildCheck_TableRows(t *testing.T) {
 			t.Fatalf("Text missing blocking finding body:\n%s", chk.Output.Text)
 		}
 
-		// Blocking annotation must come first.
 		if len(chk.Output.Annotations) != 2 {
 			t.Fatalf("len(Annotations) = %d, want 2", len(chk.Output.Annotations))
 		}
@@ -418,7 +415,6 @@ func TestBuildCheck_MoreThan50Findings(t *testing.T) {
 	changed := ChangedLines{"pkg/big.go": make(map[int]struct{})}
 	var findings []Finding
 
-	// Add 35 non-blocking findings first, then 30 blocking findings.
 	for i := 1; i <= 35; i++ {
 		changed["pkg/big.go"][i] = struct{}{}
 		findings = append(findings, Finding{

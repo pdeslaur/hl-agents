@@ -17,11 +17,9 @@ import (
 type runConfig struct {
 	// RexHost is the agents' Rex server, a label in `rex hosts`.
 	RexHost string `env:"HL_AGENTS_REX_HOST, default=hl-agents"`
-	// Socket is hl-agentd's socket on that host.
-	Socket string `env:"HL_AGENTD_SOCK, default=/var/lib/hl-agents/hl-agentd.sock"`
+	Socket  string `env:"HL_AGENTD_SOCK, default=/var/lib/hl-agents/hl-agentd.sock"`
 }
 
-// agentHost starts runs and shows them.
 type agentHost interface {
 	StartInteractive(ctx context.Context, req dispatcher.InteractiveRequest) (dispatcher.RunRecord, error)
 	Show(ctx context.Context, sessionID string) error
