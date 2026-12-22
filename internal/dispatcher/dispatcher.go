@@ -133,6 +133,7 @@ type Server struct {
 	mu         sync.Mutex
 	runs       []*RunRecord
 	running    map[string]int
+	sweeping   map[string]bool
 	schedCtx   context.Context
 	schedulers map[string]schedulerEntry
 
@@ -232,7 +233,7 @@ func (s *Server) reconcileSchedulersLocked(baseCtx context.Context) {
 		}
 		childCtx, cancel := context.WithCancel(baseCtx)
 		s.schedulers[name] = schedulerEntry{interval: interval, cancel: cancel}
-		go s.runScheduleLoop(childCtx, name, interval)
+		go s.runScheduleLoop(childCtx, baseCtx, name, interval)
 	}
 }
 
@@ -243,22 +244,31 @@ func (s *Server) agentConfig(name string) (fleet.Agent, bool) {
 	return a, ok
 }
 
-func (s *Server) runScheduleLoop(ctx context.Context, agentName string, interval time.Duration) {
-	log := clog.FromContext(ctx)
+func (s *Server) runScheduleLoop(loopCtx, runCtx context.Context, agentName string, interval time.Duration) {
+	log := clog.FromContext(loopCtx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	log.Info("scheduled agent enabled", "agent", agentName, "interval", interval.String())
 	for {
 		select {
-		case <-ctx.Done():
+		case <-loopCtx.Done():
 			return
 		case <-ticker.C:
-			if s.isRunning(agentName) {
+			if loopCtx.Err() != nil {
+				return
+			}
+			if !s.beginSweep(agentName) {
 				log.Info("skipping scheduled run: agent already running", "agent", agentName)
 				continue
 			}
-			s.runScheduled(ctx, agentName)
+			func() {
+				defer s.endSweep(agentName)
+				s.runScheduled(runCtx, agentName)
+			}()
+			if loopCtx.Err() != nil {
+				return
+			}
 			// The ticker keeps one tick pending while the run is in progress, so a
 			// run longer than the interval would otherwise start another sweep
 			// right away. Reset drops that tick and waits a full interval.
@@ -1172,4 +1182,23 @@ func (s *Server) isRunning(agent string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.running[agent] > 0
+}
+
+func (s *Server) beginSweep(agent string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running[agent] > 0 || s.sweeping[agent] {
+		return false
+	}
+	if s.sweeping == nil {
+		s.sweeping = map[string]bool{}
+	}
+	s.sweeping[agent] = true
+	return true
+}
+
+func (s *Server) endSweep(agent string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.sweeping, agent)
 }
