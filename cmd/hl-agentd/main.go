@@ -75,13 +75,13 @@ func main() {
 		log.Fatalf("open question store: %v", err)
 	}
 
-	// The binary is mounted in the guest to serve the question tool there.
+	// The binary is mounted in the guest to serve the question tool there, and hl-agentctl is installed next to it.
 	toolBinary, err := os.Executable()
 	if err == nil {
 		toolBinary, err = filepath.EvalSymlinks(toolBinary)
 	}
 	if err != nil {
-		log.Warn("questions are off: can't find the hl-agentd binary", "err", err)
+		log.Warn("questions and Overview tabs are off: can't find the hl-agentd binary", "err", err)
 		toolBinary = ""
 	}
 
@@ -99,6 +99,9 @@ func main() {
 		KrunBin:    env.KrunBin,
 		EnvDir:     dispatcher.EnvDir(stateDir),
 		GroupsFile: filepath.Join(stateDir, "sessions.json"),
+	}
+	if toolBinary != "" {
+		rexRunner.Overview = overviewCommand(filepath.Dir(toolBinary), env.APISock)
 	}
 	srv := &dispatcher.Server{
 		Config:      cfg,
@@ -164,6 +167,14 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = apiSrv.Shutdown(shutCtx)
+}
+
+// overviewCommand returns the function that builds the command to watch a group's runs, with the hl-agentctl in
+// binDir.
+func overviewCommand(binDir, sock string) func(key string) []string {
+	return func(key string) []string {
+		return []string{filepath.Join(binDir, "hl-agentctl"), "-sock", sock, "watch", key}
+	}
 }
 
 // serveTools serves the tools called names, in the guest. It reads no config.

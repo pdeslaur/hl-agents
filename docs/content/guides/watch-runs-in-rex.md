@@ -26,9 +26,11 @@ By default, [`tailscale`]({{< relref "/reference/fleet#fleet" >}}) is `true`, so
 
 ## Open a session
 
-Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on `<host>-agents` in Rex, then the tab named after its agent. An issue's session is named after it, such as `app #118 Fix the login page`. A run you started by hand has a session named after its [label]({{< relref "/learn/how-a-run-works#label" >}}).
+Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on `<host>-agents` in Rex, then the tab named after its agent. An issue's session is named after it, such as `app #118 Fix the login page`. Its first tab, **Overview**, lists the runs for the issue and their results. A run you started by hand has a session named after its [label]({{< relref "/learn/how-a-run-works#label" >}}).
 
 **A tab closes once its agent has been finished for [`keepOpen`]({{< relref "/reference/agent#agent" >}})** (2 minutes by default), output included. To read the output later, set a longer time, such as `"1h"`. See [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
+
+**After the Rex server restarts, an open Overview is a plain shell.** To get the list back, [close the session](#close-a-tab) once its runs are done. The next run opens another one.
 
 ## Close a tab
 
@@ -42,7 +44,7 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If the agent has several tabs in the session, pass the run's `windowId` from [`GET /runs`]({{< relref "/reference/http-api#run-record" >}}) instead of its name.
 
-**`rex kill` ends every run in a session.** Use it for a run you started by hand, which has a session to itself, or to stop all the work on an issue:
+**`rex kill` ends every run in a session.** Use it for a run you started by hand, which has a session to itself, to stop all the work on an issue, or to close the session of finished work:
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \

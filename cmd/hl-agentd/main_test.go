@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,5 +64,13 @@ func TestLoadConfigLogsOutdatedAgents(t *testing.T) {
 	}
 	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "apply it again") || !strings.Contains(got, "agent=outdated") {
 		t.Errorf("log = %q, want only that outdated has to be applied again", got)
+	}
+}
+
+func TestOverviewCommand(t *testing.T) {
+	got := overviewCommand("/srv/agents/bin", "/srv/agents/hl-agentd.sock")("example/app #118")
+	want := []string{"/srv/agents/bin/hl-agentctl", "-sock", "/srv/agents/hl-agentd.sock", "watch", "example/app #118"}
+	if !slices.Equal(got, want) {
+		t.Errorf("command = %q, want %q", got, want)
 	}
 }

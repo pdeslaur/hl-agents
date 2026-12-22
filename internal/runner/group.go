@@ -46,6 +46,9 @@ type groupSession struct {
 // maxSessionName is the longest name that Rex accepts.
 const maxSessionName = 128
 
+// overviewTab is the name of the tab that lists a group's runs.
+const overviewTab = "Overview"
+
 // errNotGrouped means that a run can't share a session, and that nothing was started.
 var errNotGrouped = errors.New("can't share a Rex session")
 
@@ -82,13 +85,34 @@ func (r *RexKrunRunner) openGroupTab(ctx context.Context, g Group, keepOpen bool
 		title = saved.Title
 	}
 
+	save := func(sessionID string) {
+		now := groupSession{SessionID: sessionID, Title: title}
+		if now == saved {
+			return
+		}
+		saved = now
+		sessions[g.Key] = now
+		if err := statefile.WriteJSON(r.GroupsFile, sessions, 0o700, 0o600); err != nil {
+			clog.FromContext(ctx).Warn("save session failed, later runs may not join it", "group", g.Key, "session", sessionID, "err", err)
+		}
+	}
+
 	var created rex.Session
 	err = rex.ErrNotFound
 	if saved.SessionID != "" {
 		created, err = r.rex().NewWindow(ctx, saved.SessionID, g.Tab, keepOpen, command...)
 	}
 	if errors.Is(err, rex.ErrNotFound) {
-		created, err = r.rex().New(ctx, untrusted.Line(g.Name+" "+title, maxSessionName), g.Tab, keepOpen, command...)
+		name := untrusted.Line(g.Name+" "+title, maxSessionName)
+		if id := r.openOverview(ctx, g.Key, name); id != "" {
+			save(id)
+			created, err = r.rex().NewWindow(ctx, id, g.Tab, keepOpen, command...)
+			if err != nil || created.WindowID == "" || created.BlockID == "" {
+				r.closeOverview(ctx, id)
+			}
+		} else {
+			created, err = r.rex().New(ctx, name, g.Tab, keepOpen, command...)
+		}
 	}
 	var failed *rex.Error
 	if errors.As(err, &failed) && ctx.Err() == nil {
@@ -101,13 +125,35 @@ func (r *RexKrunRunner) openGroupTab(ctx context.Context, g Group, keepOpen bool
 		return Tab{}, fmt.Errorf("rex returned incomplete response: %s", created.Output)
 	}
 
-	if now := (groupSession{SessionID: created.ID, Title: title}); now != saved {
-		sessions[g.Key] = now
-		if err := statefile.WriteJSON(r.GroupsFile, sessions, 0o700, 0o600); err != nil {
-			clog.FromContext(ctx).Warn("save session failed, later runs may not join it", "group", g.Key, "session", created.ID, "err", err)
-		}
-	}
+	save(created.ID)
 	return Tab{SessionID: created.ID, WindowID: created.WindowID, BlockID: created.BlockID}, nil
+}
+
+// openOverview opens a session called name with only the group's Overview, and returns its ID, empty when it
+// can't.
+func (r *RexKrunRunner) openOverview(ctx context.Context, key, name string) string {
+	if r.Overview == nil {
+		return ""
+	}
+	created, err := r.rex().New(ctx, name, overviewTab, false, r.Overview(key)...)
+	if err == nil && created.ID == "" {
+		err = fmt.Errorf("rex new returned incomplete response: %s", created.Output)
+	}
+	if err != nil {
+		clog.FromContext(ctx).Warn("opening session without an Overview", "group", key, "err", rexFailed("new", err))
+		return ""
+	}
+	return created.ID
+}
+
+// closeOverview closes a new session that its first run couldn't join.
+func (r *RexKrunRunner) closeOverview(ctx context.Context, sessionID string) {
+	// The run's own time may be up.
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancel()
+	if err := r.CloseSession(closeCtx, sessionID); err != nil {
+		clog.FromContext(ctx).Warn("close session without runs failed", "session", sessionID, "err", err)
+	}
 }
 
 func (r *RexKrunRunner) readGroups() (map[string]groupSession, error) {
