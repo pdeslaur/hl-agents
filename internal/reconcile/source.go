@@ -71,7 +71,7 @@ func RenderPrompt(tmplStr string, data PromptData) (string, error) {
 	return strings.TrimSpace(buf.String()), nil
 }
 
-// GitHubPoller finds actionable pull requests and paths.
+// GitHubPoller finds actionable paths.
 type GitHubPoller struct {
 	Client *github.Client
 }

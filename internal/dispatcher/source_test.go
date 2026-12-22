@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubprs"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -18,9 +19,9 @@ func TestSourceForGitHubPRs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sourceFor(githubPRs) error = %v", err)
 	}
-	ps, ok := src.(*reconcile.GitHubPRsSource)
+	ps, ok := src.(*githubprs.Source)
 	if !ok {
-		t.Fatalf("sourceFor(githubPRs) = %T, want *GitHubPRsSource", src)
+		t.Fatalf("sourceFor(githubPRs) = %T, want *githubprs.Source", src)
 	}
 	if ps.Filter.BranchPrefix != "agent/" || !ps.Filter.SkipAssigned || ps.Filter.MaxCommits != 5 || !ps.Filter.IncludeCI || !ps.Filter.IncludeConflicts || !ps.Filter.IncludeReviews || ps.Filter.IncludeComments || len(ps.Filter.Reviewers) != 0 {
 		t.Fatalf("unexpected default filter: %+v", ps.Filter)
@@ -40,7 +41,7 @@ func TestSourceForGitHubPRs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sourceFor(explicit) error = %v", err)
 	}
-	ps2 := src2.(*reconcile.GitHubPRsSource)
+	ps2 := src2.(*githubprs.Source)
 	if ps2.Filter.SkipAssigned || ps2.Filter.MaxCommits != 3 || ps2.Filter.IncludeCI || !ps2.Filter.IncludeConflicts || ps2.Filter.IncludeReviews || !ps2.Filter.IncludeComments || len(ps2.Filter.Reviewers) != 1 || ps2.Filter.Reviewers[0] != "alice" {
 		t.Fatalf("unexpected explicit filter: %+v", ps2.Filter)
 	}

@@ -26,7 +26,7 @@ For how the GitHub pull requests reconciler picks pull requests, skips them and 
 | `.PR.BaseRef` | The base branch name, such as `main` |
 | `.PR.Draft` | Whether the PR is a draft |
 | `.Findings` | List of actionable findings (`[]PRFinding`) |
-| `.Data` | Trigger data (`*PRWork` with `.PR` and `.Findings`) |
+| `.Data` | The trigger's data, with `.PR` and `.Findings` |
 
 Each entry in `.Findings` has:
 
