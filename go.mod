@@ -7,6 +7,7 @@ require (
 	github.com/pdeslaur/hl v0.4.1-0.20261220030300-c1623f6dec06
 	github.com/sethvargo/go-envconfig v1.4.3
 	github.com/spiffe/go-spiffe/v2 v2.10.0
+	go.yaml.in/yaml/v3 v3.0.5
 )
 
 require (
@@ -43,7 +44,6 @@ require (
 	go.opentelemetry.io/proto/otlp v1.9.0 // indirect
 	go.podman.io/podman/v6 v6.2.1 // indirect
 	go.podman.io/storage v1.65.1 // indirect
-	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect

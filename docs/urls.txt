@@ -1,0 +1,26 @@
+# Published documentation URLs. Every page under docs/content/ must appear here.
+# Keep an old URL in this file when its page moves or is deleted, and add it to
+# `aliases` in the replacement page's front matter. See docs/STYLE.md.
+/
+/getting-started/
+/getting-started/installation/
+/getting-started/what-is-hl-agents/
+/getting-started/your-first-agent/
+/guides/
+/guides/dispatching-runs/
+/guides/finished-runs/
+/guides/github-issues/
+/guides/github-paths/
+/guides/github-prs/
+/guides/github-tokens/
+/guides/questions/
+/guides/schedules-and-quotas/
+/guides/skills/
+/guides/transcripts/
+/reference/
+/reference/configuration/
+/reference/hl-agentctl/
+/reference/http-api/
+/security/
+/security/network-access/
+/security/security-model/
