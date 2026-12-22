@@ -244,7 +244,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	agent := testAgent()
 	agent.CLIs[0].Command = []string{"claude"}
 	agent.TTL = "1h"
-	agent.KeepOpen = true
+	agent.KeepOpen = "10m"
 	agent.STSIdentity = "agents"
 	agent.Skills = map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}}
 	if f.paths {
@@ -493,13 +493,13 @@ func (f sourceFunc) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, s
 }
 
 // keepOpen returns a change that sets the agent's keepOpen.
-func keepOpen(v bool) func(*fleet.Agent) {
+func keepOpen(v string) func(*fleet.Agent) {
 	return func(a *fleet.Agent) { a.KeepOpen = v }
 }
 
 func TestTimedOutRun(t *testing.T) {
-	for _, keep := range []bool{true, false} {
-		t.Run(fmt.Sprintf("keepOpen=%t", keep), func(t *testing.T) {
+	for _, keep := range []string{"10m", "0s"} {
+		t.Run("keepOpen="+keep, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newRestartFixture(t) // ttl is 1h
 				f.change = keepOpen(keep)
@@ -555,18 +555,181 @@ func TestTimedOutRunCleanUpFails(t *testing.T) {
 
 // The microVM of an agent that exited is retried without closing its session.
 func TestExitedRunKeepsSession(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	f.host.set(func() { f.host.failRm = true })
-	f.host.ended["block:session:1"] <- 0
-	waitEnded(t, s, "claude")
-	f.host.check(t, 1, 1)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.host.set(func() { f.host.failRm = true })
+		f.host.ended["block:session:1"] <- 0
+		waitEnded(t, s, "claude")
+		f.host.check(t, 1, 1)
 
-	f.host.set(func() { f.host.failRm = false })
-	s.checkRuns(ctx)
-	f.host.check(t, 1, 0)
-	f.checkFiles(0)
+		f.host.set(func() { f.host.failRm = false })
+		time.Sleep(runCheckInterval)
+		synctest.Wait()
+		f.host.check(t, 1, 0)
+	})
+}
+
+// exit has the agent of session n exit with code.
+func (f *restartFixture) exit(n, code int) {
+	f.t.Helper()
+	f.host.set(func() { clear(f.host.containers) }) // podman run --rm
+	f.host.ended[fmt.Sprintf("block:session:%d", n)] <- code
+}
+
+func TestKeepOpen(t *testing.T) {
+	// ended returns a server whose only run ended with code just now.
+	ended := func(t *testing.T, code int) (f *restartFixture, s *Server, ctx context.Context, stop func()) {
+		f = newRestartFixture(t) // keepOpen is 10m
+		f.host.sessions["session:mine"] = true
+		s, ctx, stop = f.start()
+		f.run(ctx, s, 7)
+		f.exit(1, code)
+		waitEnded(t, s, "claude")
+		f.checkFiles(1) // its saved run
+		return f, s, ctx, stop
+	}
+	for name, test := range map[string]func(*testing.T){
+		"closes on time": func(t *testing.T) {
+			f, s, _, _ := ended(t, 0)
+			if got := f.record(s); got.Status != "succeeded" || got.FinishedAt == nil {
+				t.Errorf("record = %+v, want succeeded before the session closes", got)
+			}
+			time.Sleep(10*time.Minute - time.Second)
+			f.host.check(t, 2, 0)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			f.host.check(t, 1, 0)
+			f.checkFiles(0)
+		},
+		"failed run": func(t *testing.T) {
+			f, s, _, _ := ended(t, 3)
+			if got := f.record(s); got.Status != "failed" || got.ExitCode != 3 {
+				t.Errorf("record = %+v, want failed with exit code 3", got)
+			}
+			f.host.check(t, 2, 0)
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+			f.host.check(t, 1, 0)
+		},
+		"next run on the same issue": func(t *testing.T) {
+			f, s, ctx, _ := ended(t, 0)
+			time.Sleep(5 * time.Minute)
+			if s.held("claude", "issue-7") || !s.beginSweep("claude") {
+				t.Error("no scheduled run can start on the issue while the last session is open")
+			}
+			f.run(ctx, s, 7)
+			f.host.check(t, 3, 1)
+			time.Sleep(5 * time.Minute)
+			synctest.Wait()
+			f.host.check(t, 2, 1)
+			if !s.isRunning("claude") {
+				t.Error("the next run ended with the last session")
+			}
+			f.exit(2, 0)
+			waitEnded(t, s, "claude")
+		},
+		"closed early by a person": func(t *testing.T) {
+			f, _, _, _ := ended(t, 0)
+			f.host.set(func() { delete(f.host.sessions, "session:1") })
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+			f.host.check(t, 1, 0)
+			f.checkFiles(0)
+			if log := f.log.String(); strings.Contains(log, "level=ERROR") {
+				t.Errorf("log = %s, want no error", log)
+			}
+		},
+		"can't be closed at first": func(t *testing.T) {
+			f, _, _, _ := ended(t, 0)
+			f.host.set(func() { f.host.failKill = true })
+			time.Sleep(10*time.Minute + time.Second)
+			f.host.check(t, 2, 0)
+			f.host.set(func() { f.host.failKill = false })
+			time.Sleep(runCheckInterval)
+			f.host.check(t, 1, 0)
+			f.checkFiles(0)
+		},
+		"restart before the closing time": func(t *testing.T) {
+			f, _, _, stop := ended(t, 0)
+			stop()
+			time.Sleep(4 * time.Minute)
+			s, _, _ := f.start()
+			if s.held("claude", "issue-7") || s.isRunning("claude") {
+				t.Error("the finished run holds up the next one")
+			}
+			time.Sleep(6*time.Minute - time.Second)
+			f.host.check(t, 2, 0)
+			time.Sleep(time.Second)
+			synctest.Wait()
+			f.host.check(t, 1, 0)
+			f.checkFiles(0)
+			if log := f.log.String(); strings.Contains(log, "interrupted by a restart") {
+				t.Errorf("log = %s, want the finished run not interrupted", log)
+			}
+		},
+		"restart after the closing time": func(t *testing.T) {
+			f, _, _, stop := ended(t, 0)
+			stop()
+			time.Sleep(time.Hour)
+			f.start()
+			f.host.check(t, 1, 0)
+			f.checkFiles(0)
+		},
+	} {
+		t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+	}
+}
+
+func TestKeepOpenZero(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.change = keepOpen("0s")
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.exit(1, 0)
+		waitEnded(t, s, "claude")
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+	})
+}
+
+// agy -p can ask and exit before anything looks at its question.
+func TestExitedRunThatAskedCloses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, _ := f.start()
+		f.run(ctx, s, qIssue)
+		f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+		f.exit(1, 0)
+		waitEnded(t, s, "claude")
+		f.host.check(t, 0, 0)
+		f.checkFiles(0)
+		if posts, _ := f.issues.snapshot(); len(posts) != 1 {
+			t.Errorf("posts = %q, want the question", posts)
+		}
+	})
+}
+
+func TestFinishedAgentRestartsWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t) // keepOpen is 10m
+		f.poll = time.Second
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.write("finish", runner.FinishFileName, "1")
+		time.Sleep(9 * time.Minute)
+		f.write("finish", runner.FinishFileName, "again")
+		time.Sleep(9 * time.Minute)
+		f.host.check(t, 1, 1)
+		time.Sleep(2 * time.Minute)
+		waitEnded(t, s, "claude")
+		f.host.check(t, 0, 0)
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded", got)
+		}
+	})
 }
 
 // The person who started the run stopped waiting for it.
@@ -612,6 +775,9 @@ func TestCanceledRun(t *testing.T) {
 			f.host.set(func() { clear(f.host.containers) })
 			s.checkRuns(ctx)
 			f.host.check(t, 1, 0) // its output can still be read
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+			f.host.check(t, 0, 0)
 			f.checkFiles(0)
 		},
 		"session closed later": func(t *testing.T) {
@@ -630,18 +796,6 @@ func TestCanceledRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
 	}
-}
-
-func TestFinishedRunIsForgotten(t *testing.T) {
-	f := newRestartFixture(t)
-	s, ctx, _ := f.start()
-	f.run(ctx, s, 7)
-	f.host.set(func() { clear(f.host.containers) }) // podman run --rm
-	f.host.ended["block:session:1"] <- 0
-	waitEnded(t, s, "claude")
-	f.checkFiles(0)
-	f.start()
-	f.host.check(t, 1, 0) // keepOpen
 }
 
 func TestCleanUpKeepsOpenInteractive(t *testing.T) {
@@ -850,7 +1004,7 @@ func TestPickUpRun(t *testing.T) {
 			if got := f.record(s); got.Status != tt.status || got.ExitCode != tt.code || got.Error != "" || got.FinishedAt == nil {
 				t.Errorf("record = %+v, want %s with exit code %d", got, tt.status, tt.code)
 			}
-			f.checkFiles(0)
+			f.checkFiles(1) // its saved run
 			if log := f.log.String(); !strings.Contains(log, "picked-up run completed") || strings.Contains(log, "interrupted by a restart") {
 				t.Errorf("log = %s, want the run completed and not interrupted", log)
 			}
@@ -862,30 +1016,31 @@ func TestPickUpRun(t *testing.T) {
 }
 
 func TestPickUpRunThatEnded(t *testing.T) {
-	for _, keepOpen := range []bool{true, false} {
-		t.Run(fmt.Sprintf("keepOpen=%t", keepOpen), func(t *testing.T) {
+	for _, keep := range []string{"10m", "0s"} {
+		keptOpen := keep != "0s"
+		t.Run("keepOpen="+keep, func(t *testing.T) {
 			f := newRestartFixture(t)
-			f.change = func(a *fleet.Agent) { a.KeepOpen = keepOpen }
+			f.change = keepOpen(keep)
 			s, ctx, stop := f.start()
 			f.run(ctx, s, 7)
 			stop()
 			waitEnded(t, s, "claude")
 			f.host.set(func() {
 				clear(f.host.containers)
-				if !keepOpen {
+				if !keptOpen {
 					// Rex closes the block, and the exit code is lost.
 					clear(f.host.ended)
 				}
 			})
-			if keepOpen {
+			if keptOpen {
 				f.host.ended["block:session:1"] <- 0
 			}
 
 			s, _, _ = f.start()
 			waitEnded(t, s, "claude")
-			f.checkFiles(0)
 			got := f.record(s)
-			if keepOpen {
+			if keptOpen {
+				f.checkFiles(1) // its saved run
 				f.host.check(t, 1, 0)
 				if got.Status != "succeeded" {
 					t.Errorf("record = %+v, want succeeded", got)
@@ -893,6 +1048,7 @@ func TestPickUpRunThatEnded(t *testing.T) {
 				return
 			}
 			f.host.check(t, 0, 0)
+			f.checkFiles(0)
 			if got.Status != "failed" || got.ExitCode != 0 || !strings.Contains(got.Error, "result unknown") {
 				t.Errorf("record = %+v, want failed with an unknown result", got)
 			}
@@ -903,10 +1059,39 @@ func TestPickUpRunThatEnded(t *testing.T) {
 	}
 }
 
+// An hl-agentd that didn't save keepOpen saved closeAfter.
+func TestPickUpRunSavedWithCloseAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, stop := f.start()
+		f.run(ctx, s, 7)
+		stop()
+		waitEnded(t, s, "claude")
+		file := f.savedRun()
+		run, err := readRun(file, strings.TrimSuffix(filepath.Base(file), ".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run.KeepOpen, run.Wait.CloseAfter = 0, 5*time.Minute
+		if err := statefile.WriteJSON(file, run, 0o700, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		s, _, _ = f.start()
+		f.exit(1, 0)
+		waitEnded(t, s, "claude")
+		time.Sleep(4 * time.Minute)
+		f.host.check(t, 1, 0)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		f.host.check(t, 0, 0)
+	})
+}
+
 func TestPickUpClosesFinishedSession(t *testing.T) {
 	f := newRestartFixture(t)
 	f.poll = time.Millisecond
-	f.change = func(a *fleet.Agent) { a.CloseAfter = "1ms" }
+	f.change = keepOpen("1ms")
 	s, ctx, stop := f.start()
 	f.run(ctx, s, 7)
 	stop()
@@ -949,9 +1134,8 @@ func TestPickUpPostsQuestion(t *testing.T) {
 // closed.
 func TestPickUpRunThatAsked(t *testing.T) {
 	f := newRestartFixture(t)
-	f.poll = time.Millisecond
-	f.change = func(a *fleet.Agent) { a.CloseAfter = "off" }
 	s, ctx, stop := f.start()
+	s.questionPoll = time.Millisecond // the runner's stays an hour
 	f.run(ctx, s, qIssue)
 	f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
 	<-f.issues.posted

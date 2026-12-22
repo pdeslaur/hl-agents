@@ -109,10 +109,10 @@ func TestPolicyWatcherEnforcesSkippedAgents(t *testing.T) {
 	fleetPath := filepath.Join(dir, "fleet.json")
 	soloPath := filepath.Join(dir, "agents", "solo.json")
 	writeFile(t, fleetPath, `{"agents":{
-		"in-fleet":{"clis":[{"image":"img"}],"keepOpen":"10m","allowHosts":["github.com"]},
+		"in-fleet":{"clis":[{"image":"img"}],"keepOpen":true,"allowHosts":["github.com"]},
 		"solo":{"clis":[{"image":"img"}],"allowHosts":["fleet.example.com"]}
 	}}`)
-	writeFile(t, soloPath, `{"clis":[{"image":"img"}],"keepOpen":"10m","allowHosts":["api.anthropic.com"]}`)
+	writeFile(t, soloPath, `{"clis":[{"image":"img"}],"keepOpen":true,"allowHosts":["api.anthropic.com"]}`)
 	writeFile(t, filepath.Join(dir, "agents", "valid.json"), `{"clis":[{"image":"img"}],"allowHosts":["example.com"]}`)
 
 	h := proxy.NewHandler(proxy.Policy{})
@@ -129,7 +129,7 @@ func TestPolicyWatcherEnforcesSkippedAgents(t *testing.T) {
 		t.Errorf("AgentPolicies = %v, want %v", got, want)
 	}
 
-	writeFile(t, soloPath, `{"clis":[{"image":"img"}],"keepOpen":"10m","allowHosts":"api.anthropic.com"}`)
+	writeFile(t, soloPath, `{"clis":[{"image":"img"}],"keepOpen":true,"allowHosts":"api.anthropic.com"}`)
 	if err := w.reload(); err == nil {
 		t.Error("reload with allowHosts of the wrong type succeeded, want an error")
 	}

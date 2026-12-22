@@ -124,7 +124,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    first-run  claude  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
    ```
 
-   If you exited with `/exit`, the [session]({{< relref "/learn/how-a-run-works#session" >}}) stays open until you close it on the host (see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex#close-a-session" >}})):
+   If you exited with `/exit`, the [session]({{< relref "/learn/how-a-run-works#session" >}}) stays open for 2 more minutes. To close it sooner, end it on the host (see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex#close-a-session" >}})):
 
    ```bash
    sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \

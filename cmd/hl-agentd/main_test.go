@@ -14,7 +14,7 @@ import (
 
 func TestLoadConfigLogsSkippedAgents(t *testing.T) {
 	fleetPath := filepath.Join(t.TempDir(), "fleet.json")
-	if err := os.WriteFile(fleetPath, []byte(`{"agents":{"good":{"clis":[{"image":"img"}]},"bad":{"keepOpen":"10m"}}}`), 0o644); err != nil {
+	if err := os.WriteFile(fleetPath, []byte(`{"agents":{"good":{"clis":[{"image":"img"}]},"bad":{"keepOpen":true}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

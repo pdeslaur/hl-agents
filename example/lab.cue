@@ -27,7 +27,7 @@ hosts: mini01: {
 					repos:    ["pdeslaur/homelab", "pdeslaur/hl"]
 					ttl:      "30m"
 					dailyCap: 10
-					keepOpen: true
+					keepOpen: "2m"
 				}
 			}
 		}

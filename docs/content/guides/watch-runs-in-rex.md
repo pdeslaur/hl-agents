@@ -28,11 +28,11 @@ By default, [`tailscale`]({{< relref "/reference/configuration#fleet" >}}) is `t
 
 Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on `<host>-agents` in Rex. The session is named after the run's [label]({{< relref "/learn/how-a-run-works#label" >}}).
 
-**Interactive Claude Code sessions close after idle output.** Leaving Claude Code idle for [`closeAfter`]({{< relref "/reference/configuration#agent" >}}) (2 minutes by default) after it answers closes the session, output included, and marks the run `succeeded`. See [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
+**A session closes once its agent has been finished for [`keepOpen`]({{< relref "/reference/configuration#agent" >}})** (2 minutes by default), output included. To read the output later, set a longer time, such as `"1h"`. See [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
 
 ## Close a session
 
-By default, [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) is `true`, so sessions stay open after the agent exits by itself. End one on the host when you don't need it any more:
+To close a session before [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) has passed, end it on the host:
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
@@ -41,4 +41,4 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If several sessions have the same label, pass the session ID from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) instead.
 
-To close sessions automatically when the agent exits, set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its session. To end a hanging agent sooner, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).
+To close every session as soon as its agent finishes, set `keepOpen: "0s"`. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its session. To end a hanging agent sooner, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).

@@ -71,18 +71,17 @@ type RunRequest struct {
 	MemoryMiB int
 	// TTL is how long the run can take before its session is closed.
 	TTL time.Duration
-	// KeepOpen leaves the session open when the agent exits by itself.
-	KeepOpen bool
+	// KeepOpen is how long the session stays open once the agent has finished.
+	// When the agent exits by itself, the caller has to close it then.
+	KeepOpen time.Duration
 	// Mounts are bound into the microVM in order, after WorkDir.
 	Mounts []Mount
-	// FinishDir is watched for FinishFileName to tell when the agent has
-	// finished. The session is closed once it has stayed finished for
-	// CloseAfter. Neither closes anything when unset. The caller also adds
-	// FinishDir's mount to Mounts.
-	FinishDir  string
-	CloseAfter time.Duration
+	// FinishDir is watched for FinishFileName to tell when an agent that
+	// doesn't exit has finished. Such a session is never closed when it's
+	// unset. The caller also adds its mount to Mounts.
+	FinishDir string
 	// Close, when closed, closes the session at the next check, without
-	// waiting for CloseAfter: the run has nothing left to do, such as once
+	// waiting for KeepOpen: the run has nothing left to do, such as once
 	// its agent has asked its question. It's the host's, never the guest's.
 	Close <-chan struct{}
 	// ContainerName names the container, so its logs can be found after it's
@@ -214,7 +213,7 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		}()
 	}
 
-	created, err := r.rex().New(ctx, req.Label, req.KeepOpen, r.podmanCommand(req, envFile)...)
+	created, err := r.rex().New(ctx, req.Label, req.KeepOpen > 0, r.podmanCommand(req, envFile)...)
 	var failed *rex.Error
 	if errors.As(err, &failed) {
 		err = fmt.Errorf("rex new failed (exit %d): %w", failed.ExitCode, failed.Err)
@@ -246,7 +245,7 @@ func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req
 	}
 	var waitErr error
 	started := r.now()
-	if req.FinishDir != "" && req.CloseAfter > 0 || req.Close != nil {
+	if req.FinishDir != "" || req.Close != nil {
 		res.Closed, waitErr = r.waitOrClose(ctx, sessionID, blockID, req)
 	} else {
 		waitErr = r.rex().Wait(ctx, blockID, req.TTL)
@@ -287,7 +286,7 @@ func (r *RexKrunRunner) end(ctx context.Context, req RunRequest, res RunResult) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 	defer cancel()
 
-	if !res.Closed && (!req.KeepOpen || res.TimedOut) {
+	if !res.Closed && (req.KeepOpen <= 0 || res.TimedOut) {
 		if err := r.CloseSession(ctx, res.SessionID); err != nil {
 			log.Error("close session failed", "session", res.SessionID, "err", err)
 		}
@@ -295,7 +294,7 @@ func (r *RexKrunRunner) end(ctx context.Context, req RunRequest, res RunResult) 
 	if req.ContainerName == "" {
 		return
 	}
-	if req.KeepOpen && !res.Closed && !res.Exited && !res.TimedOut {
+	if req.KeepOpen > 0 && !res.Closed && !res.Exited && !res.TimedOut {
 		// The wait failed, so the agent may still be working.
 		open, err := r.SessionOpen(ctx, res.SessionID)
 		if err != nil {
@@ -381,7 +380,7 @@ func rexFailed(command string, err error) error {
 }
 
 // waitOrClose waits for the block's process, and closes the session once the
-// agent has stayed finished for req.CloseAfter, or once req.Close is closed.
+// agent has stayed finished for req.KeepOpen, or once req.Close is closed.
 // closed reports whether it closed the session.
 //
 // Clients attached to the session don't keep it open: the Rex app attaches to
@@ -399,8 +398,8 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, sessionID, blockID stri
 		poll = defaultPoll
 	}
 	var watch *finishWatch
-	if req.FinishDir != "" && req.CloseAfter > 0 {
-		watch = &finishWatch{dir: req.FinishDir, wait: req.CloseAfter}
+	if req.FinishDir != "" {
+		watch = &finishWatch{dir: req.FinishDir, wait: req.KeepOpen}
 	}
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()

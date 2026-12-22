@@ -30,7 +30,7 @@ func TestRender(t *testing.T) {
 			Repos:       []string{"pdeslaur/hl-agents"},
 			TTL:         "30m",
 			DailyCap:    6,
-			KeepOpen:    true,
+			KeepOpen:    "10m",
 			STSIdentity: "hl-agents-issue-worker",
 			Schedule:    "1h",
 			Trigger:     &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
@@ -68,7 +68,7 @@ func TestRender(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.Parts[0].Text), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.CLIs) != 1 || got.CLIs[0].Image != a.CLIs[0].Image || got.DailyCap != 6 || got.Schedule != "1h" {
+	if len(got.CLIs) != 1 || got.CLIs[0].Image != a.CLIs[0].Image || got.DailyCap != 6 || got.Schedule != "1h" || got.KeepOpen != "10m" {
 		t.Errorf("unmarshaled = %+v", got)
 	}
 }
@@ -90,6 +90,18 @@ func TestRenderRejectsInvalidPromptAndInit(t *testing.T) {
 	err = a.Render(modules.Host{Name: "kvm01", Platform: bundle.Platform{Init: bundle.InitD}}, modules.NewBuilder(b, "bad", map[string]string{}))
 	if err == nil || !strings.Contains(err.Error(), "requires systemd") {
 		t.Errorf("err = %v, want requires systemd", err)
+	}
+}
+
+func TestRenderChecksKeepOpen(t *testing.T) {
+	a := &Agent{Name: "worker", User: "agents", Home: "/var/lib/hl-agents", Agent: fleet.Agent{
+		CLIs:     []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}},
+		KeepOpen: "soon",
+	}}
+	b := &bundle.Bundle{Host: "mini01", Scope: "worker"}
+	err := a.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, modules.NewBuilder(b, "worker", map[string]string{}))
+	if err == nil || !strings.Contains(err.Error(), "keepOpen") {
+		t.Errorf("Render() err = %v, want one about keepOpen", err)
 	}
 }
 
@@ -148,6 +160,10 @@ import (
 			"oauth on agent":          {`{oauth: {hostPath: "/a", guestPath: "/b"}, clis: [` + entry + `]}`, false},
 			"usageLimit on agent":     {`{usageLimit: {plan: "claude", maxPercent: 60}, clis: [` + entry + `]}`, false},
 			"transcriptPath on agent": {`{transcriptPath: "/a", clis: [` + entry + `]}`, false},
+			"keepOpen as a time":      {`{keepOpen: "10m", clis: [` + entry + `]}`, true},
+			"keepOpen true":           {`{keepOpen: true, clis: [` + entry + `]}`, false},
+			"keepOpen false":          {`{keepOpen: false, clis: [` + entry + `]}`, false},
+			"closeAfter":              {`{closeAfter: "10m", clis: [` + entry + `]}`, false},
 		} {
 			t.Run(kind.def+"/"+name, func(t *testing.T) {
 				var fields map[string]any

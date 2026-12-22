@@ -18,10 +18,6 @@ const FinishFileName = "finished"
 // FinishGuestFile is the full path of the finish marker in the microVM.
 const FinishGuestFile = FinishGuestDir + "/" + FinishFileName
 
-// DefaultCloseAfter is how long a run stays finished before its session is
-// closed, when the agent doesn't set closeAfter.
-const DefaultCloseAfter = 2 * time.Minute
-
 // finishWatch tells when the marker in dir has stayed the same for wait. It's
 // not safe for concurrent use.
 type finishWatch struct {

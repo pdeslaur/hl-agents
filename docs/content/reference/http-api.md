@@ -64,7 +64,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
     "repos": ["example/app"],
     "ttl": "30m",
     "dailyCap": 10,
-    "keepOpen": true,
+    "keepOpen": "2m",
     "usedToday": 2,
     "running": false
   }
@@ -210,7 +210,7 @@ The response is a [run record](#run-record), once the Rex session is open.
 
 **A session is deleted 7 days after you last used it**, with its clone. Its [transcripts]({{< relref "/guides/read-a-past-run" >}}) are kept as long as any other run's.
 
-**`closeAfter` and `keepOpen` don't apply.** An interactive run still ends at the agent's `ttl`, and counts towards its `dailyCap` each time it starts.
+**`keepOpen` doesn't apply.** An interactive run still ends at the agent's `ttl`, and counts towards its `dailyCap` each time it starts.
 
 | Status | Meaning |
 |---|---|

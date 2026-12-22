@@ -168,7 +168,7 @@ func (s *Server) checkGoogle(ctx context.Context, name string, c fleet.CLI, comm
 			}
 		},
 	})
-	saved.setEnded(res)
+	saved.setEnded(res, false)
 	if err != nil {
 		return dir, fmt.Errorf("agy check: %w", err)
 	}

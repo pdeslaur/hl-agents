@@ -41,7 +41,7 @@ func TestRexKrunRunner(t *testing.T) {
 		Network:  "hl-agents",
 		ProxyURL: "http://hl-agentd-proxy:3128",
 		TTL:      15 * time.Minute,
-		KeepOpen: true,
+		KeepOpen: time.Minute,
 		Mounts: []Mount{
 			{
 				Name:      "sign-in file",
@@ -515,10 +515,10 @@ func finishRun(t *testing.T, f *fakeRex, dir string) (RunResult, error) {
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0), step: 10 * time.Second}
 	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond, Now: clock.now}
 	return r.Run(context.Background(), RunRequest{
-		Label:      "x",
-		Image:      "img",
-		FinishDir:  dir,
-		CloseAfter: 2 * time.Minute,
+		Label:     "x",
+		Image:     "img",
+		FinishDir: dir,
+		KeepOpen:  2 * time.Minute,
 		Mounts: []Mount{{
 			Name:      "finish folder",
 			HostPath:  dir,
@@ -572,20 +572,33 @@ func TestRexKrunRunnerNeverClosesWorkingAgent(t *testing.T) {
 	if err != nil || res.Closed || res.ExitCode != 0 {
 		t.Fatalf("Run = %+v, %v", res, err)
 	}
-	if n := f.count("kill"); n != 1 {
-		t.Errorf("kills = %d, want 1 cleanup kill after wait: %v", n, f.calls)
+	if n := f.count("kill"); n != 0 {
+		t.Errorf("kills = %d, want 0, as the caller closes the session later: %v", n, f.calls)
 	}
 }
 
-func TestRexKrunRunnerClosingOff(t *testing.T) {
+func TestRexKrunRunnerLeavesExitedSessionOpen(t *testing.T) {
+	f := newFakeRex()
+	close(f.exit)
+	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
+	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: time.Minute})
+	if err != nil || res.Closed || f.count("kill") != 0 {
+		t.Fatalf("Run = %+v, %v; want it left open", res, err)
+	}
+}
+
+func TestRexKrunRunnerClosesFinishedSessionRightAway(t *testing.T) {
 	f := newFakeRex()
 	dir := t.TempDir()
 	writeFinished(t, dir)
-	close(f.exit)
-	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
-	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", FinishDir: dir, KeepOpen: true})
-	if err != nil || res.Closed || f.count("kill") != 0 {
-		t.Fatalf("Run = %+v, %v; closed with CloseAfter unset", res, err)
+	now := time.Unix(0, 0)
+	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond, Now: func() time.Time { return now }}
+	res, err := r.Run(t.Context(), RunRequest{Label: "x", Image: "img", FinishDir: dir})
+	if err != nil || !res.Closed {
+		t.Fatalf("Run = %+v, %v; want closed with no time passed", res, err)
+	}
+	if slices.Contains(f.calls[0], "--keep-open") {
+		t.Errorf("rex new = %q, want no --keep-open", f.calls[0])
 	}
 }
 
@@ -787,7 +800,7 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		ctx      context.Context
-		keepOpen bool
+		keepOpen time.Duration
 		sessions string
 		lsErr    error
 		// out is what rex wait prints, and took how long it waits.
@@ -798,13 +811,13 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 		kill, want bool
 	}{
 		{name: "session closed after the run", kill: true, want: true},
-		{name: "session closed by a person", keepOpen: true, sessions: gone, want: true},
-		{name: "session kept open", keepOpen: true, sessions: open},
-		{name: "sessions can't be listed", keepOpen: true, lsErr: errors.New("no server")},
-		{name: "agent exited", keepOpen: true, sessions: open, out: `{"exit_code":1}`, want: true},
-		{name: "agent exited as time ran out", keepOpen: true, sessions: open, out: `{"exit_code":1}`, took: time.Hour, want: true},
-		{name: "ttl reached", keepOpen: true, sessions: open, took: time.Hour, kill: true, want: true},
-		{name: "context expired", ctx: expired, keepOpen: true, sessions: open, kill: true, want: true},
+		{name: "session closed by a person", keepOpen: time.Minute, sessions: gone, want: true},
+		{name: "session kept open", keepOpen: time.Minute, sessions: open},
+		{name: "sessions can't be listed", keepOpen: time.Minute, lsErr: errors.New("no server")},
+		{name: "agent exited", keepOpen: time.Minute, sessions: open, out: `{"exit_code":1}`, want: true},
+		{name: "agent exited as time ran out", keepOpen: time.Minute, sessions: open, out: `{"exit_code":1}`, took: time.Hour, want: true},
+		{name: "ttl reached", keepOpen: time.Minute, sessions: open, took: time.Hour, kill: true, want: true},
+		{name: "context expired", ctx: expired, keepOpen: time.Minute, sessions: open, kill: true, want: true},
 		{name: "hl-agentd stops", ctx: canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -854,7 +867,7 @@ func TestRexKrunRunnerRemovesContainerOfFinishedAgent(t *testing.T) {
 	stop := make(chan struct{})
 	close(stop)
 	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond}
-	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: true, Close: stop, ContainerName: "hl-agents_x"})
+	res, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: time.Minute, Close: stop, ContainerName: "hl-agents_x"})
 	if err != nil || !res.Closed {
 		t.Fatalf("Run = %+v, %v; want closed", res, err)
 	}
