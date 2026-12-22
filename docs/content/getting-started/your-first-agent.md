@@ -102,8 +102,8 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl agents
 ```
 
 ```text
-AGENT   QUOTA  RUNNING  SCHEDULE  REPOS
-claude  0/10   false    -         example/app
+AGENT   CLI     MODEL  QUOTA  RUNNING  PAUSED  SCHEDULE  REPOS
+claude  claude  -      0/10   false    -       -         example/app
 ```
 
 Then start a run:
@@ -128,8 +128,8 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl runs
 ```
 
 ```text
-LABEL      AGENT   REPO         STATUS   EXIT  SESSION  ERROR
-first-run  claude  example/app  running  0
+LABEL      AGENT   MODEL  REPO         STATUS   EXIT  SESSION  ERROR
+first-run  claude  -      example/app  running  0
 ```
 
 The `SESSION` column stays empty until the run is finished. Use the label to find the session.
@@ -152,8 +152,8 @@ The `SESSION` column stays empty until the run is finished. Use the label to fin
 List the runs again. The status is now `succeeded`, or `failed` if the agent exited with an error:
 
 ```text
-LABEL      AGENT   REPO         STATUS     EXIT  SESSION                                       ERROR
-first-run  claude  example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
+LABEL      AGENT   MODEL  REPO         STATUS     EXIT  SESSION                                       ERROR
+first-run  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
 ```
 
 The session stays open after the agent exits, so you can still read its output in Rex. When you don't need it any more, end it on the host:

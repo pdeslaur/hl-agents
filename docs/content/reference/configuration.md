@@ -42,7 +42,7 @@ hosts: srv01: {
 Run `hl check` to validate a spec. It rejects fields that don't exist and values of the wrong type.
 
 > [!NOTE]
-> This page describes the `main` branch. Fields and behavior newer than v0.2.0, the latest release, are marked.
+> These docs describe the `main` branch, which can be ahead of the latest release. The [changelog](https://github.com/pdeslaur/hl-agents/blob/main/CHANGELOG.md) lists what each release added.
 
 ## `#Fleet`
 
@@ -62,7 +62,7 @@ The settings for a host. All of them are optional.
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`](#agent) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
 | `dispatcher` | [artifact](#artifacts) | None | A release archive to install `hl-agentd` and `hl-agentctl` from |
-| `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/transcripts" >}}), counted from when the run started. Newer than v0.2.0. |
+| `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/transcripts" >}}), counted from when the run started. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
 
@@ -103,31 +103,31 @@ An agent and the limits on its runs. Only `image` is always required.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
-| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, its `command` must not pass `--settings` when `questionIdentity` is set, and its `usageLimit` must use plan `"google"`. Newer than v0.2.0. |
-| `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. Newer than v0.2.0. |
+| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, its `command` must not pass `--settings` when `questionIdentity` is set, and its `usageLimit` must use plan `"google"`. |
+| `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
 | `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. It [doesn't stop the microVM]({{< relref "/guides/schedules-and-quotas#time-limit" >}}). |
 | `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day |
-| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}) found by `trigger`. Newer than v0.2.0. |
-| `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. Newer than v0.2.0. |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}) found by `trigger`. |
+| `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. |
 | `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
-| `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long the agent stays [finished]({{< relref "/guides/finished-runs" >}}) before `hl-agentd` closes its session. `"off"` leaves it open. Newer than v0.2.0. |
+| `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long the agent stays [finished]({{< relref "/guides/finished-runs" >}}) before `hl-agentd` closes its session. `"off"` leaves it open. |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
-| `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). Newer than v0.2.0. |
+| `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |
-| `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/guides/questions" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. `hl-agentd` gives the agent an `ask_question` tool, served in the microVM from its own binary, and adds when to ask to its prompt. Newer than v0.2.0. |
-| `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns issue reconciliation off | The name of the octo-sts trust policy that `hl-agentd` uses to list open managed issues and reconcile an audit agent's [findings]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}) into GitHub issues after exit. Its token stays on the host. It needs a `githubPaths` trigger. Newer than v0.3.0. |
-| `issues` | [`#Issues`](#issues) | None | Settings for GitHub issues filed from audit findings. Needs `issuesIdentity` and a `githubPaths` trigger. Newer than v0.3.0. |
+| `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/guides/questions" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. `hl-agentd` gives the agent an `ask_question` tool, served in the microVM from its own binary, and adds when to ask to its prompt. |
+| `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns issue reconciliation off | The name of the octo-sts trust policy that `hl-agentd` uses to list open managed issues and reconcile an audit agent's [findings]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}) into GitHub issues after exit. Its token stays on the host. It needs a `githubPaths` trigger. |
+| `issues` | [`#Issues`](#issues) | None | Settings for GitHub issues filed from audit findings. Needs `issuesIdentity` and a `githubPaths` trigger. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [automatic runs]({{< relref "/guides/schedules-and-quotas" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
 | `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
-| `skills` | map of skill name to a map of file name to text | None | [Skills]({{< relref "/guides/skills" >}}) that the agent can use, mounted read-only where `cli` reads them: `/root/.claude/skills/<name>` for Claude Code, `/root/.gemini/antigravity-cli/skills/<name>` for `agy`. Each needs a `SKILL.md`, names must be plain, and a skill holds at most 256 KiB. Newer than v0.3.0. |
+| `skills` | map of skill name to a map of file name to text | None | [Skills]({{< relref "/guides/skills" >}}) that the agent can use, mounted read-only where `cli` reads them: `/root/.claude/skills/<name>` for Claude Code, `/root/.gemini/antigravity-cli/skills/<name>` for `agy`. Each needs a `SKILL.md`, names must be plain, and a skill holds at most 256 KiB. |
 
 **`hl check` doesn't validate durations.** With an invalid `ttl`, `hl-agentd` uses 30 minutes. With an invalid `closeAfter`, it uses 2 minutes. With an invalid `schedule`, the agent never runs on its own.
 
-**`prompt` is added to the end of `command`, as one argument.** Runs that you start with `hl-agentctl run` don't use it. See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the fields it can use. In v0.2.0, `hl-agentd` adds `-p` before the prompt itself, so leave `-p` out of `command` there.
+**`prompt` is added to the end of `command`, as one argument.** Runs that you start with `hl-agentctl run` don't use it. See [Write the prompt]({{< relref "/guides/github-issues#write-the-prompt" >}}) for the fields it can use.
 
 ### Models
 
@@ -155,11 +155,11 @@ agents: "claude-on-agy": {
 
 **Set the model in one place.** `hl check` fails if `command` has `--model` too, and `hl-agentd` refuses a run whose own command has it. Without `model`, the CLI chooses, and that default can change; for an `agy` agent with a Google [`usageLimit`](#usagelimit), leaving `model` unset checks every quota group so whichever is fullest decides.
 
-**You can also deploy an agent on its own.** [`agent.#Agent`](https://github.com/pdeslaur/hl-agents/blob/main/modules/agent/agent.cue) takes the same fields, and you apply it with `hl agent apply`. This is newer than v0.2.0.
+**You can also deploy an agent on its own.** [`agent.#Agent`](https://github.com/pdeslaur/hl-agents/blob/main/modules/agent/agent.cue) takes the same fields, and you apply it with `hl agent apply`.
 
 ## `#Issues`
 
-How `hl-agentd` files and reconciles GitHub issues for an audit agent's findings. Needs `issuesIdentity` and a `githubPaths` trigger. Newer than v0.3.0.
+How `hl-agentd` files and reconciles GitHub issues for an audit agent's findings. Needs `issuesIdentity` and a `githubPaths` trigger.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -172,7 +172,7 @@ How much of a model subscription can be used before the agent stops starting run
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `plan` | `"claude"` or `"google"` | *required* | The subscription the agent runs on. `"claude"` needs `cli: "claude"`, and each run reports the plan's usage. `"google"` needs `cli: "agy"`, and `hl-agentd` checks the plan's usage in a short microVM before each run. `"google"` is newer than v0.3.0. |
+| `plan` | `"claude"` or `"google"` | *required* | The subscription the agent runs on. `"claude"` needs `cli: "claude"`, and each run reports the plan's usage. `"google"` needs `cli: "agy"`, and `hl-agentd` checks the plan's usage in a short microVM before each run. |
 | `maxPercent` | int, 1 to 100 | *required* | No run starts once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
 
 ## `#OAuthMount`
@@ -195,12 +195,12 @@ Where `hl-agentd` looks for work before it starts a run. Set one of `githubIssue
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | None | Which GitHub issues to work on |
-| `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Which repository directory paths to walk in rotation. Newer than v0.3.0. |
-| `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Which open pull requests to watch for CI failures, merge conflicts, unresolved review threads, or conversation comments. Newer than v0.5.0. |
+| `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Which repository directory paths to walk in rotation. |
+| `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Which open pull requests to watch for CI failures, merge conflicts, unresolved review threads, or conversation comments. |
 
 ## `#GitHubPRsTrigger`
 
-Which open pull requests in the agent's `repos` to watch for failed CI checks, merge conflicts, unresolved review threads, or conversation comments from trusted reviewers. [Fixing Open Pull Requests]({{< relref "/guides/github-prs" >}}) explains how `hl-agentd` filters PRs and checks CI, mergeability, review threads, and comments on the host. Newer than v0.5.0.
+Which open pull requests in the agent's `repos` to watch for failed CI checks, merge conflicts, unresolved review threads, or conversation comments from trusted reviewers. [Fixing Open Pull Requests]({{< relref "/guides/github-prs" >}}) explains how `hl-agentd` filters PRs and checks CI, mergeability, review threads, and comments on the host.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -222,7 +222,7 @@ Which open pull requests in the agent's `repos` to watch for failed CI checks, m
 
 ## `#GitHubPathsTrigger`
 
-Which directories in the agent's `repos` to walk in rotation. [Walking Repository Paths]({{< relref "/guides/github-paths" >}}) explains how `hl-agentd` expands patterns and skips unchanged paths. Newer than v0.3.0.
+Which directories in the agent's `repos` to walk in rotation. [Walking Repository Paths]({{< relref "/guides/github-paths" >}}) explains how `hl-agentd` expands patterns and skips unchanged paths.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -236,10 +236,11 @@ Which open issues in the agent's `repos` to work on. An issue must match every f
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `label` | string, not empty | None | Only pick issues with this label. In v0.2.0, it's required. |
-| `excludeLabels` | list of strings, not empty | None | Skip issues with any of these labels. Newer than v0.2.0. |
-| `authors` | list of strings, not empty | None | Only pick issues opened by one of these GitHub users. Newer than v0.2.0. |
-| `any` | list of [`#GitHubIssuesRule`](#githubissuesrule) | None | Only pick issues that match at least one of these rules. Newer than v0.2.0. |
+| `label` | string, not empty | None | Only pick issues with this label. |
+| `excludeLabels` | list of strings, not empty | None | Skip issues with any of these labels. |
+| `authors` | list of strings, not empty | None | Only pick issues opened by one of these GitHub users. |
+| `any` | list of [`#GitHubIssuesRule`](#githubissuesrule) | None | Only pick issues that match at least one of these rules. |
+| `includeBlocked` | bool | `false` | Also pick issues with open "blocked by" dependencies or open sub-issues, which are skipped otherwise |
 
 `excludeLabels`, `authors` and the rules in `any` ignore case. An empty list has no effect.
 
@@ -250,7 +251,7 @@ Which open issues in the agent's `repos` to work on. An issue must match every f
 
 ## `#GitHubIssuesRule`
 
-One of the rules in `any`. An issue must match every field you set in the rule. Rules are newer than v0.2.0.
+One of the rules in `any`. An issue must match every field you set in the rule.
 
 | Field | Type | Default | Description |
 |---|---|---|---|

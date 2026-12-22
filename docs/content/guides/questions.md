@@ -3,7 +3,7 @@ title: Questions on Issues
 weight: 6
 ---
 
-An agent that works on a GitHub issue can ask you one question on it, and wait for your answer. Use this when an agent gets stuck on a decision that's yours to make, so its question reaches you instead of staying in its terminal. This is newer than v0.2.0.
+An agent that works on a GitHub issue can ask you one question on it, and wait for your answer. Use this when an agent gets stuck on a decision that's yours to make, so its question reaches you instead of staying in its terminal.
 
 1. The agent asks one question with its `ask_question` tool, then stops.
 2. `hl-agentd` posts it on the issue, and pauses the issue.

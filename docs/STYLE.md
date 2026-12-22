@@ -15,6 +15,18 @@ Follow these rules when you write or edit a page in `docs/content/`. They're mod
 - Leave out marketing words, "simply", "just" and "easy".
 - Use placeholder names such as `srv01` and `example/app`, never real hosts.
 
+## Evergreen pages
+
+Write every page so it stays true without anyone coming back to it. Describe what hl-agents does, not how or when it changed.
+
+- Leave out version numbers and notes such as "newer than" or "since". The [changelog](../CHANGELOG.md) says which release added what.
+- Leave out words that expire: "currently", "recently", "new", "no longer supported", "coming soon".
+- Don't describe plans or missing features. State a limit as a fact, and remove it in the pull request that lifts it.
+- Link to the source of a fact that changes on its own, such as a supported version, instead of copying it.
+- When a pull request changes behavior, update every page that describes it in the same pull request.
+
+`TestDocsAreEvergreen` in [`docs_test.go`](../docs_test.go) fails on version numbers and on the most common of these words.
+
 ## Links
 
 Write internal links with `relref`, so a broken one fails the build:

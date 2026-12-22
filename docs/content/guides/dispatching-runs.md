@@ -39,7 +39,7 @@ By default, the label is the agent's name and a Unix timestamp, such as `claude-
 
 **Each run starts from the repository's default branch.** That's true even if `agent/<label>` already exists on GitHub. If you reuse a label, the new branch doesn't include the earlier commits, so GitHub can reject a normal push.
 
-**Two runs on repositories can't use the same label at the same time.** The second one fails, because the first one's clone is in the way.
+**Two runs of the same agent can't use the same label at the same time.** The second one fails, because the first one is using the clone.
 
 > [!WARNING]
 > The clone is deleted when the run ends or reaches its `ttl`. Have your agent commit and push before then.

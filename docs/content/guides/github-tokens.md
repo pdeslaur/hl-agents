@@ -89,13 +89,13 @@ Every run gets these, with or without a token:
 |---|---|
 | `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` | The address of the [egress proxy]({{< relref "/security/network-access" >}}) |
 | `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1` |
-| `IS_SANDBOX` | `1`. This is newer than v0.2.0, the latest release. |
+| `IS_SANDBOX` | `1`. |
 
 A run on an issue also gets `HL_AGENTS_QUESTION_FILE` when the agent has a [`questionIdentity`]({{< relref "/guides/questions" >}}). It names the file the agent writes its question to. The `questionIdentity` token isn't passed to the microVM.
 
 **The SPIRE socket stays on the host.** Only `hl-agentd` uses it. The microVM gets the GitHub token, not the identity it was minted with.
 
-**The token is visible on the host while the run lasts.** `hl-agentd` passes it to Podman on the command line, so it shows up in the host's process list.
+**The token isn't in the host's process list.** `hl-agentd` passes it to Podman in a temporary file that only the fleet user and root can read, and deletes the file when the run ends.
 
 ## If minting fails
 
