@@ -163,6 +163,6 @@ agents: "worker": {
 
 ## Time limit
 
-The `ttl` starts when the Rex session does, so it includes the time to pull the image. When it's reached, `hl-agentd` marks the run as `failed` with exit code 1 and deletes the clone.
+The `ttl` starts when the Rex session does, so it includes the time to pull the image. When it's reached, `hl-agentd` marks the run as `failed` with exit code 1 and deletes the clone (except for [interactive runs]({{< relref "/reference/http-api#interactive-runs" >}})).
 
-**`ttl` doesn't stop the microVM.** Only [finished runs]({{< relref "/guides/finished-runs" >}}) are closed. `ttl` limits how long `hl-agentd` waits, so an agent that hangs can outlive it. To stop the agent, end its session with `rex kill`, as shown in [Dispatching Runs]({{< relref "/guides/dispatching-runs#watch-a-run-in-rex" >}}).
+**By default, `ttl` doesn't stop the microVM.** With `keepOpen: true`, `ttl` only limits how long `hl-agentd` waits (other than [finished runs]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}})), so an agent that hangs can outlive it until you end its session with `rex kill`, as shown in [Dispatching Runs]({{< relref "/guides/dispatching-runs#watch-a-run-in-rex" >}}). With `keepOpen: false`, `hl-agentd` kills the session when `ttl` is reached.

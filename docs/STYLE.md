@@ -59,7 +59,7 @@ Write every page so it stays true without anyone coming back to it. Describe wha
 Write internal links with `relref`, so a broken one fails the build:
 
 ```markdown
-See [What's hl-agents]({{< relref "/getting-started/what-is-hl-agents" >}}).
+See [Why hl-agents]({{< relref "/learn/why-hl-agents" >}}).
 ```
 
 `relref` doesn't follow Hugo aliases. When a page moves, update every `relref` that pointed to its old path, or the Hugo build fails.

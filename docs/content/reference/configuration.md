@@ -107,12 +107,12 @@ An agent and the limits on its runs. Only `image` is always required.
 | `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run of the agent. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/dispatching-runs#choose-a-repository" >}}). |
-| `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. It [doesn't stop the microVM]({{< relref "/guides/schedules-and-quotas#time-limit" >}}). |
+| `ttl` | string, a Go duration | `"30m"` | How long `hl-agentd` waits for a run. See [Time limit]({{< relref "/guides/schedules-and-quotas#time-limit" >}}). |
 | `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day |
 | `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}) found by `trigger`. |
 | `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop starting runs once a model subscription is used beyond a percentage. |
-| `keepOpen` | bool | `true` | Keep the Rex session open after the agent exits |
-| `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long the agent stays [finished]({{< relref "/guides/finished-runs" >}}) before `hl-agentd` closes its session. `"off"` leaves it open. |
+| `keepOpen` | bool | `true` | Keep the [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) open after the agent exits. With `false`, `hl-agentd` also kills the session when `ttl` is reached. |
+| `closeAfter` | string, a Go duration or `"off"` | `"2m"` | How long Claude Code stays [finished]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) before `hl-agentd` closes its session; `"off"` leaves it open. Needs the fleet's state directory (mounted per run at `/run/hl-agents/finish`) and adds hooks to `--settings`. A Claude Code build that doesn't report background tasks to its `Stop` hook isn't closed. Not a security boundary: the agent can report finished early or never, but can only end its own run. |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
 | `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/transcripts" >}}). |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/github-tokens" >}}) for each run. It needs `spiffe: true` on the fleet. |

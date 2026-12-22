@@ -18,6 +18,9 @@
 /guides/schedules-and-quotas/
 /guides/skills/
 /guides/transcripts/
+/learn/
+/learn/how-a-run-works/
+/learn/why-hl-agents/
 /reference/
 /reference/configuration/
 /reference/hl-agentctl/

@@ -19,7 +19,7 @@ This clones `example/app`, creates the branch `agent/fix-login` and starts the `
 | Option | What it does |
 |---|---|
 | `-repo owner/name` | The repository to clone. It must be in the agent's `repos`. |
-| `-label name` | The name of the run, its Rex session and its branch |
+| `-label name` | The [label]({{< relref "/learn/how-a-run-works#label" >}}) of the run, its Rex session and its branch |
 | `-async` | Return once the run is accepted, instead of when it finishes |
 | `-- command...` | Replace the agent's command for this run |
 
@@ -32,17 +32,6 @@ Put the options after the agent's name, and the command last.
 **With several repositories, a run without `-repo` gets none.** It isn't refused. `/work` starts as an empty directory, and the run gets no GitHub token. The same happens for an agent without `repos`. Unlike a clone, this directory isn't deleted when the run ends. It stays in `/var/lib/hl-agents/worktrees/<label>`, and another run with the same label gets the files in it.
 
 **A private repository needs a GitHub token.** Without one, `hl-agentd` can only clone public repositories. See [GitHub Tokens]({{< relref "/guides/github-tokens" >}}).
-
-## Labels and branches
-
-By default, the label is the agent's name and a Unix timestamp, such as `claude-1797729120`. A label for a run on a repository can't contain spaces, `/` or `\`.
-
-**Each run starts from the repository's default branch.** That's true even if `agent/<label>` already exists on GitHub. If you reuse a label, the new branch doesn't include the earlier commits, so GitHub can reject a normal push.
-
-**Two runs of the same agent can't use the same label at the same time.** The second one fails, because the first one is using the clone.
-
-> [!WARNING]
-> The clone is deleted when the run ends or reaches its `ttl`. Have your agent commit and push before then.
 
 ## Wait for a run
 
@@ -66,9 +55,9 @@ hl-agentctl run claude -label tests -- claude -p "Run the tests and explain any 
 
 ## Watch a run in Rex
 
-Each run has its own Rex session, named after its label. Open it to watch the agent or to type into it. [Your First Agent]({{< relref "/getting-started/your-first-agent#connect-to-the-rex-server" >}}) shows how to connect.
+Open a run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), named after its label, to watch the agent or type into it. [Your First Agent]({{< relref "/getting-started/your-first-agent#connect-to-the-rex-server" >}}) shows how to connect.
 
-**Sessions stay open after the agent exits.** This lets you read the output later, but they add up. End one when you don't need it any more:
+Sessions stay open after the agent exits by default. End one when you don't need it any more:
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
@@ -77,17 +66,4 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If several sessions have the same label, use the ID from the `SESSION` column of `hl-agentctl runs`.
 
-**Set `keepOpen: false` to close sessions automatically.** The session then closes when the agent exits, and its output goes with it:
-
-```cue
-agents: "claude": {
-	image:    "ghcr.io/example/agent-claude:latest"
-	command:  ["claude"]
-	repos:    ["example/app"]
-	keepOpen: false
-}
-```
-
-**`keepOpen` only keeps the terminal.** The microVM and the clone are removed either way.
-
-**A finished agent's session is closed, whatever `keepOpen` says.** An interactive agent that's done its work is closed after [`closeAfter`]({{< relref "/guides/finished-runs" >}}), and its output goes with it.
+To close sessions automatically when the agent exits, set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). See [How a run works]({{< relref "/learn/how-a-run-works#session" >}}) for how `keepOpen` and `closeAfter` interact.
