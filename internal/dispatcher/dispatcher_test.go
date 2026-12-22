@@ -81,7 +81,7 @@ func useGitHub(s *Server, gh *githubtest.GitHub) {
 	s.IssueAPI = client
 	s.FindingsAPI = client
 	s.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-		return reconcile.SourceFor(tr, gh.HTTPClient())
+		return sourceFor(tr, gh.HTTPClient())
 	}
 }
 

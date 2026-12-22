@@ -25,6 +25,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -481,7 +482,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	resolve := s.SourceFor
 	if resolve == nil {
 		resolve = func(t *fleet.Trigger) (reconcile.Source, error) {
-			return reconcile.SourceFor(t, nil)
+			return sourceFor(t, nil)
 		}
 	}
 	src, err := resolve(agent.Trigger)
@@ -600,7 +601,7 @@ func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	var suffix string
 	if item.PR != nil {
 		g.Title = item.PR.Title
-		issue = reconcile.IssueOfBranch(item.PR.HeadRef)
+		issue = githubissues.IssueOfBranch(item.PR.HeadRef)
 		g.TitleIsFallback = issue > 0
 		suffix = fmt.Sprintf(" PR #%d", item.PR.Number)
 	}

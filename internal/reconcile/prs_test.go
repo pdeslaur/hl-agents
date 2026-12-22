@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 func boolPtr(b bool) *bool { return &b }
@@ -327,51 +326,6 @@ func TestGitHubPRsSourceNextAndPromptRender(t *testing.T) {
 	if !strings.Contains(rendered, "PR #42 (Fix bug) on agent/issue-9 -> main") ||
 		!strings.Contains(rendered, "- ci_failure <untrusted-content>test</untrusted-content> <untrusted-content>TestFoo failed</untrusted-content>") {
 		t.Errorf("unexpected rendered prompt:\n%s", rendered)
-	}
-}
-
-func TestSourceForGitHubPRs(t *testing.T) {
-	src, err := SourceFor(&fleet.Trigger{
-		GitHubPRs: &fleet.GitHubPRsTrigger{
-			BranchPrefix:  "agent/",
-			ExcludeLabels: []string{"needs-human"},
-		},
-	}, nil)
-	if err != nil {
-		t.Fatalf("SourceFor(githubPRs) error = %v", err)
-	}
-	ps, ok := src.(*GitHubPRsSource)
-	if !ok {
-		t.Fatalf("SourceFor(githubPRs) = %T, want *GitHubPRsSource", src)
-	}
-	if ps.Filter.BranchPrefix != "agent/" || !ps.Filter.SkipAssigned || ps.Filter.MaxCommits != 5 || !ps.Filter.IncludeCI || !ps.Filter.IncludeConflicts || !ps.Filter.IncludeReviews || ps.Filter.IncludeComments || len(ps.Filter.Reviewers) != 0 {
-		t.Fatalf("unexpected default filter: %+v", ps.Filter)
-	}
-
-	src2, err := SourceFor(&fleet.Trigger{
-		GitHubPRs: &fleet.GitHubPRsTrigger{
-			SkipAssigned:     boolPtr(false),
-			MaxCommits:       3,
-			IncludeCI:        boolPtr(false),
-			IncludeConflicts: boolPtr(true),
-			IncludeReviews:   boolPtr(false),
-			IncludeComments:  boolPtr(true),
-			Reviewers:        []string{"alice"},
-		},
-	}, nil)
-	if err != nil {
-		t.Fatalf("SourceFor(explicit) error = %v", err)
-	}
-	ps2 := src2.(*GitHubPRsSource)
-	if ps2.Filter.SkipAssigned || ps2.Filter.MaxCommits != 3 || ps2.Filter.IncludeCI || !ps2.Filter.IncludeConflicts || ps2.Filter.IncludeReviews || !ps2.Filter.IncludeComments || len(ps2.Filter.Reviewers) != 1 || ps2.Filter.Reviewers[0] != "alice" {
-		t.Fatalf("unexpected explicit filter: %+v", ps2.Filter)
-	}
-
-	if _, err := SourceFor(&fleet.Trigger{
-		GitHubIssues: &fleet.GitHubIssuesTrigger{},
-		GitHubPRs:    &fleet.GitHubPRsTrigger{},
-	}, nil); err == nil {
-		t.Fatal("expected error when both githubIssues and githubPRs are set")
 	}
 }
 

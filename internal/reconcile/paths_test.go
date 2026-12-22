@@ -8,13 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 func TestExpandPaths(t *testing.T) {
@@ -362,25 +360,5 @@ func TestGitHubPathsSourceStateWithoutCommits(t *testing.T) {
 		if got := item.Data.(*PathWork); !reflect.DeepEqual(*got, want) {
 			t.Errorf("changed %s: Data = %+v, want %+v", want.Path, *got, want)
 		}
-	}
-}
-
-func TestSourceForGitHubPaths(t *testing.T) {
-	src, err := SourceFor(&fleet.Trigger{
-		GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}},
-	}, nil)
-	if err != nil {
-		t.Fatalf("SourceFor(githubPaths) error = %v", err)
-	}
-	ps, ok := src.(*GitHubPathsSource)
-	if !ok || !slices.Equal(ps.Paths, []string{"internal/*"}) {
-		t.Fatalf("SourceFor(githubPaths) = %#v", src)
-	}
-
-	if _, err := SourceFor(&fleet.Trigger{
-		GitHubIssues: &fleet.GitHubIssuesTrigger{},
-		GitHubPaths:  &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}},
-	}, nil); err == nil {
-		t.Fatal("expected error when both githubIssues and githubPaths are set")
 	}
 }
