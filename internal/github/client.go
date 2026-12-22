@@ -1,4 +1,9 @@
-// Package github sends REST and GraphQL requests to the GitHub API.
+// Package github is the one place that talks to GitHub's API. It has a method
+// per operation, built on go-github, and returns small types of its own, so
+// that no other package depends on the library. It only makes the calls: what
+// needs work, whom to trust and what to write is up to its callers.
+//
+// Do and GraphQL send requests that have no method of their own.
 package github
 
 import (
@@ -17,6 +22,7 @@ import (
 const DefaultAPIURL = "https://api.github.com"
 
 const (
+	userAgent         = "hl-agents"
 	defaultTimeout    = 15 * time.Second
 	maxErrorBodyBytes = 1024
 	maxDiscardBytes   = 1 << 20
@@ -52,8 +58,8 @@ func (e *StatusError) Is(target error) bool {
 		(e.StatusCode == http.StatusNotFound || e.StatusCode == http.StatusGone)
 }
 
-// Client sends REST and GraphQL requests to GitHub. A zero Client uses
-// DefaultAPIURL and a 15 second timeout.
+// Client calls GitHub's API. Every call takes the token to use. A zero Client
+// uses DefaultAPIURL and a 15 second timeout.
 type Client struct {
 	APIURL     string
 	HTTPClient *http.Client
@@ -70,12 +76,7 @@ func (c *Client) Do(ctx context.Context, method, path, token string, in, out any
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		return &StatusError{
-			StatusCode: resp.StatusCode,
-			Status:     resp.Status,
-			Body:       strings.TrimSpace(string(msg)),
-		}
+		return statusError(resp)
 	}
 	if out == nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDiscardBytes))
@@ -149,7 +150,7 @@ func (c *Client) send(ctx context.Context, method, path, token string, in any) (
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "hl-agents")
+	req.Header.Set("User-Agent", userAgent)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

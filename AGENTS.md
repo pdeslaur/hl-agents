@@ -20,6 +20,7 @@ If you changed `docs/`, also run `hugo --gc --minify` in that folder.
 - Prefer the simple solution over the clever one, and match the style of the surrounding file.
 - Search for an existing helper before you write one.
 - Change only what the task needs. Mention other problems in the pull request instead of fixing them.
+- GitHub API calls go in `internal/github`, one method per operation, and only that package imports go-github. Other packages ask it for what they need and make the decisions.
 
 ## Comments
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
@@ -63,8 +64,8 @@ func Chosen(answer string, options []string) string {
 // the comment with id askedID at askedAt, or nil. An answer must start with
 // /answer, come from the repository's owner, a member of its organization or
 // a collaborator, and be posted after the question.
-func FindAnswer(comments []Comment, askedID int64, askedAt time.Time) *Comment {
-	var best *Comment
+func FindAnswer(comments []github.Comment, askedID int64, askedAt time.Time) *github.Comment {
+	var best *github.Comment
 	for i := range comments {
 		c := &comments[i]
 		if c.ID <= askedID || c.CreatedAt.Before(askedAt) {

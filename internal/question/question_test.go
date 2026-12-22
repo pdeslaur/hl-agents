@@ -1,11 +1,7 @@
 package question
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -258,7 +254,7 @@ func TestParseAnswer(t *testing.T) {
 
 func TestFindAnswer(t *testing.T) {
 	asked := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	comments := []Comment{
+	comments := []github.Comment{
 		{ID: 5, Body: "/answer too early", AuthorAssociation: "OWNER", CreatedAt: asked.Add(-time.Minute)},
 		{ID: 11, Body: "/answer from a stranger", AuthorAssociation: "NONE", CreatedAt: asked.Add(time.Minute)},
 		{ID: 12, Body: "/answer from a contributor", AuthorAssociation: "CONTRIBUTOR", CreatedAt: asked.Add(time.Minute)},
@@ -410,64 +406,6 @@ func TestStoreLoadsCurrentFormat(t *testing.T) {
 		got.CommentID != 99 || got.CommentURL != "https://github.com/o/r/issues/7#issuecomment-99" {
 		t.Fatalf("loaded question = %+v", got)
 	}
-}
-
-func TestGitHub(t *testing.T) {
-	var gotBody map[string]string
-	var gotAuth []string
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /repos/o/r/issues/7/comments", func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = append(gotAuth, r.Header.Get("Authorization"))
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"id":10,"html_url":"u10","body":"b","created_at":"2026-12-01T10:00:00Z","user":{"login":"bot"},"author_association":"NONE"}`))
-	})
-	mux.HandleFunc("GET /repos/o/r/issues/7/comments", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("since") != "2026-12-01T10:00:00Z" {
-			t.Errorf("since = %q", r.URL.Query().Get("since"))
-		}
-		_, _ = w.Write([]byte(`[{"id":11,"body":"/answer 1","author_association":"OWNER","user":{"login":"me"}}]`))
-	})
-	mux.HandleFunc("GET /repos/o/r/issues/comments/10", func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "Not Found", http.StatusNotFound)
-	})
-	mux.HandleFunc("GET /repos/o/r/issues/7", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"state":"open","body":"x"}`))
-	})
-	mux.HandleFunc("PATCH /repos/o/r/issues/7", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		_, _ = w.Write([]byte(`{}`))
-	})
-	g := &GitHub{Client: &github.Client{APIURL: "https://api.example", HTTPClient: &http.Client{Transport: muxTransport{mux}}}}
-	ctx := context.Background()
-
-	c, err := g.CreateComment(ctx, "tok", "o/r", 7, "hello")
-	if err != nil || c.ID != 10 || gotBody["body"] != "hello" || gotAuth[0] != "Bearer tok" {
-		t.Fatalf("CreateComment() = %+v, %v, body %v", c, err, gotBody)
-	}
-	cs, err := g.ListComments(ctx, "tok", "o/r", 7, c.CreatedAt)
-	if err != nil || len(cs) != 1 || cs[0].AuthorAssociation != "OWNER" || cs[0].Author != "me" {
-		t.Fatalf("ListComments() = %+v, %v", cs, err)
-	}
-	if _, err := g.GetComment(ctx, "tok", "o/r", 10); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("GetComment() err = %v, want ErrNotFound", err)
-	}
-	iss, err := g.GetIssue(ctx, "tok", "o/r", 7)
-	if err != nil || iss.State != "open" || iss.Body != "x" {
-		t.Fatalf("GetIssue() = %+v, %v", iss, err)
-	}
-	if err := g.UpdateIssueBody(ctx, "tok", "o/r", 7, "new"); err != nil || gotBody["body"] != "new" {
-		t.Fatalf("UpdateIssueBody() = %v, body %v", err, gotBody)
-	}
-}
-
-// muxTransport serves requests with a handler, without a network.
-type muxTransport struct{ h http.Handler }
-
-func (m muxTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	rec := httptest.NewRecorder()
-	m.h.ServeHTTP(rec, r)
-	return rec.Result(), nil
 }
 
 func TestInstructions(t *testing.T) {

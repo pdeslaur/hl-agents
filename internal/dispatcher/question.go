@@ -11,6 +11,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -49,7 +50,7 @@ func (s *Server) issueAPI() question.API {
 	if s.IssueAPI != nil {
 		return s.IssueAPI
 	}
-	return &question.GitHub{}
+	return &github.Client{}
 }
 
 func (s *Server) questionToken(ctx context.Context, agent fleet.Agent, repo string) (string, error) {
@@ -265,7 +266,7 @@ func (s *Server) tryPost(ctx context.Context, agent fleet.Agent, q *question.Que
 		return err
 	}
 	api := s.issueAPI()
-	var c *question.Comment
+	var c *github.Comment
 	if q.FailedPosts > 0 {
 		// The last attempt may have posted the comment and failed after.
 		comments, err := api.ListComments(ctx, tok, q.Repo, q.Issue, q.CreatedAt)

@@ -3,7 +3,6 @@ package findings
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -68,16 +67,14 @@ func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func (f *fakeGitHub) reconciler() *Reconciler {
 	return &Reconciler{
-		API: &GitHub{
-			Client: &github.Client{
-				APIURL: "https://api.github.test",
-				HTTPClient: &http.Client{
-					Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-						rec := httptest.NewRecorder()
-						f.handle(rec, r)
-						return rec.Result(), nil
-					}),
-				},
+		API: &github.Client{
+			APIURL: "https://api.github.test",
+			HTTPClient: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					rec := httptest.NewRecorder()
+					f.handle(rec, r)
+					return rec.Result(), nil
+				}),
 			},
 		},
 	}
@@ -193,6 +190,13 @@ func (f *fakeGitHub) handleListIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	end := min(start+perPage, len(matched))
+	if end < len(matched) {
+		next := *r.URL
+		q := next.Query()
+		q.Set("page", strconv.Itoa(page+1))
+		next.RawQuery = q.Encode()
+		w.Header().Set("Link", fmt.Sprintf(`<%s>; rel="next"`, next.String()))
+	}
 	out := make([]map[string]any, 0, end-start)
 	for _, iss := range matched[start:end] {
 		out = append(out, f.encodeIssue(iss))
@@ -787,47 +791,4 @@ func TestReconcilePagination(t *testing.T) {
 	if gh.writeCalls != 0 {
 		t.Fatalf("writeCalls = %d, want 0", gh.writeCalls)
 	}
-}
-
-func TestEnsureLabel422(t *testing.T) {
-	newClient := func(postBody string) *GitHub {
-		return &GitHub{
-			Client: &github.Client{
-				APIURL: "https://api.github.test",
-				HTTPClient: &http.Client{
-					Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-						rec := httptest.NewRecorder()
-						switch {
-						case r.Method == http.MethodGet && strings.HasPrefix(r.URL.EscapedPath(), "/repos/o/r/labels/"):
-							http.Error(rec, `{"message":"Not Found"}`, http.StatusNotFound)
-						case r.Method == http.MethodPost && r.URL.EscapedPath() == "/repos/o/r/labels":
-							http.Error(rec, postBody, http.StatusUnprocessableEntity)
-						default:
-							http.Error(rec, "unexpected request", http.StatusInternalServerError)
-						}
-						return rec.Result(), nil
-					}),
-				},
-			},
-		}
-	}
-
-	t.Run("already_exists is not an error", func(t *testing.T) {
-		gh := newClient(`{"message":"Validation Failed","errors":[{"resource":"Label","code":"already_exists","field":"name"}]}`)
-		if err := gh.EnsureLabel(context.Background(), "tok", "o/r", "hl:auditor:pkg/a", managedLabelColor, managedLabelDesc); err != nil {
-			t.Fatalf("EnsureLabel() err = %v, want nil", err)
-		}
-	})
-
-	t.Run("other 422 returns error", func(t *testing.T) {
-		gh := newClient(`{"message":"Validation Failed","errors":[{"resource":"Label","code":"invalid","field":"color"}]}`)
-		err := gh.EnsureLabel(context.Background(), "tok", "o/r", "hl:auditor:pkg/a", "not-a-color", managedLabelDesc)
-		if err == nil {
-			t.Fatal("EnsureLabel() err = nil, want error")
-		}
-		var statusErr *github.StatusError
-		if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusUnprocessableEntity {
-			t.Fatalf("EnsureLabel() err = %v, want *github.StatusError with status 422", err)
-		}
-	})
 }
