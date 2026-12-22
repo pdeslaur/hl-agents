@@ -77,7 +77,6 @@ func TestRexKrunRunner(t *testing.T) {
 			},
 		},
 		ExtraEnv: map[string]string{
-			"HL_AGENTS_QUESTION_FILE": "/run/hl-agents/question/question.md",
 			"HL_AGENTS_FINDINGS_FILE": "/run/hl-agents/findings/findings.json",
 		},
 	})
@@ -117,13 +116,8 @@ func TestRexKrunRunner(t *testing.T) {
 			t.Errorf("rex new args missing %q: %v", want, newCall)
 		}
 	}
-	for _, want := range []string{
-		"HL_AGENTS_QUESTION_FILE=/run/hl-agents/question/question.md\n",
-		"HL_AGENTS_FINDINGS_FILE=/run/hl-agents/findings/findings.json\n",
-	} {
-		if !strings.Contains(envContent, want) {
-			t.Errorf("env file missing %q: %q", want, envContent)
-		}
+	if want := "HL_AGENTS_FINDINGS_FILE=/run/hl-agents/findings/findings.json\n"; !strings.Contains(envContent, want) {
+		t.Errorf("env file missing %q: %q", want, envContent)
 	}
 
 	if slices.Contains(newCall, "--entrypoint") {

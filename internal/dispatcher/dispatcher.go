@@ -1054,10 +1054,6 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			GuestPath: question.GuestDir,
 			Relabel:   runner.RelabelPrivate,
 		})
-		if extraEnv == nil {
-			extraEnv = map[string]string{}
-		}
-		extraEnv[question.EnvVar] = question.GuestFile
 	}
 	if findingsDir != "" {
 		mounts = append(mounts, runner.Mount{
