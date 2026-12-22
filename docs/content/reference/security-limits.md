@@ -10,16 +10,16 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | Resource | Access |
 |---|---|
 | The clone at `/work` | Read and write. Fresh copy, deleted after the run, except interactive runs keep it for 7 days after last use and runs with no repository keep their `/work` folder. See [Clone]({{< relref "/learn/how-a-run-works#clone" >}}). |
-| The file mounted with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}) | Read only |
+| The file mounted with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}) | Read only |
 | Its own [transcript]({{< relref "/guides/read-a-past-run" >}}) folder | Read and write. Kept after the run. Includes earlier runs of an interactive session when resumed. |
 | Other runs' transcripts | Not mounted |
-| The usage folder, with [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}) on the `claude` plan | Read and write. Shared by every agent on that plan. |
+| The usage folder, with [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}) on the `claude` plan | Read and write. Shared by every agent on that plan. |
 | Its own question folder, with [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) on an issue run | Read and write. What it writes there can be posted on its issue. Deleted after the run. |
 | The `questionIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own findings folder, with [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) on a `githubPaths` run | Read and write. What it writes there can be filed, updated or closed as GitHub issues. Deleted after the run. |
 | The `issuesIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own finish folder, except for interactive runs | Read and write. Signals a finished turn. Deleted after the run. |
-| [Skills]({{< relref "/reference/configuration#skills" >}}), CLI config files and the `ask_question` tool | Read only |
+| [Skills]({{< relref "/reference/agent#skills" >}}), CLI config files and the `ask_question` tool | Read only |
 | The GitHub token, with [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}) | Full use, until it expires |
 | The public internet | Open by default, through `hl-agents-proxy` |
 | Private, loopback, link-local, multicast, Tailscale and unspecified addresses | Blocked by the proxy |
@@ -81,9 +81,9 @@ The proxy always refuses these addresses, for every agent:
 
 ## Files, runs and host
 
-**Read only doesn't mean secret.** An agent can't change the file you mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}), but it can read it and send it somewhere.
+**Read only doesn't mean secret.** An agent can't change the file you mount with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}), but it can read it and send it somewhere.
 
-**The `claude` usage folder is shared.** With [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}) on the `claude` plan, the usage folder is mounted read and write for every agent on that plan, so one agent can change the report that decides whether the others may run.
+**The `claude` usage folder is shared.** With [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}) on the `claude` plan, the usage folder is mounted read and write for every agent on that plan, so one agent can change the report that decides whether the others may run.
 
 **Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
 

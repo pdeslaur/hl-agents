@@ -46,7 +46,9 @@
 /reconcilers/questions-and-answers/
 /reconcilers/repository-paths/
 /reference/
+/reference/agent/
 /reference/configuration/
+/reference/fleet/
 /reference/guest-files-and-variables/
 /reference/hl-agentctl/
 /reference/http-api/

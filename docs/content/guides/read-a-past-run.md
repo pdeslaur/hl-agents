@@ -36,13 +36,13 @@ sudo -u agents ls /var/lib/hl-agents/state/transcripts/issue-worker/issue-18_202
 
 **`hl-agentd` keeps run records in memory.** After a restart, `GET /runs` no longer lists runs that had ended, but their transcript folders stay on disk; find them by agent, label and start time.
 
-**Only what the agent writes to `transcriptPath` is kept.** By default, `hl-agentd` mounts `/root/.claude/projects` for Claude Code and `/root/.gemini/antigravity-cli/brain` for `agy`; change it with [`transcriptPath`]({{< relref "/reference/configuration#cli" >}}). The clone at `/work` and the rest of the microVM are deleted when the run ends.
+**Only what the agent writes to `transcriptPath` is kept.** By default, `hl-agentd` mounts `/root/.claude/projects` for Claude Code and `/root/.gemini/antigravity-cli/brain` for `agy`; change it with [`transcriptPath`]({{< relref "/reference/agent#cli" >}}). The clone at `/work` and the rest of the microVM are deleted when the run ends.
 
 ## Find a run's terminal logs
 
 While a run's tab is open, its terminal is in Rex; see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex" >}}).
 
-With Podman's `journald` log driver, the terminal output is also in the fleet user's journal under `containerName` (`3000` is the default [`uid`]({{< relref "/reference/configuration#fleet" >}})):
+With Podman's `journald` log driver, the terminal output is also in the fleet user's journal under `containerName` (`3000` is the default [`uid`]({{< relref "/reference/fleet#fleet" >}})):
 
 ```bash
 sudo journalctl _UID=3000 CONTAINER_NAME=hl-agents_issue-worker_issue-18_20261220T101500Z-3f2a
@@ -50,7 +50,7 @@ sudo journalctl _UID=3000 CONTAINER_NAME=hl-agents_issue-worker_issue-18_2026122
 
 ## How long transcripts are kept
 
-**Transcripts are deleted 90 days after their run started.** `hl-agentd` checks for old folders when it starts and every hour after that, never deleting an active run's folder. Change the retention with [`transcriptRetentionDays`]({{< relref "/reference/configuration#fleet" >}}).
+**Transcripts are deleted 90 days after their run started.** `hl-agentd` checks for old folders when it starts and every hour after that, never deleting an active run's folder. Change the retention with [`transcriptRetentionDays`]({{< relref "/reference/fleet#fleet" >}}).
 
 ## What transcripts contain
 

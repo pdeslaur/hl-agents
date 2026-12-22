@@ -5,7 +5,7 @@ weight: 12
 
 Close a hanging agent's Rex tab before its `ttl` does, which also removes its microVM, so it stops using compute, credentials and network access. This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) and [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
 
-Run these commands on the host (`3000` is the default [`uid`]({{< relref "/reference/configuration#fleet" >}})):
+Run these commands on the host (`3000` is the default [`uid`]({{< relref "/reference/fleet#fleet" >}})):
 
 1. Find the run's session ID with [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}):
 

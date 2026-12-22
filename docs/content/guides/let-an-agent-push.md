@@ -15,7 +15,7 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
 - **An issuer that octo-sts can reach.** Set `identity.server.jwtIssuer` to a public HTTPS address that serves your SPIRE server's OpenID Connect discovery document and keys.
 - **The octo-sts app.** [Install it](https://github.com/apps/octo-sts/installations/new) on the account or organization that owns your repositories. Give it access to those repositories and to `.github`.
 - **`git` and `gh` in the agent's image.** Git uses `gh` to sign in to GitHub.
-- **Model credentials on the host.** The agent works unattended, so it needs a file to mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
+- **Model credentials on the host.** The agent works unattended, so it needs a file to mount with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
 
 ## Turn on tokens
 
@@ -43,7 +43,7 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
 
    If the agent's `repos` have different owners, add the policy for each owner.
 
-2. In your lab, set `spiffe` on the [fleet]({{< relref "/reference/configuration#fleet" >}}) and `stsIdentity` on the [agent]({{< relref "/reference/configuration#agent" >}}). `stsIdentity` is the policy's file name without `.sts.yaml`:
+2. In your lab, set `spiffe` on the [fleet]({{< relref "/reference/fleet#fleet" >}}) and `stsIdentity` on the [agent]({{< relref "/reference/agent#agent" >}}). `stsIdentity` is the policy's file name without `.sts.yaml`:
 
    ```cue
    package lab

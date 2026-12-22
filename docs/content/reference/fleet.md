@@ -1,0 +1,92 @@
+---
+title: Fleet
+weight: 1
+---
+
+A fleet is the part of a host that runs agents. You add it to the host's modules in your `hl` spec, as `fleet.#Fleet`. Look up here the settings that all agents on the host share, and in [Agent]({{< relref "/reference/agent" >}}) those of each one.
+
+This host keeps transcripts for 30 days and has one agent:
+
+```cue
+package lab
+
+import (
+	"github.com/pdeslaur/hl"
+	"github.com/pdeslaur/hl/schema"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+hl.#Lab
+
+hosts: srv01: {
+	platform: schema.#MicroOS & {arch: "amd64"}
+	ssh: host: "srv01.example.com"
+	modules: "fleet": fleet.#Fleet & {
+		tailscaleHostname:       "srv01-rex"
+		transcriptRetentionDays: 30
+		agents: "readme-check": {
+			clis: [{
+				image:   "ghcr.io/example/agent-claude:latest"
+				command: ["claude", "-p"]
+				oauth: {
+					hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+					guestPath: "/root/.claude/.credentials.json"
+				}
+			}]
+			repos:  ["example/app"]
+			prompt: "Compare the README with the code. Print what is out of date."
+		}
+	}
+}
+```
+
+Run `hl check` to validate a spec. It rejects fields that don't exist and values of the wrong type.
+
+## `#Fleet`
+
+The settings for a host. All of them are optional.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `agents` | Map of name to [`#Agent`]({{< relref "/reference/agent#agent" >}}) | `{}` | The agents on this host |
+| `user` | string | `"agents"` | The dedicated user that runs everything, with lingering enabled. `hl` creates it. |
+| `uid` | int, 1000 or more | `3000` | The user ID and group ID of `user` |
+| `home` | string, an absolute path | `"/var/lib/hl-agents"` | The home of `user`. It holds the binaries, configuration, state, clones and the `hl-agentd.sock` socket. |
+| `network` | string | `"hl-agents"` | The name of the Podman network that the microVMs are on. The proxy's way out is a second network, `<network>-egress`. |
+| `proxyPort` | int, 1024 to 65535 | `3128` | The port that the egress proxy listens on, inside `network` |
+| `proxyImage` | [image](#images) | `"ghcr.io/pdeslaur/hl-agents/proxy:latest"` | The egress proxy's container image |
+| `tailscale` | bool | `true` | Serve Rex on your tailnet |
+| `tailscaleHostname` | string | `"<host>-agents"` | The name of the Rex server's device on your tailnet. It has no effect when `tailscale` is `false`. |
+| `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) needs it. |
+| `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
+| `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/read-a-past-run" >}}), counted from when the run started. |
+
+`#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
+
+**`hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl check` succeeds but `hl` doesn't install them. See [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
+
+**Some commands depend on `user`, `uid` and `home`.** The examples in these docs use the defaults. If you change `home`, also [tell `hl-agentctl` where the socket is]({{< relref "/reference/hl-agentctl#global-option" >}}).
+
+### Images
+
+An image is a container image reference that includes its registry, such as `ghcr.io/example/agent-claude:latest`. `hl check` rejects short names such as `agent-claude:latest`.
+
+### Artifacts
+
+`rex` is a file that `hl` downloads and checks:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `url` | string | *required* | Where to download the file |
+| `sha256` | string, 64 lowercase hex digits | *required* | The checksum of the download |
+| `extract` | string | None | The path of the file to install, inside a `.tar.gz` |
+
+The default `rex` is:
+
+```cue
+rex: {
+	url:     "https://blob.superlogical.com/download/rex/stable/fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0/rex-linux-amd64.tar.gz"
+	sha256:  "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac"
+	extract: "rex"
+}
+```

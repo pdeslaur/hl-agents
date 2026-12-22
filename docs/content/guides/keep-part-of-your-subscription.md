@@ -12,12 +12,12 @@ This guide assumes [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limi
 ## Before you start
 
 - **A host with a fleet.** See [Run your first agent]({{< relref "/quick-start/run-your-first-agent" >}}).
-- **Your Claude sign-in file on the host.** The agent mounts it with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
+- **Your Claude sign-in file on the host.** The agent mounts it with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
 - **An image where Claude Code starts without questions.** In interactive mode, it can ask you to trust `/work` and to confirm `--dangerously-skip-permissions`. Save those answers in the image, or the run waits for you until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
 
 ## Steps
 
-1. **Set [`usageLimit`]({{< relref "/reference/configuration#usagelimit" >}}) on the agent's CLI.** This agent works every 6 hours, until 60% of the plan is used:
+1. **Set [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}) on the agent's CLI.** This agent works every 6 hours, until 60% of the plan is used:
 
    ```cue
    package lab
@@ -80,7 +80,7 @@ agents: "readme-check": clis: [{
 }]
 ```
 
-Here `-p` is required, because `hl-agentd` checks the plan itself [before each run]({{< relref "/reference/configuration#how-usage-is-measured" >}}).
+Here `-p` is required, because `hl-agentd` checks the plan itself [before each run]({{< relref "/reference/agent#how-usage-is-measured" >}}).
 
 ## What the limit can miss
 

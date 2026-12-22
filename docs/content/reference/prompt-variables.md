@@ -3,7 +3,7 @@ title: Prompt variables
 weight: 4
 ---
 
-An agent's [`prompt`]({{< relref "/reference/configuration#agent" >}}) is a Go [text/template](https://pkg.go.dev/text/template). `hl-agentd` fills in its variables before each scheduled run and each `hl-agentctl reconcile`. Look up here which ones your prompt can use.
+An agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) is a Go [text/template](https://pkg.go.dev/text/template). `hl-agentd` fills in its variables before each scheduled run and each `hl-agentctl reconcile`. Look up here which ones your prompt can use.
 
 This prompt uses two variables that every prompt has and three that the GitHub issues reconciler sets:
 
@@ -113,7 +113,7 @@ The [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) reconcile
 | `.Data.TreeSHA` | The Git tree SHA of the folder |
 | `.Data.Commit` | The commit that `.Data.TreeSHA` was read from. The run's clone can be newer. |
 | `.Data.PreviousCommit` | `.Data.Commit` of the folder's last completed audit. Empty when there is none. |
-| `.Data.Prior` | The list of open findings from earlier audits, each with `.ID`, `.Title`, `.Body` and `.Path`. Empty without [`issuesIdentity`]({{< relref "/reference/configuration#agent" >}}). |
+| `.Data.Prior` | The list of open findings from earlier audits, each with `.ID`, `.Title`, `.Body` and `.Path`. Empty without [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}). |
 
 To show the agent only what changed, compare the two commits when there is a previous one:
 

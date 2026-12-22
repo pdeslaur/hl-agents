@@ -32,7 +32,7 @@ agents: "issues": {
 }
 ```
 
-`stsIdentity` mints the [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) used to poll issues and push branches; mount model credentials with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
+`stsIdentity` mints the [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) used to poll issues and push branches; mount model credentials with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
 
 > [!WARNING]
 > The issue's author can edit its title and body after you label it. `hl-agentd` reads them again at each sweep, so only label issues from people you trust with everything the agent can access, including its GitHub token.

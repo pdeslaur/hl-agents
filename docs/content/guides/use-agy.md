@@ -28,7 +28,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
    rm agy.json
    ```
 
-2. **Add the agent to your spec.** Set [`cli`]({{< relref "/reference/configuration#cli" >}}) to `"agy"`, end `command` with `-p`, and mount the token with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}):
+2. **Add the agent to your spec.** Set [`cli`]({{< relref "/reference/agent#cli" >}}) to `"agy"`, end `command` with `-p`, and mount the token with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}):
 
    ```cue
    package lab
@@ -53,7 +53,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
    }
    ```
 
-   For a Claude model on the same plan, set `model` to a name such as `"claude-opus"`. See [Models]({{< relref "/reference/configuration#models" >}}) for the names you can use.
+   For a Claude model on the same plan, set `model` to a name such as `"claude-opus"`. See [Models]({{< relref "/reference/agent#models" >}}) for the names you can use.
 
 3. **Check the spec and apply the host.**
 
@@ -70,7 +70,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
 
    Use `reconcile`, because [`hl-agentctl run` can't start an `agy` agent]({{< relref "/guides/start-a-run-by-hand#before-you-start" >}}).
 
-5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) within 2 minutes to see what `agy` printed, or set a longer [`keepOpen`]({{< relref "/reference/configuration#agent" >}}).
+5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) within 2 minutes to see what `agy` printed, or set a longer [`keepOpen`]({{< relref "/reference/agent#agent" >}}).
 
 ## Choose what `agy` can do without asking
 

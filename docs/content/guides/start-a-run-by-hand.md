@@ -11,7 +11,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}). F
 
 ## Before you start
 
-Nobody is there to sign in, so the agent needs model credentials from the host. This Claude Code agent mounts them with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}), and its image has the tools that the tests need:
+Nobody is there to sign in, so the agent needs model credentials from the host. This Claude Code agent mounts them with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}), and its image has the tools that the tests need:
 
 ```cue
 package lab
@@ -33,7 +33,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
 }
 ```
 
-**You can't start an `agy` agent this way.** It needs a prompt, and `hl-agentctl run` doesn't pass one, even with a command after `--`. The run fails, counts toward the [daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [pauses the agent's schedule]({{< relref "/learn/what-limits-a-run#pause" >}}). Set the agent's [`prompt`]({{< relref "/reference/configuration#agent" >}}) and use [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead. With a `trigger`, it only starts a run if there's work.
+**You can't start an `agy` agent this way.** It needs a prompt, and `hl-agentctl run` doesn't pass one, even with a command after `--`. The run fails, counts toward the [daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [pauses the agent's schedule]({{< relref "/learn/what-limits-a-run#pause" >}}). Set the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) and use [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead. With a `trigger`, it only starts a run if there's work.
 
 ## Steps
 
@@ -45,7 +45,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
      -- claude --dangerously-skip-permissions -p "Run the tests and explain any failure."
    ```
 
-   The command after `--` replaces the whole [`command`]({{< relref "/reference/configuration#cli" >}}) of the agent's first CLI. `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
+   The command after `--` replaces the whole [`command`]({{< relref "/reference/agent#cli" >}}) of the agent's first CLI. `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
 
    With `-async`, the command returns once the run is accepted. See [`run`]({{< relref "/reference/hl-agentctl#run" >}}) for every option.
 
@@ -67,7 +67,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
    run-tests  claude  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
    ```
 
-   `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) before [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) closes it.
+   `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) before [`keepOpen`]({{< relref "/reference/agent#agent" >}}) closes it.
 
    If it's `failed`, see [Read a past run]({{< relref "/guides/read-a-past-run" >}}).
 

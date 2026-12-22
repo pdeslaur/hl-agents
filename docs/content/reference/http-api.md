@@ -73,9 +73,9 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 
 | Field | Type | Description |
 |---|---|---|
-| `clis` | list of objects | The agent's CLIs, in order of preference, with the fields of [`#CLI`]({{< relref "/reference/configuration#cli" >}}). Those that aren't set are left out. |
-| `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's settings |
-| `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
+| `clis` | list of objects | The agent's CLIs, in order of preference, with the fields of [`#CLI`]({{< relref "/reference/agent#cli" >}}). Those that aren't set are left out. |
+| `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's settings |
+| `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `usedToday` | int | The runs started this UTC day |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
 | `paused` | object | Set while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), left out otherwise: `until`, when the pause ends; `reason`, the last run's label and error; `failures`, the runs in a row that failed before the agent started. |
@@ -132,7 +132,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `exitCode` | int | The exit code. It's `0` while the run is going. |
 | `error` | string | Why `hl-agentd` couldn't complete the run. Left out otherwise, even if the agent itself exits with an error. |
 | `startedAt` | string, a UTC time | When `hl-agentd` accepted the run |
-| `cli` | string | The `cli` of the entry in the agent's [`clis`]({{< relref "/reference/configuration#agent" >}}) that the run uses. Left out if the run started before `hl-agentd` recorded it. |
+| `cli` | string | The `cli` of the entry in the agent's [`clis`]({{< relref "/reference/agent#agent" >}}) that the run uses. Left out if the run started before `hl-agentd` recorded it. |
 | `model` | string | The `model` of that entry when the run started. Left out if it had none. |
 | `finishedAt` | string, a UTC time | When the run ended. Left out while it's going. |
 | `transcriptDir` | string | The host folder that keeps the run's [transcripts]({{< relref "/guides/read-a-past-run" >}}). |

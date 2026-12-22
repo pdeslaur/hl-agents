@@ -3,7 +3,7 @@ title: Run on a schedule
 weight: 2
 ---
 
-Set a [`schedule`]({{< relref "/reference/configuration#agent" >}}) on an agent so `hl-agentd` runs it at a fixed interval without you starting each run. This guide assumes [What starts a run]({{< relref "/learn/what-starts-a-run" >}}).
+Set a [`schedule`]({{< relref "/reference/agent#agent" >}}) on an agent so `hl-agentd` runs it at a fixed interval without you starting each run. This guide assumes [What starts a run]({{< relref "/learn/what-starts-a-run" >}}).
 
 ## 1. Set `schedule` and `prompt`
 
