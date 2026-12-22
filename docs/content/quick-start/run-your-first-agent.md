@@ -42,7 +42,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    }
    ```
 
-   Replace `srv01` (host name), `ssh.host` (SSH address), [`image`]({{< relref "/reference/configuration#cli" >}}) (container image with registry) and [`repos`]({{< relref "/reference/configuration#agent" >}}) (one public GitHub repository). See [`#Fleet`]({{< relref "/reference/configuration#fleet" >}}) for all options.
+   Replace `srv01` (host name), `ssh.host` (SSH address), [`image`]({{< relref "/reference/agent#cli" >}}) (container image with registry) and [`repos`]({{< relref "/reference/agent#agent" >}}) (one public GitHub repository). See [`#Fleet`]({{< relref "/reference/fleet#fleet" >}}) for all options.
 
 2. **Validate the spec.**
 
@@ -111,7 +111,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
 
    Open the `first-run` session on `srv01-agents` in Rex, follow Claude Code's sign-in prompts, ask `Summarize what this repository does.` and enter `/exit` when it answers. Leaving Claude Code idle for 2 minutes also closes the session and marks the run `succeeded`; see [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
 
-   An interactive sign-in lasts for one [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}). For unattended credentials, see [`#OAuthMount`]({{< relref "/reference/configuration#oauthmount" >}}); for pushing to GitHub, see [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}).
+   An interactive sign-in lasts for one [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}). For unattended credentials, see [`#OAuthMount`]({{< relref "/reference/agent#oauthmount" >}}); for pushing to GitHub, see [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}).
 
 8. **Check the result and close the session.**
 

@@ -14,8 +14,8 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude \
   -repo example/app -label fix-login
 ```
 
-1. **Accept the run.** `hl-agentd` checks that the agent may use `example/app`, picks the first of its [`clis`]({{< relref "/reference/configuration#agent" >}}) that is under its `usageLimit`, then counts the run against [`dailyCap`]({{< relref "/reference/configuration#agent" >}}). If any check fails or no CLI has room, the run is refused.
-2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) for `example/app`.
+1. **Accept the run.** `hl-agentd` checks that the agent may use `example/app`, picks the first of its [`clis`]({{< relref "/reference/agent#agent" >}}) that is under its `usageLimit`, then counts the run against [`dailyCap`]({{< relref "/reference/agent#agent" >}}). If any check fails or no CLI has room, the run is refused.
+2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/agent#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) for `example/app`.
 3. **Prepare the clone and branch.** `hl-agentd` updates a host-side bare mirror, creates the [clone](#clone) and checks out the [branch](#branch).
 4. **Open the session and microVM.** `hl-agentd` opens a [Rex session](#session) named `fix-login` that starts the [microVM](#microvm) with `/work`, proxy settings and the token, if any.
 5. **Wait for the run to end.** `hl-agentd` waits for the agent to exit, up to [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), or closes the tab of a finished Claude Code.
@@ -41,9 +41,9 @@ By default, `hl-agentd` creates `agent/<label>` from the repository's default br
 
 ## MicroVM
 
-Each run executes in its own KVM **microVM**, started from the agent's [`image`]({{< relref "/reference/configuration#cli" >}}) (pulled again if newer) in rootless Podman with `crun-krun`. It has its own kernel and routes egress through `hl-agents-proxy`. Podman removes it when the agent exits, and `hl-agentd` removes it when the tab closes during a run or the run reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
+Each run executes in its own KVM **microVM**, started from the agent's [`image`]({{< relref "/reference/agent#cli" >}}) (pulled again if newer) in rootless Podman with `crun-krun`. It has its own kernel and routes egress through `hl-agents-proxy`. Podman removes it when the agent exits, and `hl-agentd` removes it when the tab closes during a run or the run reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
 
-**Changes inside the microVM last for one run.** Anything written outside `/work` or the transcript folder — including an interactive sign-in — is removed with the microVM. Unattended agents need credentials mounted from the host with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
+**Changes inside the microVM last for one run.** Anything written outside `/work` or the transcript folder — including an interactive sign-in — is removed with the microVM. Unattended agents need credentials mounted from the host with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
 
 ## Session
 
@@ -59,7 +59,7 @@ Each run lives in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **s
 
 **A run opens in the background.** The tab you're using keeps the focus. If `hl-agentd` can't use the shared session, the run gets one of its own, named after its label.
 
-**A tab closes 2 minutes after its agent finishes, by default.** The other tabs stay open, and the session closes with its last tab. The tab's output goes with it. Set [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) to keep it open for longer, or to `"0s"` to close it right away. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab.
+**A tab closes 2 minutes after its agent finishes, by default.** The other tabs stay open, and the session closes with its last tab. The tab's output goes with it. Set [`keepOpen`]({{< relref "/reference/agent#agent" >}}) to keep it open for longer, or to `"0s"` to close it right away. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab.
 
 ### Closing finished sessions
 

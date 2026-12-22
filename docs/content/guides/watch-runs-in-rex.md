@@ -7,7 +7,7 @@ Connect Rex to a host's Rex server, open a run's tab to watch or type into an ag
 
 ## Connect to the Rex server
 
-By default, [`tailscale`]({{< relref "/reference/configuration#fleet" >}}) is `true`, so the host's Rex server joins your tailnet as its own device named `<host>-agents` (set with [`tailscaleHostname`]({{< relref "/reference/configuration#fleet" >}})). Your tailnet needs MagicDNS and HTTPS certificates turned on. You connect once, after applying the host:
+By default, [`tailscale`]({{< relref "/reference/fleet#fleet" >}}) is `true`, so the host's Rex server joins your tailnet as its own device named `<host>-agents` (set with [`tailscaleHostname`]({{< relref "/reference/fleet#fleet" >}})). Your tailnet needs MagicDNS and HTTPS certificates turned on. You connect once, after applying the host:
 
 1. On the host, get a Tailscale sign-in link and open it in your browser:
 
@@ -16,7 +16,7 @@ By default, [`tailscale`]({{< relref "/reference/configuration#fleet" >}}) is `t
      /usr/local/bin/rex server tailscale login
    ```
 
-   `3000` is the fleet's [`uid`]({{< relref "/reference/configuration#fleet" >}}). `XDG_RUNTIME_DIR` tells `rex` which server holds your runs; without it, `rex` starts a separate empty server.
+   `3000` is the fleet's [`uid`]({{< relref "/reference/fleet#fleet" >}}). `XDG_RUNTIME_DIR` tells `rex` which server holds your runs; without it, `rex` starts a separate empty server.
 
 2. In Rex for Mac, choose **Add Remote Host…** and enter `https://srv01-agents.<tailnet>.ts.net`, with your tailnet's name.
 
@@ -28,11 +28,11 @@ By default, [`tailscale`]({{< relref "/reference/configuration#fleet" >}}) is `t
 
 Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on `<host>-agents` in Rex, then the tab named after its agent. An issue's session is named after it, such as `app #118 Fix the login page`. A run you started by hand has a session named after its [label]({{< relref "/learn/how-a-run-works#label" >}}).
 
-**A tab closes once its agent has been finished for [`keepOpen`]({{< relref "/reference/configuration#agent" >}})** (2 minutes by default), output included. To read the output later, set a longer time, such as `"1h"`. See [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
+**A tab closes once its agent has been finished for [`keepOpen`]({{< relref "/reference/agent#agent" >}})** (2 minutes by default), output included. To read the output later, set a longer time, such as `"1h"`. See [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
 
 ## Close a tab
 
-To close one run's tab before [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) has passed, pass its session ID, from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}), and its agent's name. `rex` calls a tab a window:
+To close one run's tab before [`keepOpen`]({{< relref "/reference/agent#agent" >}}) has passed, pass its session ID, from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}), and its agent's name. `rex` calls a tab a window:
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \

@@ -26,10 +26,10 @@ agents: "deps": {
 |---|---|---|---|
 | By hand | [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) or [`POST /runs`]({{< relref "/reference/http-api#post-runs" >}}) | No | No |
 | Interactive session | [`hl agent run`]({{< relref "/guides/interactive-runs" >}}) | No | No |
-| Schedule | [`schedule`]({{< relref "/reference/configuration#agent" >}}) on the agent | Yes | If set |
+| Schedule | [`schedule`]({{< relref "/reference/agent#agent" >}}) on the agent | Yes | If set |
 | Manual sweep | [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) or [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) | Yes | If set |
 
-**A manual sweep does what a schedule does, right away.** Without a `trigger`, [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) starts a run using the agent's [`prompt`]({{< relref "/reference/configuration#agent" >}}). With a `trigger`, it polls for work first and only starts a run when it finds some.
+**A manual sweep does what a schedule does, right away.** Without a `trigger`, [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) starts a run using the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}). With a `trigger`, it polls for work first and only starts a run when it finds some.
 
 ## Schedules
 

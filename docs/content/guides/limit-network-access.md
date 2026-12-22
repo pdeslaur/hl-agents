@@ -16,11 +16,11 @@ This guide assumes [What an agent can reach]({{< relref "/learn/what-an-agent-ca
 
 - **A host with a fleet.** See [Run your first agent]({{< relref "/quick-start/run-your-first-agent" >}}).
 - **`npm` in the agent's image.** The agent in this guide installs packages with it.
-- **Model credentials on the host.** The agent works unattended, so it needs a file to mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
+- **Model credentials on the host.** The agent works unattended, so it needs a file to mount with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
 
 ## Limit an agent to some hosts
 
-1. In your spec, list the hosts in [`allowHosts`]({{< relref "/reference/configuration#agent" >}}). Include everything the agent needs, such as its model's API, its sign-in pages and your package registries:
+1. In your spec, list the hosts in [`allowHosts`]({{< relref "/reference/agent#agent" >}}). Include everything the agent needs, such as its model's API, its sign-in pages and your package registries:
 
    ```cue
    package lab
@@ -71,7 +71,7 @@ This guide assumes [What an agent can reach]({{< relref "/learn/what-an-agent-ca
    sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile test-runner
    ```
 
-4. When the command returns, look for refused hosts in the proxy's log (`3000` is the default [`uid`]({{< relref "/reference/configuration#fleet" >}})):
+4. When the command returns, look for refused hosts in the proxy's log (`3000` is the default [`uid`]({{< relref "/reference/fleet#fleet" >}})):
 
    ```bash
    sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \

@@ -60,7 +60,7 @@ issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed befo
 | Column | Value |
 |---|---|
 | `AGENT` | The agent's name |
-| `CLI` | The `cli` of each of the agent's [CLIs]({{< relref "/reference/configuration#cli" >}}), separated by commas |
+| `CLI` | The `cli` of each of the agent's [CLIs]({{< relref "/reference/agent#cli" >}}), separated by commas |
 | `MODEL` | The `model` of each of those CLIs, separated by commas, with `-` for one that uses its default |
 | `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |

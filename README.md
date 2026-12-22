@@ -86,7 +86,7 @@ Apply it with `hl host apply srv01`, then start a run on the host:
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude -async
 ```
 
-[Run your first agent](https://pdeslaur.github.io/hl-agents/quick-start/run-your-first-agent/) walks through a complete spec, and [Start a run by hand](https://pdeslaur.github.io/hl-agents/guides/start-a-run-by-hand/) gives an agent one task. For every option and command, see [Configuration](https://pdeslaur.github.io/hl-agents/reference/configuration/), [Triggers](https://pdeslaur.github.io/hl-agents/reference/triggers/) and the [`hl-agentctl` reference](https://pdeslaur.github.io/hl-agents/reference/hl-agentctl/).
+[Run your first agent](https://pdeslaur.github.io/hl-agents/quick-start/run-your-first-agent/) walks through a complete spec, and [Start a run by hand](https://pdeslaur.github.io/hl-agents/guides/start-a-run-by-hand/) gives an agent one task. For every option and command, see [Fleet](https://pdeslaur.github.io/hl-agents/reference/fleet/), [Agent](https://pdeslaur.github.io/hl-agents/reference/agent/), [Triggers](https://pdeslaur.github.io/hl-agents/reference/triggers/) and the [`hl-agentctl` reference](https://pdeslaur.github.io/hl-agents/reference/hl-agentctl/).
 
 ## Security Model
 

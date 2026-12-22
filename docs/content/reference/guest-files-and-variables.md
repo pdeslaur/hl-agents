@@ -7,7 +7,7 @@ weight: 5
 
 ## GitHub and proxy variables
 
-A run gets these variables when the agent has a [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}) and the run has a repository. See [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}) to set it up.
+A run gets these variables when the agent has a [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) and the run has a repository. See [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}) to set it up.
 
 | Variable | Value |
 |---|---|
@@ -28,7 +28,7 @@ Every run gets these, with or without a token:
 
 ## `ask_question`
 
-When [`questionIdentity`]({{< relref "/reference/configuration#agent" >}}) is set on an agent with a `githubIssues` trigger, `hl-agentd` gives each issue run the `ask_question` MCP tool. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}) for how questions work end to end.
+When [`questionIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubIssues` trigger, `hl-agentd` gives each issue run the `ask_question` MCP tool. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}) for how questions work end to end.
 
 ### How the tool is served
 
@@ -109,7 +109,7 @@ If posting a question comment fails, `hl-agentd` keeps the question and retries 
 
 ## `HL_AGENTS_FINDINGS_FILE`
 
-Set on `githubPaths` runs when [`issuesIdentity`]({{< relref "/reference/configuration#agent" >}}) is configured. Its value is `/run/hl-agents/findings/findings.json`. See [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) for how audit findings are reconciled into GitHub issues.
+Set on `githubPaths` runs when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is configured. Its value is `/run/hl-agents/findings/findings.json`. See [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) for how audit findings are reconciled into GitHub issues.
 
 Without `issuesIdentity`, `hl-agentd` does not mount `/run/hl-agents/findings` and does not set `HL_AGENTS_FINDINGS_FILE`. The `issuesIdentity` token is never passed to the microVM.
 

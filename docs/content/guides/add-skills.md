@@ -12,7 +12,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}).
 ## Before you start
 
 - **A host with a fleet.** See [Run your first agent]({{< relref "/quick-start/run-your-first-agent" >}}).
-- **Model credentials on the host.** The agent in this guide works unattended, so it needs a file to mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
+- **Model credentials on the host.** The agent in this guide works unattended, so it needs a file to mount with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
 
 ## Add a skill
 
@@ -41,7 +41,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}).
    > [!WARNING]
    > A skill is an instruction to the agent. Review a change to it like a change to code, and keep secrets out: the agent can read it, and so can everyone who can read your spec or the fleet's `config/` folder.
 
-2. In `lab.cue`, load the folder with `@embed` and give it to the agent with [`skills`]({{< relref "/reference/configuration#skills" >}}):
+2. In `lab.cue`, load the folder with `@embed` and give it to the agent with [`skills`]({{< relref "/reference/agent#skills" >}}):
 
    ```cue
    @extern(embed)
@@ -114,4 +114,4 @@ Each skill is a read-only folder in the microVM, where the agent's `cli` looks f
 
 If a skill is missing, check that its files are directly in `skills/<name>/`. The glob leaves out files in deeper folders, and `hl check` doesn't report them.
 
-For the limits on names and size, and when a change reaches a run, see [Skills]({{< relref "/reference/configuration#skills" >}}) in the configuration reference.
+For the limits on names and size, and when a change reaches a run, see [Skills]({{< relref "/reference/agent#skills" >}}) in the agent reference.

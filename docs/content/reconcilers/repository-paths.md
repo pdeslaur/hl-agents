@@ -40,7 +40,7 @@ agents: "code-audit": {
 }
 ```
 
-`stsIdentity` mints the [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) used to read repository trees and clone code (read-only is enough, or omit it for public repositories); mount model credentials with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}). Filing issues is off by default: set `issuesIdentity` to a separate trust policy with `issues: write`. Its token stays on the host and never enters the microVM.
+`stsIdentity` mints the [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) used to read repository trees and clone code (read-only is enough, or omit it for public repositories); mount model credentials with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}). Filing issues is off by default: set `issuesIdentity` to a separate trust policy with `issues: write`. Its token stays on the host and never enters the microVM.
 
 `hl-agentd` doesn't tell the agent the findings format, so include the JSON shape and ask it to reuse earlier `id`s in `prompt`. `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
 
@@ -76,7 +76,7 @@ Filed issues carry the managed label `hl:<agent>:<path>` (shortened with a hash 
 
 ## Reference
 
-- [`#GitHubPathsTrigger`]({{< relref "/reference/triggers#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/configuration#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
+- [`#GitHubPathsTrigger`]({{< relref "/reference/triggers#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/agent#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
 - [Guest files and variables]({{< relref "/reference/guest-files-and-variables#hl_agents_findings_file" >}}) for `/run/hl-agents/findings`, `findings.json` format and limits, `prior.json` and `HL_AGENTS_FINDINGS_FILE`
 - [Prompt variables]({{< relref "/reference/prompt-variables#repository-paths" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`
