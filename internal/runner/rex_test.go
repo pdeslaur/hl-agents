@@ -618,3 +618,17 @@ func TestRexKrunRunnerRejectsBadFilePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionOpen(t *testing.T) {
+	r := &RexKrunRunner{Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+		if !slices.Equal(args, []string{"ls", "--json"}) {
+			t.Errorf("args = %v", args)
+		}
+		return []byte(`{"sessions":[{"session_id":"session:a","label":"x"}]}`), 0, nil
+	}}
+	for id, want := range map[string]bool{"session:a": true, "session:b": false} {
+		if got, err := r.SessionOpen(context.Background(), id); err != nil || got != want {
+			t.Errorf("SessionOpen(%s) = %v, %v", id, got, err)
+		}
+	}
+}

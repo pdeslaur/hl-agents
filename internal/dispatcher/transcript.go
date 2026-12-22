@@ -30,9 +30,12 @@ func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner
 		s.mu.Unlock()
 	}
 
-	if err := transcript.Create(transcript.Root(s.Config.StateDir), *p.transcripts); err != nil {
-		release()
-		return nil, nil, err
+	// A resumed session goes on in the folder it already has.
+	if !p.resumes {
+		if err := transcript.Create(transcript.Root(s.Config.StateDir), *p.transcripts); err != nil {
+			release()
+			return nil, nil, err
+		}
 	}
 	guestPath := p.agent.TranscriptPath
 	if guestPath == "" {
@@ -51,8 +54,8 @@ func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner
 // transcriptPruneInterval is how often old transcripts are looked for.
 const transcriptPruneInterval = time.Hour
 
-// StartTranscriptPruner deletes old transcripts now and then every hour, until
-// ctx is done.
+// StartTranscriptPruner deletes old transcripts and unused interactive sessions
+// now and then every hour, until ctx is done.
 func (s *Server) StartTranscriptPruner(ctx context.Context) {
 	if s.Config.StateDir == "" {
 		return
@@ -61,6 +64,7 @@ func (s *Server) StartTranscriptPruner(ctx context.Context) {
 		ticker := time.NewTicker(transcriptPruneInterval)
 		defer ticker.Stop()
 		for {
+			s.PruneInteractive(ctx)
 			s.PruneTranscripts(ctx, time.Now())
 			select {
 			case <-ctx.Done():
@@ -72,17 +76,22 @@ func (s *Server) StartTranscriptPruner(ctx context.Context) {
 }
 
 // PruneTranscripts deletes the transcripts of runs that started longer ago
-// than the fleet's retention, except those of runs still going.
+// than the fleet's retention, except those of runs still going and of
+// interactive sessions that can be resumed.
 func (s *Server) PruneTranscripts(ctx context.Context, now time.Time) {
 	log := clog.FromContext(ctx)
 	retention := transcript.DefaultRetention
 	if days := s.Config.TranscriptRetentionDays; days > 0 {
 		retention = time.Duration(days) * 24 * time.Hour
 	}
+	resumable := map[string]bool{}
+	for _, is := range s.listInteractive(ctx) {
+		resumable[is.TranscriptDir] = true
+	}
 	keep := func(dir string) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.activeTranscripts[dir]
+		return s.activeTranscripts[dir] || resumable[dir]
 	}
 	removed, err := transcript.Prune(transcript.Root(s.Config.StateDir), retention, now, keep)
 	if len(removed) > 0 {

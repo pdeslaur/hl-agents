@@ -38,7 +38,13 @@ type DispatchRequest struct {
 	WorkDir string   `json:"workDir,omitempty"`
 	Command []string `json:"command,omitempty"`
 	Async   bool     `json:"async,omitempty"`
+	// Interactive starts a run for a person to work in, which can be resumed.
+	Interactive bool `json:"interactive,omitempty"`
+	// Resume is the label of the interactive run to take up again.
+	Resume string `json:"resume,omitempty"`
 
+	// interactive is the session of an interactive run.
+	interactive *interactiveSession
 	// prompt goes after the command, for runs that have one.
 	prompt string
 	// attemptKey counts the run against its work item's dailyAttempts.
@@ -121,6 +127,9 @@ type Server struct {
 	// FindingsAPI lists and reconciles audit findings issues on GitHub. It
 	// defaults to findings.GitHub.
 	FindingsAPI findings.IssuesAPI
+	// SessionOpen reports whether a Rex session is open. Interactive runs left
+	// by an earlier hl-agentd can't be found without it.
+	SessionOpen func(ctx context.Context, id string) (bool, error)
 	// questionPoll is how often a run's question file is read while it's
 	// going, defaultQuestionPoll when zero.
 	questionPoll time.Duration
@@ -326,6 +335,17 @@ func (s *Server) handleDispatch(baseCtx context.Context, w http.ResponseWriter, 
 	var req DispatchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if req.Interactive || req.Resume != "" {
+		rec, err := s.DispatchInteractive(baseCtx, req)
+		if err != nil {
+			writeDispatchError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(rec)
 		return
 	}
 
@@ -582,6 +602,12 @@ type preparedRun struct {
 	// transcripts is the run's transcript folder, nil when the fleet has no
 	// state directory.
 	transcripts *transcript.Run
+	// interactive is the session of an interactive run, nil for others.
+	interactive *interactiveSession
+	// resumes is set when interactive had a run before.
+	resumes bool
+	// opened, when set, is closed once the run's Rex session is open.
+	opened chan struct{}
 }
 
 func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun, error) {
@@ -614,6 +640,23 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
+	}
+
+	resumes := req.interactive != nil && req.interactive.TranscriptDir != ""
+	if !resumes {
+		// Its clone would be deleted to make room for the run's.
+		saved, err := s.loadInteractive(req.Agent, req.Label)
+		if err != nil {
+			return nil, err
+		}
+		if saved != nil {
+			return nil, fmt.Errorf("%w: agent %q has an interactive session %q: resume it, or use another label", errInvalidRequest, req.Agent, req.Label)
+		}
+	}
+	if req.interactive != nil {
+		// The person ends the run, and can resume it.
+		agent.CloseAfter = "off"
+		agent.KeepOpen = false
 	}
 
 	if err := s.checkUsage(ctx, req.Agent, agent, cmd); err != nil {
@@ -662,6 +705,12 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		tr = &r
 		rec.TranscriptDir = r.Dir
 		rec.ContainerName = transcript.ContainerName(req.Agent, r)
+		if resumes {
+			r.Dir = req.interactive.TranscriptDir
+			rec.TranscriptDir = r.Dir
+		} else if req.interactive != nil {
+			req.interactive.TranscriptDir = r.Dir
+		}
 	}
 	s.recordStart(rec)
 
@@ -687,6 +736,8 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		record:     rec,
 
 		transcripts: tr,
+		interactive: req.interactive,
+		resumes:     resumes,
 	}, nil
 }
 
@@ -810,7 +861,20 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	workDir := p.workDir
 	var cleanup func() error
-	if workDir == "" {
+	if p.interactive != nil {
+		dir, done, err := s.openClone(ctx, p, ghToken)
+		if err != nil {
+			s.setupFailed(ctx, p, 1, err)
+			return
+		}
+		workDir = dir
+		defer func() {
+			s.mu.Lock()
+			started := p.record.SessionID != ""
+			s.mu.Unlock()
+			done(started)
+		}()
+	} else if workDir == "" {
 		if p.repo != "" && s.Worktrees != nil {
 			var err error
 			if p.checkoutExisting {
@@ -910,7 +974,11 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}()
 	}
 
-	command, err := p.cli.Command(p.command, p.prompt, opts)
+	base := p.command
+	if p.resumes && hasConversation(p.interactive.TranscriptDir) {
+		base = append(slices.Clone(base), "--continue")
+	}
+	command, err := p.cli.Command(base, p.prompt, opts)
 	if err != nil {
 		stopWatch()
 		s.setupFailed(ctx, p, 1, err)
@@ -969,6 +1037,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		Skills:        skills.mounts(),
 		Files:         guestFiles.fileMounts(),
 		ContainerName: p.record.ContainerName,
+		OnStart:       func(sessionID, blockID string) { s.sessionOpened(ctx, p, sessionID, blockID) },
 	})
 	stopWatch()
 
