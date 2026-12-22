@@ -174,6 +174,9 @@ func serveTool() {
 // loadConfig is fleet.LoadConfig, and logs the agents that won't run.
 func loadConfig(ctx context.Context, fleetPath string) (fleet.Config, error) {
 	cfg, err := fleet.LoadConfig(fleetPath)
+	for name, a := range cfg.Skipped {
+		clog.FromContext(ctx).Error("not running agent: can't read its settings, apply it again", "agent", name, "err", a.Err)
+	}
 	for name := range cfg.Outdated {
 		clog.FromContext(ctx).Error("not running agent: its config is outdated, apply it again", "agent", name)
 	}

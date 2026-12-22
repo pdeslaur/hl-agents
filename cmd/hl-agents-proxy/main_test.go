@@ -103,3 +103,37 @@ func TestPolicyWatcherReloadUpdatesAndKeepsLastValid(t *testing.T) {
 		t.Errorf("solo still restricted after removal: %v", h.Policy().AgentPolicies)
 	}
 }
+
+func TestPolicyWatcherEnforcesSkippedAgents(t *testing.T) {
+	dir := t.TempDir()
+	fleetPath := filepath.Join(dir, "fleet.json")
+	soloPath := filepath.Join(dir, "agents", "solo.json")
+	writeFile(t, fleetPath, `{"agents":{
+		"in-fleet":{"clis":[{"image":"img"}],"keepOpen":"10m","allowHosts":["github.com"]},
+		"solo":{"clis":[{"image":"img"}],"allowHosts":["fleet.example.com"]}
+	}}`)
+	writeFile(t, soloPath, `{"clis":[{"image":"img"}],"keepOpen":"10m","allowHosts":["api.anthropic.com"]}`)
+	writeFile(t, filepath.Join(dir, "agents", "valid.json"), `{"clis":[{"image":"img"}],"allowHosts":["example.com"]}`)
+
+	h := proxy.NewHandler(proxy.Policy{})
+	w := &policyWatcher{fleetPath: fleetPath, handler: h}
+	if err := w.reload(); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	want := map[string][]string{
+		"in-fleet": {"github.com"},
+		"solo":     {"api.anthropic.com"},
+		"valid":    {"example.com"},
+	}
+	if got := h.Policy().AgentPolicies; !reflect.DeepEqual(got, want) {
+		t.Errorf("AgentPolicies = %v, want %v", got, want)
+	}
+
+	writeFile(t, soloPath, `{"clis":[{"image":"img"}],"keepOpen":"10m","allowHosts":"api.anthropic.com"}`)
+	if err := w.reload(); err == nil {
+		t.Error("reload with allowHosts of the wrong type succeeded, want an error")
+	}
+	if got := h.Policy().AgentPolicies; !reflect.DeepEqual(got, want) {
+		t.Errorf("AgentPolicies after failed reload = %v, want %v", got, want)
+	}
+}
