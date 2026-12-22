@@ -44,7 +44,7 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If the agent has several tabs in the session, pass the run's `windowId` from [`GET /runs`]({{< relref "/reference/http-api#run-record" >}}) instead of its name.
 
-**`rex kill` ends every run in a session.** Use it for a run you started by hand, which has a session to itself, to stop all the work on an issue, or to close the session of finished work:
+**`rex kill` ends every run in a session.** Use it for a run you started by hand, which has a session to itself, to stop all the work on an issue, or to close the session of finished work before it [closes by itself]({{< relref "/learn/how-a-run-works#session" >}}):
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \

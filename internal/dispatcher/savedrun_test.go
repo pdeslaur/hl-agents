@@ -319,6 +319,8 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	s.CloseTab = r.CloseTab
 	s.RemoveContainer = r.RemoveContainer
 	s.Containers = r.Containers
+	s.OpenGroups = r.OpenGroups
+	s.CloseGroup = r.CloseGroup
 	s.Worktrees = &worktree.Manager{Root: work, BaseURL: filepath.Join(f.dir, "remote")}
 	s.GitHubAuth = identMinter{}
 	s.Questions = questions

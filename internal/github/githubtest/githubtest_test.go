@@ -115,8 +115,8 @@ func TestIssues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetIssue() err = %v", err)
 	}
-	if got.State != "closed" || got.Title != "issue 7" {
-		t.Errorf("GetIssue() = %+v, want issue 7, closed", got)
+	if got.State != "closed" || got.ClosedAt.IsZero() || got.Title != "issue 7" {
+		t.Errorf("GetIssue() = %+v, want issue 7, closed, with its time", got)
 	}
 	if _, err := c.GetIssue(t.Context(), "wrong", "o/r", 7); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("GetIssue() with the wrong token: err = %v, want a 401", err)
@@ -141,9 +141,17 @@ func TestPullRequests(t *testing.T) {
 		t.Errorf("closed pull requests from fix = %+v, %v, want #3, then #2 merged", closed, err)
 	}
 
+	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	gh.AddIssue(githubtest.Issue{Number: 6, IsPullRequest: true, State: "closed", ClosedAt: at})
+	for number, want := range map[int]time.Time{5: {}, 6: at} {
+		if got, err := c.GetPullRequest(t.Context(), "", "o/r", number); err != nil || !got.ClosedAt.Equal(want) {
+			t.Errorf("GetPullRequest(%d) closed at %v, %v, want %v", number, got.ClosedAt, err, want)
+		}
+	}
+
 	requests := gh.Requests()
-	if len(requests) != 2 || requests[1].Path != "/repos/o/r/pulls" || requests[1].Query.Get("head") != "o:fix" {
-		t.Errorf("Requests() = %+v, want two lists of pull requests, the last with head o:fix", requests)
+	if len(requests) != 4 || requests[1].Path != "/repos/o/r/pulls" || requests[1].Query.Get("head") != "o:fix" {
+		t.Errorf("Requests() = %+v, want two lists of pull requests, the last with head o:fix, and two pull requests", requests)
 	}
 	if writes := gh.Writes(); len(writes) != 0 {
 		t.Errorf("Writes() = %+v, want none", writes)

@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/chainguard-dev/clog"
 	gogithub "github.com/google/go-github/v93/github"
@@ -20,6 +21,8 @@ type Issue struct {
 	HTMLURL string
 	Author  string
 	Labels  []string
+	// ClosedAt is zero while the issue is open.
+	ClosedAt time.Time
 	// SubIssues counts all sub-issues, and CompletedSubIssues the closed ones.
 	SubIssues          int
 	CompletedSubIssues int
@@ -33,13 +36,14 @@ func newIssue(i *gogithub.Issue) Issue {
 		labels = append(labels, l.GetName())
 	}
 	return Issue{
-		Number:  i.GetNumber(),
-		State:   i.GetState(),
-		Title:   i.GetTitle(),
-		Body:    i.GetBody(),
-		HTMLURL: i.GetHTMLURL(),
-		Author:  i.GetUser().GetLogin(),
-		Labels:  labels,
+		Number:   i.GetNumber(),
+		State:    i.GetState(),
+		Title:    i.GetTitle(),
+		Body:     i.GetBody(),
+		HTMLURL:  i.GetHTMLURL(),
+		Author:   i.GetUser().GetLogin(),
+		Labels:   labels,
+		ClosedAt: i.GetClosedAt().Time,
 
 		SubIssues:          i.GetSubIssuesSummary().GetTotal(),
 		CompletedSubIssues: i.GetSubIssuesSummary().GetCompleted(),

@@ -42,8 +42,10 @@ type PullRequest struct {
 	Draft     bool
 	Merged    bool
 	UpdatedAt time.Time
-	Head      BranchRef
-	Base      BranchRef
+	// ClosedAt is zero while the pull request is open. Merging also closes it.
+	ClosedAt time.Time
+	Head     BranchRef
+	Base     BranchRef
 	// Mergeable is nil while GitHub computes it, and in lists.
 	Mergeable      *bool
 	MergeableState string
@@ -66,6 +68,7 @@ func newPullRequest(p *gogithub.PullRequest) PullRequest {
 		// Lists have merged_at, but not merged.
 		Merged:         p.MergedAt != nil,
 		UpdatedAt:      p.GetUpdatedAt().Time,
+		ClosedAt:       p.GetClosedAt().Time,
 		Head:           newBranchRef(p.Head),
 		Base:           newBranchRef(p.Base),
 		Mergeable:      p.Mergeable,
