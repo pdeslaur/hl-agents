@@ -11,7 +11,7 @@ Follow these rules when you write or edit a page in `docs/content/`. They're mod
 - Start feature and caveat paragraphs with a bold sentence that states the point.
 - State limits plainly, next to the feature they affect.
 - Show one complete, working example before any detail or option list. Use tables for options and numbered lists for sequences.
-- Define a term once, then use the same word everywhere. A **reconciler** is the whole loop: find work, check limits, run the agent, follow up. `trigger` is the config field that selects one.
+- Define a term once, then use the same word everywhere. The [glossary](ARCHITECTURE.md#glossary) has the words to use, such as **reconciler** and **trigger**.
 - Explain each fact in one place and link to it from everywhere else. Check facts against the code, not against another docs page.
 - Leave out marketing words, "simply", "just" and "easy".
 - Use placeholder names such as `srv01` and `example/app`, never real hosts.

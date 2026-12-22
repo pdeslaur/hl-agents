@@ -99,7 +99,7 @@ The microVM and the egress proxy are the isolation boundary. Know their limits b
 
 ## Development
 
-[`AGENTS.md`](AGENTS.md) has the checks to run and the rules for code, comments, tests and docs.
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) follows a run through the code, lists the packages and defines the words we use. [`AGENTS.md`](AGENTS.md) has the checks to run and the rules for code, comments, tests and docs.
 
 | Path | Contents |
 |---|---|

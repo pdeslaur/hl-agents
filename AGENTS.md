@@ -2,6 +2,8 @@
 
 Rules for coding agents and people. `CLAUDE.md` loads this file.
 
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) says which folder to open, how to add a trigger and what each word means.
+
 ## Checks
 
 CI runs these on every pull request. Run them before you push:
