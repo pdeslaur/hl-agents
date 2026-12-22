@@ -288,7 +288,6 @@ type Fleet struct {
 	TailscaleHostname string           `json:"tailscaleHostname,omitempty"`
 	SPIFFE            bool             `json:"spiffe"`
 	Rex               bundle.Artifact  `json:"rex"`
-	Dispatcher        *bundle.Artifact `json:"dispatcher,omitempty"`
 	Agents            map[string]Agent `json:"agents"`
 
 	TranscriptRetentionDays int `json:"transcriptRetentionDays"`
@@ -394,45 +393,26 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 
 	agentdPath := path.Join(binDir, "hl-agentd")
 	agentctlPath := path.Join(binDir, "hl-agentctl")
-	if f.Dispatcher != nil {
-		art := *f.Dispatcher
+	if bin, ok, err := embeddedBin("hl-agentd", h.Platform.Arch); err != nil {
+		return err
+	} else if ok {
 		b.File(bundle.File{
-			Path:     agentdPath,
-			Owner:    owner,
-			Mode:     0o755,
-			Unit:     "hl-agentd.service",
-			Artifact: &art,
+			Path:  agentdPath,
+			Owner: owner,
+			Mode:  0o755,
+			Unit:  "hl-agentd.service",
+			Parts: []bundle.Part{bundle.Bytes(bin)},
 		})
-		ctlArt := *f.Dispatcher
-		ctlArt.Extract = "hl-agentctl"
+	}
+	if bin, ok, err := embeddedBin("hl-agentctl", h.Platform.Arch); err != nil {
+		return err
+	} else if ok {
 		b.File(bundle.File{
-			Path:     agentctlPath,
-			Owner:    owner,
-			Mode:     0o755,
-			Artifact: &ctlArt,
+			Path:  agentctlPath,
+			Owner: owner,
+			Mode:  0o755,
+			Parts: []bundle.Part{bundle.Bytes(bin)},
 		})
-	} else {
-		if bin, ok, err := embeddedBin("hl-agentd", h.Platform.Arch); err != nil {
-			return err
-		} else if ok {
-			b.File(bundle.File{
-				Path:  agentdPath,
-				Owner: owner,
-				Mode:  0o755,
-				Unit:  "hl-agentd.service",
-				Parts: []bundle.Part{bundle.Bytes(bin)},
-			})
-		}
-		if bin, ok, err := embeddedBin("hl-agentctl", h.Platform.Arch); err != nil {
-			return err
-		} else if ok {
-			b.File(bundle.File{
-				Path:  agentctlPath,
-				Owner: owner,
-				Mode:  0o755,
-				Parts: []bundle.Part{bundle.Bytes(bin)},
-			})
-		}
 	}
 
 	cfg := Config{

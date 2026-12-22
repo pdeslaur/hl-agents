@@ -458,7 +458,8 @@ func TestRenderChecksTrigger(t *testing.T) {
 	}
 }
 
-func TestGitHubPRsTriggerCUESchema(t *testing.T) {
+func cueModule(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(filepath.Join(dir, "cue.mod", "pkg", "github.com", "pdeslaur", "hl"), hl.CUE); err != nil {
 		t.Fatalf("copy hl CUE: %v", err)
@@ -473,8 +474,26 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fleet.cue"), src, 0o644); err != nil {
 		t.Fatalf("write fleet.cue: %v", err)
 	}
+	return dir
+}
 
-	def := moduletest.Definition(t, dir, "#GitHubPRsTrigger")
+func TestFleetCUESchemaArtifacts(t *testing.T) {
+	artifact := `{url: "https://example.com/a.tar.gz", sha256: "` + strings.Repeat("a", 64) + `", extract: "a"}`
+	def := moduletest.Definition(t, cueModule(t), "#Fleet")
+
+	rex := def.Unify(def.Context().CompileString(`{rex: ` + artifact + `}`))
+	if err := rex.Validate(); err != nil {
+		t.Errorf("validate rex: got %v, want no error", err)
+	}
+
+	dispatcher := def.Unify(def.Context().CompileString(`{dispatcher: ` + artifact + `}`))
+	if err := dispatcher.Validate(); err == nil || !strings.Contains(err.Error(), "dispatcher: field not allowed") {
+		t.Errorf("validate dispatcher: got %v, want \"dispatcher: field not allowed\"", err)
+	}
+}
+
+func TestGitHubPRsTriggerCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#GitHubPRsTrigger")
 
 	var defCfg GitHubPRsTrigger
 	if err := def.Decode(&defCfg); err != nil {

@@ -48,7 +48,7 @@ This repository includes a `cmd/hl` binary with every standard `hl` module plus 
    sudo install hl /usr/local/bin/hl
    ```
 
-**Don't skip `go generate`.** It cross-compiles the programs that `hl` installs on your hosts, including `hl-agentd` and `hl-agentctl`, and embeds them in the binary. Without them, `hl check` works but `hl` can't deploy them to a host unless you set [`dispatcher`]({{< relref "/reference/configuration#fleet" >}}).
+**Don't skip `go generate`.** It cross-compiles the programs that `hl` installs on your hosts, including `hl-agentd` and `hl-agentctl`, and embeds them in the binary. Without them, `hl check` works but `hl` doesn't install them on a host.
 
 **The embedded `hl-agentd` and `hl-agentctl` match your checkout.** To upgrade them, pull the new version, run `go generate ./cmd/hl` and `go build`, install `hl` again and apply your hosts.
 
