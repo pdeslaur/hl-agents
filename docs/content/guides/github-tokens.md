@@ -58,19 +58,7 @@ The host proves who it is with [SPIRE](https://spiffe.io/docs/latest/spire-about
    hl host apply srv01
    ```
 
-If an agent has repositories with different owners, each owner needs the policy.
-
-## What the token covers
-
-**The trust policy sets the token's access, not the run.** `hl-agentd` asks for a token for the repository's owner, so each token covers every repository in the policy, not only the one the run works on. The agent's `repos` don't limit it.
-
-**Always list `repositories`.** Without it, the token covers every repository of that owner that the octo-sts app can access.
-
-**All agents on a host share one identity.** A policy can't tell them apart. Use a separate policy and `stsIdentity` for each set of permissions, but don't rely on the policy to check which agent is asking.
-
-**The token isn't renewed.** GitHub makes these tokens expire after one hour. If an agent works longer than that, it can't push any more, whatever its `ttl`.
-
-**The token isn't revoked when the run ends.** `hl-agentd` leaves it to expire.
+If an agent has repositories with different owners, each owner needs the policy. Always list `repositories` in the trust policy; see [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) and [Security limits]({{< relref "/reference/security-limits#github-tokens" >}}) for what the token covers and when it expires.
 
 ## What the microVM receives
 

@@ -119,7 +119,7 @@ An agent and the limits on its runs. Only `image` is always required.
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) on its issue and to record your answer. Its token stays on the host. It needs a `githubIssues` trigger. `hl-agentd` gives the agent an [`ask_question`]({{< relref "/reference/guest-files-and-variables#ask_question" >}}) tool, served in the microVM from its own binary, and adds when to ask to its prompt. |
 | `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns issue reconciliation off | The name of the octo-sts trust policy that `hl-agentd` uses to list open managed issues and reconcile an audit agent's [findings]({{< relref "/guides/github-paths#file-findings-as-github-issues" >}}) into GitHub issues after exit. Its token stays on the host. It needs a `githubPaths` trigger. |
 | `issues` | [`#Issues`](#issues) | None | Settings for GitHub issues filed from audit findings. Needs `issuesIdentity` and a `githubPaths` trigger. |
-| `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}). |
+| `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`](#trigger) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
 | `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
@@ -186,7 +186,7 @@ A file on the host that each run can read. Use it for credentials, such as the o
 
 For an `agy` agent, mount the host's `antigravity-oauth-token-unified` file at `/root/.gemini/antigravity-cli/antigravity-oauth-token-unified`, and allow `*.googleapis.com` in `allowHosts` if you set it.
 
-**The file is mounted read-only.** The agent can't save refreshed credentials to it. It can still [read them and send them somewhere]({{< relref "/security/security-model#limits" >}}).
+**The file is mounted read-only.** The agent can't save refreshed credentials to it. It can still [read them and send them somewhere]({{< relref "/reference/security-limits#files-runs-and-host" >}}).
 
 ## `#Trigger`
 

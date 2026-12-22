@@ -21,6 +21,7 @@
 /guides/transcripts/
 /learn/
 /learn/how-a-run-works/
+/learn/what-an-agent-can-reach/
 /learn/what-limits-a-run/
 /learn/what-starts-a-run/
 /learn/why-hl-agents/
@@ -33,6 +34,7 @@
 /reference/guest-files-and-variables/
 /reference/hl-agentctl/
 /reference/http-api/
+/reference/security-limits/
 /security/
 /security/network-access/
 /security/security-model/

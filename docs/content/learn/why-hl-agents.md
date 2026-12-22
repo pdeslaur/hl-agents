@@ -23,7 +23,7 @@ modules: "fleet": fleet.#Fleet & {
 
 **Each run gets its own microVM and clone.** A run is one execution of an agent in an ephemeral microVM with a fresh repository clone at `/work`. See [How a run works]({{< relref "/learn/how-a-run-works" >}}).
 
-**Agents can't reach your LAN.** Every microVM routes traffic through a proxy that refuses private, loopback, link-local, multicast and Tailscale addresses. The public internet is open by default, so an agent can send anything it reads there, including its credentials. See [Security Model]({{< relref "/security/security-model" >}}).
+**Agents can't reach your LAN.** Every microVM routes traffic through a proxy that refuses private, loopback, link-local, multicast and Tailscale addresses. The public internet is open by default, so an agent can send anything it reads there, including its credentials. See [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}).
 
 **GitHub tokens are minted per run.** By default, a run gets no GitHub token. With [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}) on an agent and `spiffe: true` on the fleet, `hl-agentd` exchanges the host's SPIRE identity for a short-lived token at [octo-sts](https://github.com/octo-sts/app) instead of storing a personal access token. See [GitHub Tokens]({{< relref "/guides/github-tokens" >}}).
 
