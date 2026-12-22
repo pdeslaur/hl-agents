@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
+	"github.com/pdeslaur/hl-agents/internal/statefile"
 )
 
 // ErrTreeTruncated is returned when GitHub reports a recursive git tree
@@ -351,9 +351,6 @@ func (s *PathStore) Record(repo, p, treeSHA string, at time.Time) error {
 }
 
 func (s *PathStore) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return fmt.Errorf("create path audit state dir: %w", err)
-	}
 	list := make([]PathAudit, 0, len(s.records))
 	for _, rec := range s.records {
 		list = append(list, rec)
@@ -364,17 +361,8 @@ func (s *PathStore) saveLocked() error {
 		}
 		return list[i].Path < list[j].Path
 	})
-	raw, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return fmt.Errorf("write path audit temp file: %w", err)
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		return fmt.Errorf("rename path audit state file: %w", err)
+	if err := statefile.WriteJSON(s.path, list, 0o700, 0o600); err != nil {
+		return fmt.Errorf("save path audit state file: %w", err)
 	}
 	return nil
 }

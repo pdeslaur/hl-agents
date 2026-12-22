@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/statefile"
 )
 
 type diskState struct {
@@ -148,21 +149,8 @@ func (s *Store) rolloverLocked() {
 }
 
 func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o750); err != nil {
-		return fmt.Errorf("create quota dir: %w", err)
-	}
-	raw, err := json.MarshalIndent(s.st, "", "  ")
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o640); err != nil {
-		return fmt.Errorf("write quota temp file: %w", err)
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		return fmt.Errorf("rename quota file: %w", err)
+	if err := statefile.WriteJSON(s.path, s.st, 0o750, 0o640); err != nil {
+		return fmt.Errorf("save quota file: %w", err)
 	}
 	return nil
 }

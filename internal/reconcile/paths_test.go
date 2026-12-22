@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -296,6 +297,12 @@ func TestPathStoreRoundTrip(t *testing.T) {
 	if err := st.Record("o/r", "internal/a", "sha-a", t2); err != nil {
 		t.Fatalf("Record(a) error = %v", err)
 	}
+	if di, err := os.Stat(filepath.Dir(file)); err != nil || di.Mode().Perm() != 0o700 {
+		t.Fatalf("path audit dir mode = %v, %v, want 0700", di, err)
+	}
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("path audit file mode = %v, %v, want 0600", fi, err)
+	}
 
 	reopened, err := OpenPathStore(file)
 	if err != nil {
@@ -322,6 +329,31 @@ func TestPathStoreRoundTrip(t *testing.T) {
 	recA2, ok := reopened2.Get("o/r", "internal/a")
 	if !ok || recA2.TreeSHA != "sha-a-2" || !recA2.AuditedAt.Equal(t3) {
 		t.Fatalf("Get(a updated) = (%+v, %v), want sha-a-2 at %v", recA2, ok, t3)
+	}
+}
+
+func TestPathStoreLoadsCurrentFormat(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "audit.json")
+	raw := `[
+  {
+    "repo": "o/r",
+    "path": "internal/a",
+    "treeSha": "sha-a",
+    "auditedAt": "2026-12-21T06:00:00Z"
+  }
+]
+`
+	if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := OpenPathStore(file)
+	if err != nil {
+		t.Fatalf("OpenPathStore() = %v", err)
+	}
+	rec, ok := st.Get("o/r", "internal/a")
+	wantTime := time.Date(2026, 12, 21, 6, 0, 0, 0, time.UTC)
+	if !ok || rec.TreeSHA != "sha-a" || !rec.AuditedAt.Equal(wantTime) {
+		t.Fatalf("Get() = (%+v, %v), want sha-a at %v", rec, ok, wantTime)
 	}
 }
 
