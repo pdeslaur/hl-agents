@@ -91,14 +91,16 @@ func main() {
 		}
 	}
 
+	rexRunner := &runner.RexKrunRunner{
+		RexBin:    env.RexBin,
+		PodmanBin: env.PodmanBin,
+		KrunBin:   env.KrunBin,
+	}
 	srv := &dispatcher.Server{
-		Config: cfg,
-		Runner: &runner.RexKrunRunner{
-			RexBin:    env.RexBin,
-			PodmanBin: env.PodmanBin,
-			KrunBin:   env.KrunBin,
-		},
-		Quotas: qs,
+		Config:      cfg,
+		Runner:      rexRunner,
+		SessionOpen: rexRunner.SessionOpen,
+		Quotas:      qs,
 		Worktrees: &worktree.Manager{
 			Root:   cfg.WorkDir,
 			GitBin: env.GitBin,

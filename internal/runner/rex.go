@@ -72,6 +72,8 @@ type RunRequest struct {
 	// removed. Podman picks a random name when it's empty.
 	ContainerName string
 	ExtraEnv      map[string]string
+	// OnStart, when set, is called once the run's Rex session is open.
+	OnStart func(sessionID, blockID string)
 }
 
 // TranscriptMount mounts a host folder at the path the agent writes its
@@ -248,6 +250,9 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		return RunResult{}, fmt.Errorf("rex new returned incomplete response: %s", string(out))
 	}
 	blockID := created.InitialWindows[0].BlockIDs[0]
+	if req.OnStart != nil {
+		req.OnStart(created.SessionID, blockID)
+	}
 
 	waitArgs := []string{"wait", "--json"}
 	if req.TTL > 0 {
@@ -280,6 +285,32 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		return res, fmt.Errorf("rex wait failed: %w", waitErr)
 	}
 	return res, nil
+}
+
+// SessionOpen reports whether the Rex session with the ID id is open.
+func (r *RexKrunRunner) SessionOpen(ctx context.Context, id string) (bool, error) {
+	execFn := r.Exec
+	if execFn == nil {
+		execFn = defaultExec
+	}
+	out, _, err := execFn(ctx, r.rexBin(), "ls", "--json")
+	if err != nil {
+		return false, fmt.Errorf("rex ls failed: %w", err)
+	}
+	var list struct {
+		Sessions []struct {
+			SessionID string `json:"session_id"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(out, &list); err != nil {
+		return false, fmt.Errorf("parse rex ls output: %w", err)
+	}
+	for _, s := range list.Sessions {
+		if s.SessionID == id {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // waitOrClose runs rex wait, and closes the session once the agent has stayed
