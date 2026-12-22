@@ -120,9 +120,9 @@ type Agent struct {
 	// Issues configures how hl-agentd files GitHub issues from audit findings.
 	Issues     *Issues  `json:"issues,omitempty"`
 	AllowHosts []string `json:"allowHosts,omitempty"`
-	Schedule         string   `json:"schedule,omitempty"`
-	Trigger          *Trigger `json:"trigger,omitempty"`
-	Prompt           string   `json:"prompt,omitempty"`
+	Schedule   string   `json:"schedule,omitempty"`
+	Trigger    *Trigger `json:"trigger,omitempty"`
+	Prompt     string   `json:"prompt,omitempty"`
 	// Skills are mounted read-only where the agent's CLI reads personal
 	// skills, by name. Each maps file names to their text.
 	Skills skill.Skills `json:"skills,omitempty"`

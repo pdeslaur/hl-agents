@@ -99,6 +99,7 @@ The microVM and the egress proxy are the isolation boundary. Know their limits b
 ## Development
 
 ```bash
+gofmt -d .
 go vet ./...
 go test -race ./...
 cd example && HL_SPEC=. go run ../cmd/hl check

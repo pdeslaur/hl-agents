@@ -312,14 +312,14 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 		agent Agent
 		want  string
 	}{
-		"same as stsIdentity":   {Agent{STSIdentity: "agents", IssuesIdentity: "agents", Trigger: pathsTrigger}, "must differ from stsIdentity"},
-		"without a trigger":     {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues"}, "needs a githubPaths trigger"},
-		"with issues trigger":   {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Trigger: issuesTrigger}, "needs a githubPaths trigger"},
-		"issues without id":     {Agent{STSIdentity: "agents", Issues: &Issues{MaxOpenIssues: 5}, Trigger: pathsTrigger}, "issues needs issuesIdentity"},
-		"negative maxOpen":      {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: -1}, Trigger: pathsTrigger}, "maxOpenIssues must be positive"},
-		"valid with sts":        {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: 3, Labels: []string{"needs-human"}}, Trigger: pathsTrigger}, ""},
-		"valid without sts":     {Agent{IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, ""},
-		"off":                   {Agent{STSIdentity: "agents", Trigger: pathsTrigger}, ""},
+		"same as stsIdentity": {Agent{STSIdentity: "agents", IssuesIdentity: "agents", Trigger: pathsTrigger}, "must differ from stsIdentity"},
+		"without a trigger":   {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues"}, "needs a githubPaths trigger"},
+		"with issues trigger": {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Trigger: issuesTrigger}, "needs a githubPaths trigger"},
+		"issues without id":   {Agent{STSIdentity: "agents", Issues: &Issues{MaxOpenIssues: 5}, Trigger: pathsTrigger}, "issues needs issuesIdentity"},
+		"negative maxOpen":    {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: -1}, Trigger: pathsTrigger}, "maxOpenIssues must be positive"},
+		"valid with sts":      {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: 3, Labels: []string{"needs-human"}}, Trigger: pathsTrigger}, ""},
+		"valid without sts":   {Agent{IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, ""},
+		"off":                 {Agent{STSIdentity: "agents", Trigger: pathsTrigger}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.agent.Image = "ghcr.io/pdeslaur/agent-claude:latest"
