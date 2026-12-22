@@ -41,4 +41,4 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If several sessions have the same label, pass the session ID from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) instead.
 
-To close sessions automatically when the agent exits or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). To end a hanging agent and remove its microVM, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).
+To close sessions automatically when the agent exits or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). To end a hanging agent, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).

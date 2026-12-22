@@ -95,12 +95,18 @@ func main() {
 		RexBin:    env.RexBin,
 		PodmanBin: env.PodmanBin,
 		KrunBin:   env.KrunBin,
+		EnvDir:    dispatcher.EnvDir(stateDir),
 	}
 	srv := &dispatcher.Server{
 		Config:      cfg,
 		Runner:      rexRunner,
 		SessionOpen: rexRunner.SessionOpen,
-		Quotas:      qs,
+
+		CloseSession:    rexRunner.CloseSession,
+		RemoveContainer: rexRunner.RemoveContainer,
+		Containers:      rexRunner.Containers,
+
+		Quotas: qs,
 		Worktrees: &worktree.Manager{
 			Root:   cfg.WorkDir,
 			GitBin: env.GitBin,
@@ -111,6 +117,9 @@ func main() {
 		Questions:  questions,
 		ToolBinary: toolBinary,
 	}
+	// Before anything can start a run.
+	srv.CleanUpInterrupted(ctx)
+	srv.StartRunCheck(ctx)
 	srv.StartScheduler(ctx)
 	srv.StartTranscriptPruner(ctx)
 	go watchConfig(ctx, env.FleetConfig, srv)

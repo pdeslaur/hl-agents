@@ -289,6 +289,52 @@ func TestRexKrunRunnerEnvFileCleanedOnError(t *testing.T) {
 	}
 }
 
+func TestRexKrunRunnerEnvDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "env")
+	var envPath string
+	r := &RexKrunRunner{
+		EnvDir: dir,
+		Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+			envPath = args[slices.Index(args, "--env-file")+1]
+			return nil, 1, errors.New("boom")
+		},
+	}
+	_, _ = r.Run(context.Background(), RunRequest{Label: "x", Image: "img", ContainerName: "hl-agents_dev_1", ExtraEnv: map[string]string{"A": "b"}})
+	if filepath.Dir(envPath) != dir || !strings.HasPrefix(filepath.Base(envPath), "hl-agents_dev_1-") {
+		t.Errorf("env file = %s, want one named after the container in %s", envPath, dir)
+	}
+	if st, err := os.Stat(dir); err != nil || st.Mode().Perm() != 0o700 {
+		t.Errorf("env folder = %v, %v, want mode 0700", st, err)
+	}
+}
+
+func TestRexKrunRunnerCloseSession(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		killErr error
+		ls      string
+		lsErr   error
+		wantErr bool
+	}{
+		{name: "closed"},
+		{name: "already gone", killErr: errors.New("no session"), ls: `{"sessions":[{"session_id":"other"}]}`},
+		{name: "still open", killErr: errors.New("denied"), ls: `{"sessions":[{"session_id":"s"}]}`, wantErr: true},
+		{name: "can't tell", killErr: errors.New("no server"), lsErr: errors.New("no server"), wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &RexKrunRunner{Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+				if args[0] == "kill" {
+					return nil, 0, tt.killErr
+				}
+				return []byte(tt.ls), 0, tt.lsErr
+			}}
+			if err := r.CloseSession(t.Context(), "s"); (err != nil) != tt.wantErr {
+				t.Errorf("CloseSession = %v, want error %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestRexKrunRunnerNoEnvFileWhenEmpty(t *testing.T) {
 	r := &RexKrunRunner{}
 	if args := r.buildNewArgs(RunRequest{Label: "x", Image: "img"}, ""); slices.Contains(args, "--env-file") {
