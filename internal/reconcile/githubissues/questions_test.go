@@ -59,8 +59,8 @@ func newQuestions(t *testing.T, resets *[]string) (*Questions, *githubtest.GitHu
 func ask(t *testing.T, qs *Questions, issue int) {
 	t.Helper()
 	draft := askquestion.Draft{Question: "Which flag?", Options: []string{"--foo", "--bar"}, Recommendation: 1}
-	if err := qs.Ask(t.Context(), "worker", askingAgent(), askRepo, issue, draft, ""); err != nil {
-		t.Fatalf("Ask() error = %v", err)
+	if err := qs.ask(t.Context(), "worker", askingAgent(), askRepo, issue, draft, ""); err != nil {
+		t.Fatalf("ask() error = %v", err)
 	}
 }
 

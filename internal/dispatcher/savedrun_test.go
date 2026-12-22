@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -285,7 +286,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	if poll == 0 {
 		poll = time.Hour
 	}
-	questions, err := githubissues.OpenQuestions(QuestionsFile(f.stateDir()))
+	questions, err := githubissues.OpenQuestions(githubissues.QuestionsFile(f.stateDir()))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -322,7 +323,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	s.Questions = questions
 	s.ToolBinary = "/usr/bin/hl-agentd"
 	useGitHub(s, f.gh)
-	s.questionPoll = poll
+	s.triggerPoll = poll
 	if f.hooks != nil {
 		s.restoreHooks = f.hooks.restore
 	}
@@ -349,10 +350,12 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
 	if f.paths {
 		var err error
-		req.hooks, err = s.hooksFrom("claude", s.Config.Agents["claude"], "example/app", []byte(`{"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"}}`))
+		req.hooks, err = s.hooksFrom("claude", s.Config.Agents["claude"], "example/app", issue, []byte(`{"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"}}`))
 		if err != nil {
 			f.t.Fatal(err)
 		}
+	} else {
+		req.hooks = s.sharedTriggers().questions.Hooks("claude", s.Config.Agents["claude"], "example/app", issue)
 	}
 	if f.hooks != nil {
 		req.hooks = f.hooks
@@ -1277,10 +1280,10 @@ func TestPickUpRunThatAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)
 		s, ctx, stop := f.start()
-		s.questionPoll = time.Minute // the runner's stays an hour
+		s.triggerPoll = time.Minute // the runner's stays an hour
 		f.run(ctx, s, qIssue)
 		f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
-		time.Sleep(s.questionPoll)
+		time.Sleep(s.triggerPoll)
 		synctest.Wait()
 		if qs := s.Questions.List("claude"); len(qs) != 1 || !qs[0].Posted() {
 			t.Fatalf("questions before the restart = %+v, want one that's posted", qs)
@@ -1297,6 +1300,64 @@ func TestPickUpRunThatAsked(t *testing.T) {
 		}
 		if posts := questionPosts(f.gh); len(posts) != 1 {
 			t.Errorf("%d posts, want 1: %q", len(posts), posts)
+		}
+	})
+}
+
+// The saved run is one that hl-agentd wrote before the trigger watched its runs.
+func TestPickUpQuestionSavedBeforeHooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		s, ctx, stop := f.start()
+		f.run(ctx, s, qIssue)
+		stop()
+		waitEnded(t, s, "claude")
+		f.write("questions/runs", askquestion.JSONFileName, fmt.Sprintf(askedDraft, "Which one?"))
+		dirs, err := filepath.Glob(filepath.Join(f.stateDir(), "questions", "runs", "issue-42-*"))
+		if err != nil || len(dirs) != 1 {
+			t.Fatalf("question folders = %v, %v, want one", dirs, err)
+		}
+
+		file := f.savedRun()
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var run struct {
+			Agent         string    `json:"agent"`
+			Label         string    `json:"label"`
+			ContainerName string    `json:"containerName"`
+			SessionID     string    `json:"sessionId"`
+			WindowID      string    `json:"windowId"`
+			StartedAt     time.Time `json:"startedAt"`
+			Wait          struct {
+				BlockID  string    `json:"blockId"`
+				OpenedAt time.Time `json:"openedAt"`
+			} `json:"wait"`
+		}
+		if err := json.Unmarshal(raw, &run); err != nil {
+			t.Fatal(err)
+		}
+		old := fmt.Appendf(nil, `{"agent":%q,"repo":"example/app","label":%q,"issue":42,"containerName":%q,"sessionId":%q,"windowId":%q,"startedAt":%q,`+
+			`"keepOpen":600000000000,"clone":true,"folders":[%q],`+
+			`"wait":{"blockId":%q,"openedAt":%q,"ttl":3600000000000,"cli":"claude","questionDir":%q,"attemptKey":"claude example/app issue-42"}}`,
+			run.Agent, run.Label, run.ContainerName, run.SessionID, run.WindowID, run.StartedAt.Format(time.RFC3339Nano),
+			dirs[0], run.Wait.BlockID, run.Wait.OpenedAt.Format(time.RFC3339Nano), dirs[0])
+		if err := os.WriteFile(file, old, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		s, _, _ = f.start()
+		f.host.ended["block:session:1"] <- 1
+		waitEnded(t, s, "claude")
+		if got := f.record(s); got.Status != "succeeded" {
+			t.Errorf("record = %+v, want succeeded: %s", got, f.log.String())
+		}
+		if posts := questionPosts(f.gh); len(posts) != 1 || !strings.Contains(posts[0], "Which one?") {
+			t.Errorf("posts = %q, want the question", posts)
+		}
+		if _, err := os.Stat(dirs[0]); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("question folder is still there after the run: %v", err)
 		}
 	})
 }

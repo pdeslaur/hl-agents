@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -48,6 +50,31 @@ func TestOAuthMount(t *testing.T) {
 	}
 }
 
+// joinedHooks are those of several triggers on one run, which no work item has.
+type joinedHooks []reconcile.Hooks
+
+func (j joinedHooks) Before(ctx context.Context) (reconcile.Extras, error) {
+	all := reconcile.Extras{Env: map[string]string{}}
+	for _, hooks := range j {
+		extras, err := hooks.Before(ctx)
+		if err != nil {
+			return all, err
+		}
+		all.Folders = append(all.Folders, extras.Folders...)
+		all.Tools = append(all.Tools, extras.Tools...)
+		maps.Copy(all.Env, extras.Env)
+	}
+	return all, nil
+}
+
+func (j joinedHooks) After(ctx context.Context, end reconcile.End) {
+	for _, hooks := range j {
+		hooks.After(ctx, end)
+	}
+}
+
+func (joinedHooks) State() any { return struct{}{} }
+
 // TestRexNewCommandEquivalence checks the exact Podman -v flags (order, access
 // and SELinux labels) and env file for a run with every mount and for a Google
 // usage check.
@@ -73,7 +100,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		},
 	}
 
-	store, err := githubissues.OpenQuestions(QuestionsFile(stateDir))
+	store, err := githubissues.OpenQuestions(githubissues.QuestionsFile(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +129,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	srv.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
 
 	ctx := context.Background()
-	audit, err := srv.hooksFrom("full", full, "example/app", []byte(`{"pathWork":{"path":"internal/a","treeSha":"sha-a"}}`))
+	audit, err := srv.hooksFrom("full", full, "example/app", 0, []byte(`{"pathWork":{"path":"internal/a","treeSha":"sha-a"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +139,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		Label:  "issue-1",
 		prompt: "Do the work.",
 		issue:  1,
-		hooks:  audit,
+		hooks:  joinedHooks{srv.sharedTriggers().questions.Hooks("full", full, "example/app", 1), audit},
 	})
 	if err != nil {
 		t.Fatalf("prepare: %v", err)
