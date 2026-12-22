@@ -200,7 +200,7 @@ func TestGoogleCommand(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "my agy"), []byte(agy), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := GoogleCommand(filepath.Join(bin, "my agy"))
+	cmd := GoogleCommand(filepath.Join(bin, "my agy"), false, true)
 	cmd[2] = strings.ReplaceAll(cmd[2], GuestDir, dir)
 	if out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput(); err != nil {
 		t.Fatalf("usage command: %v: %s", err, out)
@@ -211,6 +211,42 @@ func TestGoogleCommand(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Errorf("folder holds %d files, want only the report", len(entries))
+	}
+}
+
+func TestGoogleCommandModels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		agy         string
+		report      bool
+		wantModels  bool
+		wantReport  bool
+		wantFailure bool
+	}{
+		"models only":  {`echo "$*"`, false, true, false, false},
+		"both":         {`echo "$*"`, true, true, true, false},
+		"usage fails":  {`[ "$1" = models ] && echo models`, true, true, false, true},
+		"models fails": {`[ "$1" = usage ] && echo usage`, true, false, true, false},
+		"no models":    {`exit 0`, false, false, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			agy := filepath.Join(t.TempDir(), "agy")
+			if err := os.WriteFile(agy, []byte("#!/bin/sh\n"+tc.agy+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := GoogleCommand(agy, true, tc.report)
+			cmd[2] = strings.ReplaceAll(cmd[2], GuestDir, dir)
+			if out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput(); (err != nil) != tc.wantFailure {
+				t.Errorf("command = %v: %s, want failure %v", err, out, tc.wantFailure)
+			}
+			models, err := ReadModels(dir)
+			if tc.wantModels && (err != nil || models != "models\n") || !tc.wantModels && err == nil {
+				t.Errorf("ReadModels() = %q, %v", models, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, reportFile)); (err == nil) != tc.wantReport {
+				t.Errorf("report: %v, want one: %v", err, tc.wantReport)
+			}
+		})
 	}
 }
 

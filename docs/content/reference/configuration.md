@@ -141,17 +141,29 @@ agents: "issue-worker": model: "claude-opus"
 // Antigravity CLI (Google AI plan)
 agents: "gemini-worker": {
 	cli:   "agy"
-	model: "gemini-4-neon-medium"
+	model: "gemini-neon-medium"
 }
 agents: "claude-on-agy": {
 	cli:   "agy"
-	model: "claude-opus-5-5-medium"
+	model: "claude-opus"
 }
 ```
 
 **A family name or alias follows the latest model, while a full name stays fixed.** For Claude Code, `claude-opus`, `claude-sonnet`, `claude-haiku` and `claude-fable` map to Claude Code's `opus`, `sonnet`, `haiku` and `fable` aliases, so they follow the latest model that Claude Code in the agent's image knows. Full names such as `claude-opus-5-5` stay fixed. Other `claude-` names without a version fail with an error. Bigger models use up a subscription faster.
 
-**For `agy`, run `agy models` to list available model names.** `agy` accepts both model IDs (such as `gemini-4-neon-medium`, `claude-opus-5-5-medium`) and display names (such as `Orchestrator (Neon)`). On a Google AI plan, Gemini models and Claude/GPT models have independent quota groups, and Claude models on `agy` still only need `*.googleapis.com` in `allowHosts`.
+**For `agy`, a name without its version runs the latest model that `agy models` lists.** `hl-agentd` looks it up before each run, and uses medium effort if the name has no effort level. If `agy` lists `claude-opus-5-5-medium`, `claude-opus-5-5-high` and `gemini-4-neon-medium`:
+
+| `model` | Runs |
+|---|---|
+| `claude-opus-high` | `claude-opus-5-5-high` |
+| `claude-opus` | `claude-opus-5-5-medium` |
+| `gemini-neon-medium` | `gemini-4-neon-medium` |
+| `claude-opus-5-5-high` | `claude-opus-5-5-high`, always |
+| `claude-nosuch` | Nothing: `hl-agentd` refuses the run, which doesn't count toward `dailyCap` |
+
+If a family has no medium model, a name without an effort level runs its latest model that has none either. The lookup runs in a short microVM before the run, the same one as the usage check if the agent has a Google [`usageLimit`](#usagelimit). If `agy` can't list its models, `hl-agentd` logs a warning and passes the name as it is, and `agy` rejects it unless it's a full name. `hl-agentd` logs the model it chose, while `hl-agentctl` shows the configured name.
+
+**`agy` also accepts full model IDs and display names.** IDs such as `claude-opus-5-5-medium` and display names such as `Orchestrator (Neon)` stay fixed. Run `agy models` to list them. On a Google AI plan, Gemini models and Claude/GPT models have independent quota groups, and Claude models on `agy` still only need `*.googleapis.com` in `allowHosts`.
 
 **Set the model in one place.** `hl check` fails if `command` has `--model` too, and `hl-agentd` refuses a run whose own command has it. Without `model`, the CLI chooses, and that default can change; for an `agy` agent with a Google [`usageLimit`](#usagelimit), leaving `model` unset checks every quota group so whichever is fullest decides.
 

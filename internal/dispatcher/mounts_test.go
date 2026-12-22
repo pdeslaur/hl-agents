@@ -176,9 +176,9 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	// Usage check: OAuth and usage mounts only, no env file, --entrypoint "".
 	newArgs = nil
 	envContent = ""
-	_, _ = srv.checkGoogleUsage(ctx, "google", srv.Config.Agents["google"], []string{"agy", "-p"})
+	_, _ = srv.checkGoogle(ctx, "google", srv.Config.Agents["google"], []string{"agy", "-p"}, false, true)
 	if len(newArgs) == 0 {
-		t.Fatal("checkGoogleUsage did not invoke rex new")
+		t.Fatal("checkGoogle did not invoke rex new")
 	}
 	checkVolumes := volumeFlags(newArgs)
 	wantCheck := []string{
