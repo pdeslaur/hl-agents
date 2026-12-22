@@ -1,8 +1,9 @@
 package dispatcher
 
 import (
+	"encoding/json"
 	"errors"
-	"net/http"
+	"sync"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -12,11 +13,44 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
+// triggers is what the triggers of all agents share. It's set on first use.
+type triggers struct {
+	once   sync.Once
+	client *github.Client
+	audits *githubpaths.Audits
+}
+
+func (s *Server) sharedTriggers() *triggers {
+	t := &s.triggers
+	t.once.Do(func() {
+		t.client = s.GitHub
+		if t.client == nil {
+			t.client = &github.Client{}
+		}
+		t.audits = &githubpaths.Audits{StateDir: s.Config.StateDir, Auth: s.GitHubAuth, Client: t.client, Now: s.now}
+	})
+	return t
+}
+
+// triggerRoots returns the folders that hold each run's temporary folders from
+// its trigger, for every trigger there is.
+func triggerRoots(stateDir string) []string {
+	return []string{githubpaths.FindingsRoot(stateDir)}
+}
+
+// stepsFrom restores the steps of the trigger that saved state, which the agent
+// may no longer have. It returns nil when no trigger did.
+func (s *Server) stepsFrom(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Steps, error) {
+	return s.sharedTriggers().audits.Restore(agentName, agent, repo, state)
+}
+
 // sourceFor builds the reconcile.Source corresponding to an agent's configured Trigger.
-func sourceFor(t *fleet.Trigger, client *http.Client) (reconcile.Source, error) {
+func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Source, error) {
+	t := agent.Trigger
 	if t == nil {
 		return nil, errors.New("trigger is nil")
 	}
+	shared := s.sharedTriggers()
 	count := 0
 	if t.GitHubIssues != nil {
 		count++
@@ -31,19 +65,19 @@ func sourceFor(t *fleet.Trigger, client *http.Client) (reconcile.Source, error) 
 		return nil, errors.New("trigger must set only one of githubIssues, githubPaths, or githubPRs")
 	}
 	if t.GitHubIssues != nil {
-		return githubissues.New(t.GitHubIssues, &github.Client{HTTPClient: client}), nil
+		return githubissues.New(t.GitHubIssues, shared.client), nil
 	}
 	if t.GitHubPaths != nil {
 		if len(t.GitHubPaths.Paths) == 0 {
 			return nil, errors.New("githubPaths trigger requires at least one path pattern")
 		}
-		return githubpaths.New(t.GitHubPaths, &github.Client{HTTPClient: client}), nil
+		return shared.audits.Source(agentName, agent)
 	}
 	if t.GitHubPRs != nil {
 		if t.GitHubPRs.MaxCommits < 0 {
 			return nil, errors.New("githubPRs trigger maxCommits must be positive")
 		}
-		return githubprs.New(t.GitHubPRs, &github.Client{HTTPClient: client}), nil
+		return githubprs.New(t.GitHubPRs, shared.client), nil
 	}
 	return nil, errors.New("unsupported or empty trigger")
 }

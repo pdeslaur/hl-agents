@@ -15,6 +15,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -250,7 +251,7 @@ func (q *questionRun) close(ctx context.Context) {
 // ask saves the question on repo's issue and posts it. The issue is the one
 // the run was started for: nothing the agent writes chooses it.
 func (s *Server) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw askquestion.Draft, guestToken string) error {
-	if raw.ContainsFunc(func(text string) bool { return hasGuestToken(text, guestToken) }) {
+	if raw.ContainsFunc(func(text string) bool { return untrusted.HasGuestToken(text, guestToken) }) {
 		return errors.New("the question contains the run's GitHub token")
 	}
 	d, err := raw.Sanitize()

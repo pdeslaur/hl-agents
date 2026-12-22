@@ -14,7 +14,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
@@ -57,6 +57,7 @@ type savedRun struct {
 	// Folders are the run's temporary folders.
 	Folders []string `json:"folders,omitempty"`
 	// Wait is nil once the run is over, and for a run that's never picked up.
+	// Until the run's folders are ready, it only has Steps.
 	Wait *savedWait `json:"wait,omitempty"`
 
 	// going is set until this process is done with the run. Server.mu guards
@@ -70,6 +71,9 @@ type savedRun struct {
 	started bool
 	// warned is set once a failed cleanup was logged.
 	warned bool
+	// steps are the trigger's steps of a run that an earlier hl-agentd left,
+	// nil once it's picked up.
+	steps reconcile.Steps
 }
 
 // savedWait is what it takes to wait on a run again and record its result.
@@ -84,13 +88,35 @@ type savedWait struct {
 	TranscriptDir string        `json:"transcriptDir,omitempty"`
 	QuestionDir   string        `json:"questionDir,omitempty"`
 	FinishDir     string        `json:"finishDir,omitempty"`
-	FindingsDir   string        `json:"findingsDir,omitempty"`
-	// PathWork is saved without its prior findings.
-	PathWork   *githubpaths.Work `json:"pathWork,omitempty"`
-	AttemptKey string            `json:"attemptKey,omitempty"`
-	AttemptDay string            `json:"attemptDay,omitempty"`
+	AttemptKey    string        `json:"attemptKey,omitempty"`
+	AttemptDay    string        `json:"attemptDay,omitempty"`
 	// CloseAfter is what an hl-agentd that didn't save KeepOpen saved instead.
 	CloseAfter time.Duration `json:"closeAfter,omitempty"`
+	// Steps is the JSON object with the trigger's own keys, saved next to the
+	// keys above. Once read, it has those too.
+	Steps json.RawMessage `json:"-"`
+}
+
+func (w savedWait) MarshalJSON() ([]byte, error) {
+	type plain savedWait
+	raw, err := json.Marshal(plain(w))
+	if err != nil || w.Steps == nil {
+		return raw, err
+	}
+	var all map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(w.Steps, &all), json.Unmarshal(raw, &all)); err != nil {
+		return nil, err
+	}
+	return json.Marshal(all)
+}
+
+func (w *savedWait) UnmarshalJSON(raw []byte) error {
+	type plain savedWait
+	if err := json.Unmarshal(raw, (*plain)(w)); err != nil {
+		return err
+	}
+	w.Steps = slices.Clone(raw)
+	return nil
 }
 
 func (r *savedRun) tab() runner.Tab {
@@ -148,20 +174,22 @@ func EnvDir(stateDir string) string {
 
 // tempRoots returns the folders that hold each run's temporary folders.
 func tempRoots(stateDir string) []string {
-	return []string{
+	return append(triggerRoots(stateDir),
 		filepath.Join(stateDir, "finish"),
 		filepath.Join(stateDir, "skills"),
 		filepath.Join(stateDir, "files"),
-		filepath.Join(stateDir, "findings"),
 		filepath.Join(questionsRoot(stateDir), "runs"),
 		usage.Dir(stateDir, usage.PlanGoogle),
-	}
+	)
 }
 
 // runFolders lists the temporary folders of a run, without those it doesn't
 // have.
-func runFolders(questionDir, finishDir string, skills *runSkills, files *runFiles, findingsDir string) []string {
-	dirs := []string{questionDir, finishDir, findingsDir}
+func runFolders(questionDir, finishDir string, extra []reconcile.Folder, skills *runSkills, files *runFiles) []string {
+	dirs := []string{questionDir, finishDir}
+	for _, folder := range extra {
+		dirs = append(dirs, folder.HostPath)
+	}
 	if skills != nil {
 		dirs = append(dirs, skills.dir)
 	}
@@ -347,8 +375,10 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 	return true, nil
 }
 
-// forgetRun deletes what's left of run's files, then the saved run.
+// forgetRun deletes what's left of run's files, then the saved run. A run that
+// was never picked up has failed.
 func (s *Server) forgetRun(ctx context.Context, run *savedRun) {
+	callAfter(ctx, run.steps, reconcile.End{Result: reconcile.Failed})
 	log := clog.FromContext(ctx)
 	var errs []error
 	for _, dir := range run.Folders {
@@ -432,6 +462,9 @@ func (s *Server) readRuns() (runs []*savedRun, unreadable []string, err error) {
 			continue
 		}
 		run, err := readRun(s.savedRunFile(container), container)
+		if err == nil {
+			err = s.readSteps(run)
+		}
 		if err != nil {
 			unreadable = append(unreadable, container)
 			errs = append(errs, err)
@@ -455,6 +488,27 @@ func readRun(file, container string) (*savedRun, error) {
 		return nil, fmt.Errorf("saved run %s doesn't match its file name", file)
 	}
 	return &run, nil
+}
+
+// readSteps restores the trigger's steps of run, if it has any.
+func (s *Server) readSteps(run *savedRun) error {
+	if run.Wait == nil {
+		return nil
+	}
+	// The run ends without a config when its agent is gone.
+	agent, ok := s.agentConfig(run.Agent)
+	if !ok {
+		agent = s.Config.Outdated[run.Agent]
+	}
+	restore := s.restoreSteps
+	if restore == nil {
+		restore = s.stepsFrom
+	}
+	var err error
+	if run.steps, err = restore(run.Agent, agent, run.Repo, run.Wait.Steps); err != nil {
+		return fmt.Errorf("parse saved run %s: %w", s.savedRunFile(run.ContainerName), err)
+	}
+	return nil
 }
 
 // RestoreRuns picks up the runs that an earlier hl-agentd left, and cleans up
@@ -575,7 +629,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 		label:       run.Label,
 		keepOpen:    run.KeepOpen,
 		issue:       run.Issue,
-		pathWork:    run.Wait.PathWork,
+		steps:       run.steps,
 		attemptKey:  run.Wait.AttemptKey,
 		attemptDay:  run.Wait.AttemptDay,
 		saved:       run,
@@ -595,7 +649,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 			ContainerName: run.ContainerName,
 		},
 	}
-	run.interrupted = false
+	run.interrupted, run.steps = false, nil
 	s.mu.Lock()
 	run.going = true
 	delete(s.heldRuns, run.ContainerName)
@@ -625,7 +679,7 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 
 	tab := run.tab()
 	q := s.reopenQuestions(ctx, p, wait.QuestionDir)
-	s.follow(ctx, p, q, wait.FindingsDir, "", func(asked <-chan struct{}) (runner.RunResult, error) {
+	s.follow(ctx, p, q, func(asked <-chan struct{}) (runner.RunResult, error) {
 		return s.WaitRun(ctx, tab, runner.RunRequest{
 			// Rex refuses a wait that isn't positive. This still gets the
 			// result of an agent that ended before its time limit.

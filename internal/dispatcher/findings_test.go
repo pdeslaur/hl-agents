@@ -164,7 +164,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	}
 
 	// 6. Tree SHA was recorded after successful reconcile, so next poll skips it.
-	st, err := githubpaths.OpenStore(PathsFile(stateDir, agentName))
+	st, err := githubpaths.OpenStore(githubpaths.PathsFile(stateDir, agentName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 			if got := gh.Writes(); len(got) != tc.wantWrites {
 				t.Errorf("writes = %+v, want %d", got, tc.wantWrites)
 			}
-			st, err := githubpaths.OpenStore(PathsFile(stateDir, "auditor"))
+			st, err := githubpaths.OpenStore(githubpaths.PathsFile(stateDir, "auditor"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -300,7 +300,7 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 	if len(gotExtraEnv) != 1 || gotExtraEnv[githubpaths.FindingsEnvVar] != githubpaths.FindingsGuestFile {
 		t.Fatalf("expected only %s in guest ExtraEnv when stsIdentity is unset, got %v", githubpaths.FindingsEnvVar, gotExtraEnv)
 	}
-	st, err := githubpaths.OpenStore(PathsFile(stateDir, "auditor"))
+	st, err := githubpaths.OpenStore(githubpaths.PathsFile(stateDir, "auditor"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,6 +37,11 @@ type WorkItem struct {
 	PR               *PullRequest
 	Findings         []PRFinding
 	Data             any
+	// Session names the Rex session that the item's run shares with others in Repo. When it's empty, the runs for
+	// one issue or pull request share theirs.
+	Session string
+	// Steps is nil for a trigger that does nothing before and after a run.
+	Steps Steps
 }
 
 // Source finds the next WorkItem that skip doesn't pass over, or nil when no work is pending.

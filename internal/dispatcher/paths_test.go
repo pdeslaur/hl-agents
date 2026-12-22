@@ -68,7 +68,7 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 	}
 
 	// Verify state file exists under StateDir/paths/auditor.json.
-	if _, err := os.Stat(PathsFile(stateDir, "auditor")); err != nil {
+	if _, err := os.Stat(githubpaths.PathsFile(stateDir, "auditor")); err != nil {
 		t.Fatalf("expected path state file: %v", err)
 	}
 
@@ -130,7 +130,7 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 	if err != nil || rec == nil || rec.Status != "failed" {
 		t.Fatalf("poll 1: rec=%+v err=%v", rec, err)
 	}
-	st, err := githubpaths.OpenStore(PathsFile(stateDir, "auditor"))
+	st, err := githubpaths.OpenStore(githubpaths.PathsFile(stateDir, "auditor"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -177,6 +177,9 @@ func TestSourceRotationAndSkipping(t *testing.T) {
 		if item.Branch != "main" || item.Label != RunLabel(want.path) {
 			t.Errorf("poll %d: Branch=%q Label=%q", i+1, item.Branch, item.Label)
 		}
+		if item.Session != "audits" {
+			t.Errorf("poll %d: Session = %q, want audits", i+1, item.Session)
+		}
 		audits[item.Repo+" "+pw.Path] = Audit{
 			Repo:      item.Repo,
 			Path:      pw.Path,

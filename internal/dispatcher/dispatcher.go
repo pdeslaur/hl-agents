@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
@@ -25,7 +27,6 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
-	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -53,9 +54,8 @@ type DispatchRequest struct {
 	// issue is the issue the run was started for, the only one it can ask a
 	// question on.
 	issue int
-	// pathWork is the work from a githubPaths trigger, recorded once the run
-	// succeeds.
-	pathWork *githubpaths.Work
+	// steps are what the run's trigger does before and after it, nil for none.
+	steps reconcile.Steps
 	// branch is the existing remote branch to check out when checkoutExisting
 	// is set.
 	branch           string
@@ -128,9 +128,8 @@ type Server struct {
 	ToolBinary string
 	// IssueAPI posts questions and reads answers. It defaults to GitHub.
 	IssueAPI question.API
-	// FindingsAPI lists and reconciles audit findings issues on GitHub. It
-	// defaults to GitHub.
-	FindingsAPI githubpaths.IssuesAPI
+	// GitHub is the client that triggers use, one for github.com when nil.
+	GitHub *github.Client
 	// SessionOpen reports whether a Rex session is open. Interactive runs left
 	// by an earlier hl-agentd can't be found without it.
 	SessionOpen func(ctx context.Context, id string) (bool, error)
@@ -170,9 +169,11 @@ type Server struct {
 
 	// pauses holds the agents whose last run failed before they started.
 	pauses map[string]Pause
-	// pathStores caches each agent's githubPaths audit state store.
-	pathStores map[string]*githubpaths.Store
-	// now is the clock pauses and path audits use, time.Now when nil.
+	// triggers is what the triggers of all agents share.
+	triggers triggers
+	// restoreSteps, when set, replaces stepsFrom.
+	restoreSteps func(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Steps, error)
+	// now is the clock that pauses and triggers use, time.Now when nil.
 	now func() time.Time
 }
 
@@ -481,22 +482,13 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 
 	resolve := s.SourceFor
 	if resolve == nil {
-		resolve = func(t *fleet.Trigger) (reconcile.Source, error) {
-			return sourceFor(t, nil)
+		resolve = func(*fleet.Trigger) (reconcile.Source, error) {
+			return s.sourceFor(agentName, agent)
 		}
 	}
 	src, err := resolve(agent.Trigger)
 	if err != nil {
 		return nil, fmt.Errorf("resolve trigger for %q: %w", agentName, err)
-	}
-	if ps, ok := src.(*githubpaths.Source); ok && ps.Lookup == nil {
-		st, err := s.pathStore(agentName)
-		if err != nil {
-			return nil, fmt.Errorf("open path state for %q: %w", agentName, err)
-		}
-		if st != nil {
-			ps.Lookup = st.Get
-		}
 	}
 
 	var tokenFor reconcile.TokenFunc
@@ -541,18 +533,6 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		return nil, nil
 	}
 
-	var pathWork *githubpaths.Work
-	if pw, ok := item.Data.(*githubpaths.Work); ok {
-		pathWork = pw
-	}
-	if pathWork != nil && agent.IssuesIdentity != "" {
-		prior, err := s.listPriorFindings(ctx, agentName, agent, item.Repo, pathWork.Path)
-		if err != nil {
-			return nil, fmt.Errorf("list open findings for %q: %w", agentName, err)
-		}
-		pathWork.Prior = prior
-	}
-
 	prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
 		Agent:    agentName,
 		Repo:     item.Repo,
@@ -579,7 +559,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 		issue:      issueNumber(item),
 		group:      sessionGroup(agentName, item),
-		pathWork:   pathWork,
+		steps:      item.Steps,
 	})
 }
 
@@ -590,8 +570,7 @@ func issueNumber(item *reconcile.WorkItem) int {
 	return item.Issue.Number
 }
 
-// sessionGroup returns the Rex session that the runs for item's issue, pull
-// request or path audits share.
+// sessionGroup returns the Rex session that item's run shares, nil for none.
 func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	g := &runner.Group{Tab: agentName}
 	issue := issueNumber(item)
@@ -608,8 +587,8 @@ func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	if issue > 0 {
 		suffix = fmt.Sprintf(" #%d", issue)
 	}
-	if _, ok := item.Data.(*githubpaths.Work); ok {
-		suffix = " audits"
+	if item.Session != "" {
+		suffix = " " + item.Session
 	}
 	if suffix == "" {
 		return nil
@@ -655,9 +634,12 @@ type preparedRun struct {
 	keepOpen         time.Duration
 	issue            int
 	group            *runner.Group
-	pathWork         *githubpaths.Work
+	steps            reconcile.Steps
 	branch           string
 	checkoutExisting bool
+	// guestToken is the GitHub token the microVM gets. It's empty when there's
+	// none and for a picked-up run.
+	guestToken string
 	// attemptKey counted the run on attemptDay, empty when it counts no
 	// attempt.
 	attemptKey string
@@ -800,7 +782,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		ttl:              ttl,
 		issue:            req.issue,
 		group:            req.group,
-		pathWork:         req.pathWork,
+		steps:            req.steps,
 		branch:           req.branch,
 		checkoutExisting: req.checkoutExisting,
 
@@ -903,6 +885,11 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 
 	// Saved before the run has any file, so a crash never leaves one that
 	// can't be found.
+	wait, err := saveSteps(p.steps)
+	if err != nil {
+		s.setupFailed(ctx, p, 1, err)
+		return
+	}
 	p.saved, err = s.saveNewRun(savedRun{
 		Agent:         p.record.Agent,
 		Repo:          p.repo,
@@ -913,6 +900,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		KeepOpen:      p.keepOpen,
 		Interactive:   p.interactive != nil,
 		Clone:         p.interactive == nil && p.workDir == "" && p.repo != "" && s.Worktrees != nil,
+		Wait:          wait,
 	})
 	if err != nil {
 		s.setupFailed(ctx, p, 1, err)
@@ -933,6 +921,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			s.setupFailed(ctx, p, 1, fmt.Errorf("mint github token: %w", err))
 			return
 		}
+		p.guestToken = ghToken
 		extraEnv = map[string]string{
 			"GH_TOKEN":            ghToken,
 			"GIT_CONFIG_COUNT":    "1",
@@ -1056,13 +1045,15 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		defer s.removeRunFolder(ctx, guestFiles.dir)
 	}
 
-	findingsDir, err := s.openFindings(p)
-	if err != nil {
-		s.setupFailed(ctx, p, 1, fmt.Errorf("create findings folder: %w", err))
-		return
+	var extras reconcile.Extras
+	if p.steps != nil {
+		if extras, err = p.steps.Before(ctx); err != nil {
+			s.setupFailed(ctx, p, 1, err)
+			return
+		}
 	}
-	if findingsDir != "" {
-		defer s.removeRunFolder(ctx, findingsDir)
+	for _, folder := range extras.Folders {
+		defer s.removeRunFolder(ctx, folder.HostPath)
 	}
 
 	var mounts []runner.Mount
@@ -1085,17 +1076,18 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			Relabel:   runner.RelabelPrivate,
 		})
 	}
-	if findingsDir != "" {
+	for _, folder := range extras.Folders {
 		mounts = append(mounts, runner.Mount{
-			Name:      "findings folder",
-			HostPath:  findingsDir,
-			GuestPath: githubpaths.FindingsGuestDir,
+			Name:      folder.Name,
+			HostPath:  folder.HostPath,
+			GuestPath: folder.GuestPath,
 			Relabel:   runner.RelabelPrivate,
 		})
-		if extraEnv == nil {
-			extraEnv = map[string]string{}
-		}
-		extraEnv[githubpaths.FindingsEnvVar] = githubpaths.FindingsGuestFile
+	}
+	if extraEnv == nil {
+		extraEnv = extras.Env
+	} else {
+		maps.Copy(extraEnv, extras.Env)
 	}
 	if len(tools) > 0 {
 		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
@@ -1123,30 +1115,32 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	mounts = append(mounts, guestFiles.fileMounts()...)
 
 	if p.saved != nil {
-		p.saved.Folders = runFolders(questionDir, finishDir, skills, guestFiles, findingsDir)
-		p.saved.Wait = &savedWait{
-			TTL:           p.ttl,
-			CLI:           p.record.CLI,
-			Model:         p.record.Model,
-			TranscriptDir: p.record.TranscriptDir,
-			QuestionDir:   questionDir,
-			FinishDir:     finishDir,
-			FindingsDir:   findingsDir,
-			AttemptKey:    p.attemptKey,
-			AttemptDay:    p.attemptDay,
+		// Again, since Before can change it.
+		wait, err := saveSteps(p.steps)
+		if err != nil {
+			s.setupFailed(ctx, p, 1, err)
+			return
 		}
-		if p.pathWork != nil {
-			pw := *p.pathWork
-			pw.Prior = nil
-			p.saved.Wait.PathWork = &pw
+		if wait == nil {
+			wait = &savedWait{}
 		}
+		wait.TTL = p.ttl
+		wait.CLI = p.record.CLI
+		wait.Model = p.record.Model
+		wait.TranscriptDir = p.record.TranscriptDir
+		wait.QuestionDir = questionDir
+		wait.FinishDir = finishDir
+		wait.AttemptKey = p.attemptKey
+		wait.AttemptDay = p.attemptDay
+		p.saved.Folders = runFolders(questionDir, finishDir, extras.Folders, skills, guestFiles)
+		p.saved.Wait = wait
 		if err := s.saveRun(p.saved); err != nil {
 			s.setupFailed(ctx, p, 1, err)
 			return
 		}
 	}
 
-	s.follow(ctx, p, q, findingsDir, ghToken, func(asked <-chan struct{}) (runner.RunResult, error) {
+	s.follow(ctx, p, q, func(asked <-chan struct{}) (runner.RunResult, error) {
 		return s.Runner.Run(ctx, runner.RunRequest{
 			Label:         p.label,
 			Group:         p.group,
@@ -1171,7 +1165,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 // follow has wait wait for p's run, posts its question and records its result.
 // wait closes the run's tab once its channel is closed. A run that's still
 // going when hl-agentd stops is left for the next start to pick up.
-func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, findingsDir, ghToken string, wait func(asked <-chan struct{}) (runner.RunResult, error)) {
+func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, wait func(asked <-chan struct{}) (runner.RunResult, error)) {
 	log := clog.FromContext(ctx)
 	var asked <-chan struct{}
 	stopWatch := func(bool) {}
@@ -1208,6 +1202,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 		// needs an answer ends, whatever its exit code or the tab being
 		// closed.
 		log.Info("run ended after its question", "agent", p.record.Agent, "label", p.label, "exitCode", res.ExitCode)
+		s.afterRun(ctx, p, reconcile.Succeeded)
 		s.finish(p.record, "succeeded", 0, nil)
 		return
 	}
@@ -1215,15 +1210,16 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 		// Closing ends the process with an error of its own, but the agent
 		// was done.
 		log.Info("closed tab of finished agent", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
-		s.finishPathAudit(ctx, p, findingsDir, ghToken)
+		s.afterRun(ctx, p, reconcile.Succeeded)
 		s.finish(p.record, "succeeded", 0, nil)
 		return
 	}
 	if err != nil || res.ExitCode != 0 {
+		s.afterRun(ctx, p, reconcile.Failed)
 		s.finish(p.record, "failed", res.ExitCode, err)
 		return
 	}
-	s.finishPathAudit(ctx, p, findingsDir, ghToken)
+	s.afterRun(ctx, p, reconcile.Succeeded)
 	s.finish(p.record, "succeeded", 0, nil)
 }
 

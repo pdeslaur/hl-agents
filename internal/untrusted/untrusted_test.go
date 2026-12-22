@@ -300,3 +300,20 @@ func TestURL(t *testing.T) {
 		})
 	}
 }
+
+func TestHasGuestToken(t *testing.T) {
+	const guest, other = "ghs_aaaaaaaaaaaaaaaaaaaa", "ghs_bbbbbbbbbbbbbbbbbbbb"
+	for _, tc := range []struct {
+		name, text, token string
+		want              bool
+	}{
+		{"the run's token", "leak " + guest, guest, true},
+		{"another token", "leak " + other, guest, false},
+		{"any token when it's unknown", "leak " + other, "", true},
+		{"no token when it's unknown", "ghs_short", "", false},
+	} {
+		if got := HasGuestToken(tc.text, tc.token); got != tc.want {
+			t.Errorf("%s: HasGuestToken(%q, %q) = %t, want %t", tc.name, tc.text, tc.token, got, tc.want)
+		}
+	}
+}

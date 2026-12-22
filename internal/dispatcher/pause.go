@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
 // Pause is set on an agent whose runs failed before it could start working,
@@ -45,6 +47,11 @@ func (s *Server) clock() time.Time {
 // doesn't use an attempt on its work item, but it still counts towards
 // dailyCap, and the agent is paused.
 func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, err error) {
+	// A run that has a saved file isn't over while hl-agentd is stopping: its
+	// next start cleans up.
+	if p.saved == nil || !s.stopping() {
+		s.afterRun(ctx, p, reconcile.NotStarted)
+	}
 	s.finish(p.record, "failed", exitCode, err)
 	log := clog.FromContext(ctx)
 	if s.Quotas != nil && p.attemptKey != "" {

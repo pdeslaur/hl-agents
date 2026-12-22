@@ -15,7 +15,6 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 // ErrTreeTruncated means GitHub cut a recursive tree response short, so its directory SHAs can't be trusted.
@@ -38,11 +37,8 @@ type Source struct {
 	Paths  []string
 	Client *github.Client
 	Lookup LookupFunc
-}
-
-// New returns the Source that t configures. Until its Lookup is set, it finds unchanged paths again.
-func New(t *fleet.GitHubPathsTrigger, client *github.Client) *Source {
-	return &Source{Paths: t.Paths, Client: client}
+	// steps returns the Steps of an audit, and adds the open findings to its work.
+	steps func(ctx context.Context, repo string, work *Work) (reconcile.Steps, error)
 }
 
 // Next returns the next path to audit, or nil when all matching paths are unchanged or skipped.
@@ -144,12 +140,20 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 	}
 
 	pw := best.work
-	return &reconcile.WorkItem{
-		Repo:   best.repo,
-		Label:  best.label,
-		Branch: best.branch,
-		Data:   &pw,
-	}, nil
+	item := &reconcile.WorkItem{
+		Repo:    best.repo,
+		Label:   best.label,
+		Branch:  best.branch,
+		Data:    &pw,
+		Session: "audits",
+	}
+	if s.steps != nil {
+		var err error
+		if item.Steps, err = s.steps(ctx, best.repo, &pw); err != nil {
+			return nil, err
+		}
+	}
+	return item, nil
 }
 
 func (s *Source) listTree(ctx context.Context, repo, commit, token string) (string, []TreeEntry, error) {
