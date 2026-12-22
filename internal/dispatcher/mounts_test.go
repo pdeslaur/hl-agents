@@ -109,10 +109,12 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	full.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 80}
 	full.QuestionIdentity = "asker"
 	full.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
+	full.Prompt = "Work"
 	full.Skills = skill.Skills{"issue": {"SKILL.md": "Read the issue."}}
 	auditor := testAgent()
 	auditor.IssuesIdentity = "auditor"
 	auditor.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	auditor.Prompt = "Audit"
 	google := testAgent()
 	google.CLIs[0].CLI = harness.Agy
 	google.CLIs[0].Model = "gemini-3-pro"

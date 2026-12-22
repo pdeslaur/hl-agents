@@ -296,6 +296,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	agent.TTL = "1h"
 	agent.KeepOpen = "10m"
 	agent.STSIdentity = "agents"
+	agent.Prompt = "Work"
 	agent.Skills = map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}}
 	if f.paths {
 		agent.IssuesIdentity = "issues"

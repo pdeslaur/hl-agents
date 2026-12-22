@@ -56,8 +56,8 @@ func newTwoPlans(t *testing.T) *twoPlans {
 	t.Helper()
 	agent := testAgent()
 	agent.CLIs = []fleet.CLI{
-		{Image: "claude-image", Command: []string{"claude", "-p"}, UsageLimit: &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}},
-		{Image: "agy-image", CLI: "agy", Model: "gemini-3-pro", Command: []string{"agy", "-p"}, UsageLimit: &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60}},
+		{Image: "ghcr.io/example/claude", Command: []string{"claude", "-p"}, UsageLimit: &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}},
+		{Image: "ghcr.io/example/agy", CLI: "agy", Model: "gemini-3-pro", Command: []string{"agy", "-p"}, UsageLimit: &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60}},
 	}
 	agent.Prompt = "Fix it"
 	p := &twoPlans{Server: newTestServer(t, t.TempDir(), "worker", agent)}
@@ -96,9 +96,9 @@ func TestRunUsesFirstCLIWithRoom(t *testing.T) {
 		image  string
 		checks int
 	}{
-		{"first at its limit", func() { reportClaude(t, p.Server, 61) }, "agy", "gemini-3-pro", "agy-image", 1},
-		{"first has room again", func() { reportClaude(t, p.Server, 10) }, "claude", "", "claude-image", 1},
-		{"unreadable report", func() { writeClaudeReport(t, p.Server, "{") }, "claude", "", "claude-image", 1},
+		{"first at its limit", func() { reportClaude(t, p.Server, 61) }, "agy", "gemini-3-pro", "ghcr.io/example/agy", 1},
+		{"first has room again", func() { reportClaude(t, p.Server, 10) }, "claude", "", "ghcr.io/example/claude", 1},
+		{"unreadable report", func() { writeClaudeReport(t, p.Server, "{") }, "claude", "", "ghcr.io/example/claude", 1},
 	}
 	for i, tc := range steps {
 		tc.report()
@@ -207,10 +207,10 @@ func TestScheduledRunLogsCLI(t *testing.T) {
 
 func TestInteractiveUsesNextCLI(t *testing.T) {
 	limit := &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
-	limited := fleet.CLI{Image: "limited", UsageLimit: limit}
-	unlimited := fleet.CLI{Image: "unlimited"}
-	roomy := fleet.CLI{Image: "roomy", UsageLimit: &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 90}}
-	agy := fleet.CLI{Image: "agy", CLI: "agy", Command: []string{"agy", "-p"}}
+	limited := fleet.CLI{Image: "ghcr.io/example/limited", UsageLimit: limit}
+	unlimited := fleet.CLI{Image: "ghcr.io/example/unlimited"}
+	roomy := fleet.CLI{Image: "ghcr.io/example/roomy", UsageLimit: &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 90}}
+	agy := fleet.CLI{Image: "ghcr.io/example/agy", CLI: "agy", Command: []string{"agy", "-p"}}
 	limitedAgy := agy
 	limitedAgy.UsageLimit = &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60}
 	for name, tc := range map[string]struct {
@@ -221,12 +221,12 @@ func TestInteractiveUsesNextCLI(t *testing.T) {
 		want   error
 		text   string
 	}{
-		"new":                         {clis: []fleet.CLI{limited, unlimited}, image: "unlimited"},
+		"new":                         {clis: []fleet.CLI{limited, unlimited}, image: "ghcr.io/example/unlimited"},
 		"new, next isn't interactive": {clis: []fleet.CLI{limited, agy}, want: errInvalidRequest, text: "claude plan has used 61%"},
-		"resumed":                     {clis: []fleet.CLI{limitedAgy, limited, unlimited}, resume: "claude", image: "unlimited"},
+		"resumed":                     {clis: []fleet.CLI{limitedAgy, limited, unlimited}, resume: "claude", image: "ghcr.io/example/unlimited"},
 		"resumed at its limit":        {clis: []fleet.CLI{limited, agy}, resume: "claude", want: ErrUsageLimitReached},
 		"resumed without its CLI":     {clis: []fleet.CLI{agy}, resume: "claude", want: errInvalidRequest, text: "no longer has"},
-		"saved without a CLI":         {clis: []fleet.CLI{roomy, limited}, resume: "none", image: "roomy"},
+		"saved without a CLI":         {clis: []fleet.CLI{roomy, limited}, resume: "none", image: "ghcr.io/example/roomy"},
 		"saved without one, at limit": {clis: []fleet.CLI{limited, unlimited}, resume: "none", want: ErrUsageLimitReached},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -286,7 +286,7 @@ func TestPickedUpRunKeepsCLI(t *testing.T) {
 		f := newRestartFixture(t)
 		f.change = func(a *fleet.Agent) {
 			a.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
-			a.CLIs = append(a.CLIs, fleet.CLI{Image: "agy-image", CLI: "agy", Command: []string{"agy", "-p"}})
+			a.CLIs = append(a.CLIs, fleet.CLI{Image: "ghcr.io/example/agy", CLI: "agy", Command: []string{"agy", "-p"}})
 		}
 		s, ctx, _ := f.start()
 		reportClaude(t, s, 61)

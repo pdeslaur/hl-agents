@@ -226,7 +226,9 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
 			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
 		}},
-		Prompt: "Fix it",
+		DailyCap:      10,
+		DailyAttempts: 2,
+		Prompt:        "Fix it",
 	}
 	report, code = googleReport(0.8, 0.01), 0
 	if err := dispatch("gemini-entrypoint"); err != nil {
@@ -251,7 +253,9 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
 			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
 		}},
-		Prompt: "Fix it",
+		DailyCap:      10,
+		DailyAttempts: 2,
+		Prompt:        "Fix it",
 	}
 	srv.Config.Agents["agy-orchestrator"] = fleet.Agent{
 		CLIs: []fleet.CLI{{
@@ -262,7 +266,9 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
 			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
 		}},
-		Prompt: "Fix it",
+		DailyCap:      10,
+		DailyAttempts: 2,
+		Prompt:        "Fix it",
 	}
 
 	// Gemini Models at 99% blocks Orchestrator (Neon) but not Claude-on-agy.
