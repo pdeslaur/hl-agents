@@ -35,7 +35,9 @@ type savedRun struct {
 	Repo  string `json:"repo,omitempty"`
 	Label string `json:"label"`
 	// Issue is the issue the run works on, zero when it isn't on one.
-	Issue         int    `json:"issue,omitempty"`
+	Issue int `json:"issue,omitempty"`
+	// Group is the key of the run's group, empty when it has none.
+	Group         string `json:"group,omitempty"`
 	ContainerName string `json:"containerName"`
 	// SessionID is empty until the run's Rex tab is open.
 	SessionID string `json:"sessionId,omitempty"`
@@ -530,6 +532,7 @@ func (s *Server) RestoreRuns(ctx context.Context) {
 	log := clog.FromContext(ctx)
 	saved, unreadable, err := s.readRuns()
 	var runs, unsure []*savedRun
+	going := map[string]bool{}
 	for _, run := range saved {
 		if !run.CloseAt.IsZero() {
 			s.keepRun(run)
@@ -542,6 +545,7 @@ func (s *Server) RestoreRuns(ctx context.Context) {
 		if err == nil {
 			// Last, so that a run that ends doesn't race with the cleanup.
 			defer func() { go follow() }()
+			going[run.ContainerName] = true
 			continue
 		}
 		if !run.Interactive {
@@ -551,6 +555,7 @@ func (s *Server) RestoreRuns(ctx context.Context) {
 		if errors.Is(err, errRexUnavailable) {
 			log.Error("can't tell if run is still going, trying again every "+runCheckInterval.String(), run.logAttrs("session", run.SessionID, "err", err)...)
 			unsure = append(unsure, run)
+			going[run.ContainerName] = true
 			continue
 		}
 		if run.interrupted {
@@ -558,6 +563,7 @@ func (s *Server) RestoreRuns(ctx context.Context) {
 		}
 		runs = append(runs, run)
 	}
+	s.interruptGroupRuns(ctx, going)
 	if err != nil {
 		for _, container := range unreadable {
 			s.hold(container)
@@ -649,6 +655,9 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 			ContainerName: run.ContainerName,
 		},
 	}
+	if run.Group != "" {
+		p.group = &runner.Group{Key: run.Group}
+	}
 	run.interrupted, run.steps = false, nil
 	s.mu.Lock()
 	run.going = true
@@ -656,6 +665,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	s.mu.Unlock()
 	s.keepRun(run)
 	s.recordStart(p.record)
+	s.saveGroupRun(ctx, p)
 	s.holdTranscripts(p.record.TranscriptDir)
 	clog.FromContext(ctx).Info("picked up run after a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339), "cli", p.record.CLI)...)
 	return func() { s.followPickedUp(ctx, p, clone) }, nil
@@ -823,6 +833,7 @@ func (s *Server) checkRuns(ctx context.Context) {
 			if errors.Is(err, errRexUnavailable) {
 				continue
 			}
+			s.interruptGroupRun(ctx, run)
 		}
 		if s.endRun(ctx, run) {
 			clog.FromContext(ctx).Info("cleaned up after run", run.logAttrs("container", run.ContainerName)...)

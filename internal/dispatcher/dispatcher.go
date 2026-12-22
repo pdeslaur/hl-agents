@@ -51,6 +51,10 @@ type DispatchRequest struct {
 	attemptKey string
 	// group is the Rex session the run shares, nil when it gets its own.
 	group *runner.Group
+	// itemURL and pullRequest are those of the run's work item, empty and zero
+	// when it has none.
+	itemURL     string
+	pullRequest int
 	// issue is the issue the run was started for, the only one it can ask a
 	// question on.
 	issue int
@@ -175,6 +179,9 @@ type Server struct {
 	restoreSteps func(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Steps, error)
 	// now is the clock that pauses and triggers use, time.Now when nil.
 	now func() time.Time
+
+	// groupsMu is held while a group's list of runs is changed on disk.
+	groupsMu sync.Mutex
 }
 
 type schedulerEntry struct {
@@ -193,6 +200,7 @@ func (s *Server) Handler(baseCtx context.Context) http.Handler {
 	})
 	mux.HandleFunc("GET /agents", s.handleListAgents)
 	mux.HandleFunc("GET /runs", s.handleListRuns)
+	mux.HandleFunc("GET /groups/{key}", s.handleGroupRuns)
 	mux.HandleFunc("POST /runs", func(w http.ResponseWriter, r *http.Request) {
 		s.handleDispatch(baseCtx, w, r)
 	})
@@ -546,6 +554,14 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	if err != nil {
 		return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
 	}
+	var itemURL string
+	var pullRequest int
+	if item.Issue != nil {
+		itemURL = item.Issue.HTMLURL
+	}
+	if item.PR != nil {
+		itemURL, pullRequest = item.PR.HTMLURL, item.PR.Number
+	}
 	return dispatch(DispatchRequest{
 		Agent:  agentName,
 		Repo:   item.Repo,
@@ -560,6 +576,9 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		issue:      issueNumber(item),
 		group:      sessionGroup(agentName, item),
 		steps:      item.Steps,
+
+		itemURL:     itemURL,
+		pullRequest: pullRequest,
 	})
 }
 
@@ -768,7 +787,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	s.recordStart(rec)
 
-	return &preparedRun{
+	p := &preparedRun{
 		agent:            agent,
 		cliConfig:        chosen.config,
 		repo:             repo,
@@ -795,7 +814,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		transcripts: tr,
 		interactive: req.interactive,
 		resumes:     resumes,
-	}, nil
+	}
+	s.startGroupRun(ctx, p, req.itemURL, req.pullRequest)
+	return p, nil
 }
 
 // proxyURL is the egress proxy that agent's microVMs go through.
@@ -895,6 +916,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		Repo:          p.repo,
 		Label:         p.label,
 		Issue:         p.issue,
+		Group:         groupKey(p.group),
 		ContainerName: p.record.ContainerName,
 		StartedAt:     p.record.StartedAt,
 		KeepOpen:      p.keepOpen,
@@ -1196,6 +1218,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, wai
 	}
 	// The agent may have done some work, so the attempt counts.
 	s.started(p.record.Agent)
+	defer s.findPullRequest(ctx, p)
 
 	if q != nil && q.posted() {
 		// The agent asked its question and stopped, which is how a run that
@@ -1203,7 +1226,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, wai
 		// closed.
 		log.Info("run ended after its question", "agent", p.record.Agent, "label", p.label, "exitCode", res.ExitCode)
 		s.afterRun(ctx, p, reconcile.Succeeded)
-		s.finish(p.record, "succeeded", 0, nil)
+		s.finish(ctx, p, "succeeded", 0, nil)
 		return
 	}
 	if res.Closed {
@@ -1211,16 +1234,16 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, wai
 		// was done.
 		log.Info("closed tab of finished agent", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
 		s.afterRun(ctx, p, reconcile.Succeeded)
-		s.finish(p.record, "succeeded", 0, nil)
+		s.finish(ctx, p, "succeeded", 0, nil)
 		return
 	}
 	if err != nil || res.ExitCode != 0 {
 		s.afterRun(ctx, p, reconcile.Failed)
-		s.finish(p.record, "failed", res.ExitCode, err)
+		s.finish(ctx, p, "failed", res.ExitCode, err)
 		return
 	}
 	s.afterRun(ctx, p, reconcile.Succeeded)
-	s.finish(p.record, "succeeded", 0, nil)
+	s.finish(ctx, p, "succeeded", 0, nil)
 }
 
 // openFinish creates p's finish folder, private to its run, or returns ""
@@ -1257,16 +1280,18 @@ func (s *Server) recordEnd(rec *RunRecord) {
 	}
 }
 
-func (s *Server) finish(rec *RunRecord, status string, exitCode int, err error) {
+func (s *Server) finish(ctx context.Context, p *preparedRun, status string, exitCode int, err error) {
 	now := time.Now().UTC()
+	rec := p.record
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	rec.Status = status
 	rec.ExitCode = exitCode
 	rec.FinishedAt = &now
 	if err != nil {
 		rec.Error = err.Error()
 	}
+	s.mu.Unlock()
+	s.saveGroupRun(ctx, p)
 }
 
 func (s *Server) isRunning(agent string) bool {

@@ -15,6 +15,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | [`GET /healthz`](#get-healthz) | Check that `hl-agentd` is up |
 | [`GET /agents`](#get-agents) | List the agents |
 | [`GET /runs`](#get-runs) | List recent runs |
+| [`GET /groups/{key}`](#get-groupskey) | List the runs of one issue |
 | [`POST /runs`](#post-runs) | Start a run |
 | [`POST /interactive`](#post-interactive) | Start or resume a session to work in |
 | [`POST /reconcile`](#post-reconcile) | Look for work now, and start a run if there's some |
@@ -134,11 +135,55 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `startedAt` | string, a UTC time | When `hl-agentd` accepted the run |
 | `cli` | string | The `cli` of the entry in the agent's [`clis`]({{< relref "/reference/agent#agent" >}}) that the run uses. Left out if the run started before `hl-agentd` recorded it. |
 | `model` | string | The `model` of that entry when the run started. Left out if it had none. |
-| `finishedAt` | string, a UTC time | When the run ended. Left out while it's going. |
+| `finishedAt` | string, a UTC time | When the run ended. Left out while it's going, and for a run that a restart interrupted. |
 | `transcriptDir` | string | The host folder that keeps the run's [transcripts]({{< relref "/guides/read-a-past-run" >}}). |
 | `containerName` | string | The name of the run's container, which its [terminal logs]({{< relref "/guides/read-a-past-run#find-a-runs-terminal-logs" >}}) are tagged with in the journal. |
 
 **Use `status`, not `exitCode`, to tell whether a run worked.** If the Rex session can't start, the run is `failed` but its `exitCode` is `0`.
+
+## `GET /groups/{key}`
+
+List the runs that triggers started for an issue and its pull request. `key` is `example/app #118`, `example/app PR #156` for a pull request that doesn't come from an issue's branch, or `example/app audits`. Escape it in the URL:
+
+```bash
+sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
+  http://localhost/groups/example%2Fapp%20%23118
+```
+
+```json
+{
+  "key": "example/app #118",
+  "title": "Imports skip the last row",
+  "url": "https://github.com/example/app/issues/118",
+  "pullRequest": 156,
+  "runs": [
+    {
+      "label": "issue-118",
+      "agent": "worker",
+      "repo": "example/app",
+      "status": "running",
+      "exitCode": 0,
+      "startedAt": "2026-12-20T04:44:40.912435983Z",
+      "cli": "claude"
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `key` | string | The key from the URL |
+| `title` | string | The title of the issue, or of the pull request when no run worked on the issue. Anyone who can open an issue can choose it, so clean it before you print it. Left out if there's none. |
+| `url` | string | The link to that issue or pull request. Left out if there's none. |
+| `pullRequest` | int | The number of the pull request. Left out while [none is known]({{< relref "/reference/hl-agentctl#watch" >}}). |
+| `runs` | list of objects | The [run records](#run-record), oldest first, or `[]` if there are none |
+
+**The list is kept on disk, in `<home>/state/groups/`.** Restarting `hl-agentd` doesn't clear it.
+
+| Status | Meaning |
+|---|---|
+| `200` | The runs. An issue that no agent worked on has an empty list. |
+| `500` | `hl-agentd` couldn't read the saved list |
 
 ## `POST /runs`
 
