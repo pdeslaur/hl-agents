@@ -7,27 +7,20 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 )
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestSPIREMinterToken(t *testing.T) {
 	var gotPath, gotAuth, gotScope, gotIdentity string
 	client := &http.Client{
-		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		Transport: githubtest.Transport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotPath = r.URL.Path
 			gotAuth = r.Header.Get("Authorization")
 			gotScope = r.URL.Query().Get("scope")
 			gotIdentity = r.URL.Query().Get("identity")
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Status:     "200 OK",
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"token":"ghs_test_token"}`)),
-			}, nil
-		}),
+			_, _ = io.WriteString(w, `{"token":"ghs_test_token"}`)
+		})),
 	}
 
 	var gotAudience string
@@ -95,13 +88,10 @@ func TestSPIREMinterErrors(t *testing.T) {
 		m := &SPIREMinter{
 			STSURL: "https://octo-sts.example",
 			HTTPClient: &http.Client{
-				Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-					return &http.Response{
-						StatusCode: http.StatusForbidden,
-						Status:     "403 Forbidden",
-						Body:       io.NopCloser(strings.NewReader("policy rejected")),
-					}, nil
-				}),
+				Transport: githubtest.Transport(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, "policy rejected")
+				})),
 			},
 			FetchJWT: func(context.Context, string) (string, error) {
 				return "jwt", nil
@@ -117,13 +107,9 @@ func TestSPIREMinterErrors(t *testing.T) {
 		m := &SPIREMinter{
 			STSURL: "https://octo-sts.example",
 			HTTPClient: &http.Client{
-				Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-					return &http.Response{
-						StatusCode: http.StatusOK,
-						Status:     "200 OK",
-						Body:       io.NopCloser(strings.NewReader(`{}`)),
-					}, nil
-				}),
+				Transport: githubtest.Transport(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = io.WriteString(w, `{}`)
+				})),
 			},
 			FetchJWT: func(context.Context, string) (string, error) {
 				return "jwt", nil
