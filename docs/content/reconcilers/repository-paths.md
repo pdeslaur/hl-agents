@@ -9,8 +9,10 @@ This agent audits one changed folder under `internal/` or `cmd/` every 6 hours a
 
 ```cue
 agents: "code-audit": {
-	image:          "ghcr.io/example/agent-claude:latest"
-	command:        ["claude", "--dangerously-skip-permissions", "-p"]
+	clis: [{
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude", "--dangerously-skip-permissions", "-p"]
+	}]
 	repos:          ["example/app"]
 	schedule:       "6h"
 	ttl:            "30m"

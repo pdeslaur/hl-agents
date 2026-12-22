@@ -41,8 +41,10 @@ func (f *fakeRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRe
 // testAgent returns an agent that can run. Tests change what they are about.
 func testAgent() fleet.Agent {
 	return fleet.Agent{
-		Image:    "ghcr.io/example/agent-claude:latest",
-		Command:  []string{"claude", "-p"},
+		CLIs: []fleet.CLI{{
+			Image:   "ghcr.io/example/agent-claude:latest",
+			Command: []string{"claude", "-p"},
+		}},
 		Repos:    []string{"example/app"},
 		TTL:      "10m",
 		DailyCap: 10,
@@ -235,7 +237,7 @@ func TestReconcileTrigger(t *testing.T) {
 	fs := &fakeSource{}
 
 	agent := testAgent()
-	agent.Command = nil
+	agent.CLIs[0].Command = nil
 	agent.Repos = []string{"pdeslaur/hl-agents", "pdeslaur/hl"}
 	agent.DailyAttempts = 1
 	agent.STSIdentity = "hl-agents"
@@ -310,13 +312,13 @@ func TestReconcileTrigger(t *testing.T) {
 func TestDispatchModel(t *testing.T) {
 	fr := &fakeRunner{}
 	worker := testAgent()
-	worker.Command = []string{"claude"}
-	worker.Model = "opus"
+	worker.CLIs[0].Command = []string{"claude"}
+	worker.CLIs[0].Model = "opus"
 	worker.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
 	worker.Prompt = "Fix #{{.Issue.Number}}"
 	srv := newTestServer(t, t.TempDir(), "worker", worker)
 	noModel := testAgent()
-	noModel.Model = ""
+	noModel.CLIs[0].Model = ""
 	srv.Config.Agents["default"] = noModel
 	srv.Config.StateDir = "" // the command has no settings without it
 	srv.Runner = fr
@@ -386,7 +388,7 @@ func TestDispatchCloseAfter(t *testing.T) {
 	state := t.TempDir()
 	fr := &fakeRunner{}
 	agent := testAgent()
-	agent.Command = []string{"claude"}
+	agent.CLIs[0].Command = []string{"claude"}
 	agent.CloseAfter = ""
 	off := agent
 	off.CloseAfter = "off"

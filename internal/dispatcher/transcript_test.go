@@ -40,9 +40,9 @@ func newTranscriptServer(t *testing.T, r runner.Runner) (*Server, string) {
 	t.Helper()
 	stateDir := filepath.Join(t.TempDir(), "state")
 	issueWorker := testAgent()
-	issueWorker.TranscriptPath = ""
+	issueWorker.CLIs[0].TranscriptPath = ""
 	other := testAgent()
-	other.TranscriptPath = "/home/agent/.sessions"
+	other.CLIs[0].TranscriptPath = "/home/agent/.sessions"
 	srv := newTestServer(t, stateDir, "issue-worker", issueWorker)
 	srv.Config.Agents["other"] = other
 	srv.Runner = r
@@ -109,7 +109,7 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 
 func TestDispatchRecordsTranscriptsOfEarlyFailures(t *testing.T) {
 	srv, _ := newTranscriptServer(t, &statRunner{t: t})
-	srv.Config.Agents["issue-worker"] = fleet.Agent{Image: "img", DailyCap: 10, STSIdentity: "x", Repos: []string{"example/app"}}
+	srv.Config.Agents["issue-worker"] = fleet.Agent{CLIs: []fleet.CLI{{Image: "img"}}, DailyCap: 10, STSIdentity: "x", Repos: []string{"example/app"}}
 	srv.GitHubAuth = nil
 	rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "issue-worker"})
 	if err != nil {

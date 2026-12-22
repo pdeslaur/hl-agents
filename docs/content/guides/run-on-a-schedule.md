@@ -11,8 +11,10 @@ Add `schedule` and `prompt` to the agent in CUE. Include [`stsIdentity`]({{< rel
 
 ```cue
 agents: "deps": {
-	image:       "ghcr.io/example/agent-claude:latest"
-	command:     ["claude", "-p"]
+	clis: [{
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude", "-p"]
+	}]
 	prompt:      "Update the dependencies, run the tests and open a pull request."
 	repos:       ["example/app"]
 	stsIdentity: "agents"

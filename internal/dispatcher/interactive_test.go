@@ -88,15 +88,15 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 	git(t, repo, "init", "-q", "-b", "main")
 	git(t, repo, "commit", "-q", "--allow-empty", "-m", "first")
 	claude := testAgent()
-	claude.Command = nil
+	claude.CLIs[0].Command = nil
 	claude.Repos = []string{"example/app", "example/api"}
 	claude.TTL = "4h"
 	claude.KeepOpen = true
 	printing := testAgent()
-	printing.Command = []string{"-p"}
+	printing.CLIs[0].Command = []string{"-p"}
 	agy := testAgent()
-	agy.Command = nil
-	agy.CLI = "agy"
+	agy.CLIs[0].Command = nil
+	agy.CLIs[0].CLI = "agy"
 	s := newTestServer(t, filepath.Join(dir, "state"), "claude", claude)
 	s.Config.Agents["print"] = printing
 	s.Config.Agents["agy"] = agy

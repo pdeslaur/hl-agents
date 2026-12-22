@@ -104,8 +104,8 @@ import "github.com/pdeslaur/hl/schema"
 	labels?: [...(string & != "")]
 }
 
-// #Agent defines one declarative agent profile compiled into fleet.json.
-#Agent: {
+// #CLI is a CLI that an agent runs, and the settings that depend on it.
+#CLI: {
 	image: schema.#Image
 	// Program the image runs. It sets how hl-agentd passes the prompt, model,
 	// usage report and question instructions, and where transcripts go by
@@ -122,6 +122,19 @@ import "github.com/pdeslaur/hl/schema"
 	// applies. command must not also choose one.
 	model?: string & != "" & !~"^-"
 	command: [...string] | *[]
+	usageLimit?: #UsageLimit
+	oauth?:      #OAuthMount
+	// Where the agent writes its session transcripts in the guest, by default
+	// where cli does (/root/.claude/projects for Claude Code,
+	// /root/.gemini/antigravity-cli/brain for agy). hl-agentd
+	// mounts a new host folder there for each run and keeps it after the run.
+	transcriptPath?: string & =~"^/[^:,]*$"
+}
+
+// #Agent defines one declarative agent profile compiled into fleet.json.
+#Agent: {
+	// The CLI that the agent runs.
+	clis: [#CLI]
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 	// Memory of each run's microVM, at least "256m", as podman run --memory takes it.
 	memory: *"2g" | =~"^[1-9][0-9]*[mg]$"
@@ -129,19 +142,12 @@ import "github.com/pdeslaur/hl/schema"
 	dailyCap: *10 | (int & >=1)
 	// Most runs per UTC day on one work item found by trigger.
 	dailyAttempts: *2 | (int & >=1)
-	usageLimit?:   #UsageLimit
 	keepOpen: *true | bool
 	// How long the agent stays finished before hl-agentd closes its session,
 	// as a Go duration, so the next run doesn't wait for ttl. The agent
 	// starting again, such as after a prompt, restarts the wait.
 	// "off" leaves finished sessions open until the agent exits or ttl.
 	closeAfter: *"2m" | "off" | string
-	oauth?:   #OAuthMount
-	// Where the agent writes its session transcripts in the guest, by default
-	// where cli does (/root/.claude/projects for Claude Code,
-	// /root/.gemini/antigravity-cli/brain for agy). hl-agentd
-	// mounts a new host folder there for each run and keeps it after the run.
-	transcriptPath?: string & =~"^/[^:,]*$"
 	// Optional octo-sts trust policy identity (in <owner>/.github) used by
 	// hl-agentd to mint per-run GitHub tokens via the host SPIRE agent.
 	stsIdentity?: string

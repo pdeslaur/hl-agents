@@ -166,6 +166,8 @@ type restartFixture struct {
 	change func(*fleet.Agent)
 	// noAgents leaves the config without the agent.
 	noAgents bool
+	// outdated has the agent's config be in Outdated.
+	outdated bool
 	// poll is how often hl-agentd checks its runs, an hour when zero.
 	poll     time.Duration
 	issues   *fakeIssues
@@ -238,7 +240,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	}
 	work := filepath.Join(f.dir, "work")
 	agent := testAgent()
-	agent.Command = []string{"claude"}
+	agent.CLIs[0].Command = []string{"claude"}
 	agent.TTL = "1h"
 	agent.KeepOpen = true
 	agent.STSIdentity = "agents"
@@ -272,6 +274,9 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	s.questionPoll = poll
 	if f.noAgents {
 		s.Config.Agents = nil
+	}
+	if f.outdated {
+		s.Config.Agents, s.Config.Outdated = nil, s.Config.Agents
 	}
 	ctx, stop = context.WithCancel(f.ctx())
 	f.t.Cleanup(func() {
@@ -628,7 +633,7 @@ func TestCleanUpUsageCheck(t *testing.T) {
 	f := newRestartFixture(t)
 	s, ctx, _ := f.start()
 	a := s.Config.Agents["claude"]
-	go func() { _, _ = s.checkGoogle(ctx, "claude", a, []string{"agy"}, false, true) }()
+	go func() { _, _ = s.checkGoogle(ctx, "claude", a.CLIs[0], []string{"agy"}, false, true) }()
 	for range 1000 {
 		s.mu.Lock()
 		n := len(s.savedRuns)
@@ -973,6 +978,28 @@ func TestPickUpUnknownAgent(t *testing.T) {
 	f.checkFiles(0)
 	if log := f.log.String(); !strings.Contains(log, "run interrupted by a restart") || !strings.Contains(log, `unknown agent \"claude\"`) {
 		t.Errorf("interrupted run not logged with its reason: %s", log)
+	}
+}
+
+func TestPickUpOutdatedAgent(t *testing.T) {
+	f := newRestartFixture(t)
+	s, ctx, stop := f.start()
+	f.run(ctx, s, 7)
+	stop()
+	waitEnded(t, s, "claude")
+
+	f.outdated = true
+	s, ctx, _ = f.start()
+	if !s.isRunning("claude") {
+		t.Error("run not picked up")
+	}
+	if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude"}); !errors.Is(err, errUnknownAgent) {
+		t.Errorf("Dispatch() err = %v, want %v", err, errUnknownAgent)
+	}
+	f.host.ended["block:session:1"] <- 0
+	waitEnded(t, s, "claude")
+	if got := f.record(s); got.Status != "succeeded" {
+		t.Errorf("record = %+v, want succeeded", got)
 	}
 }
 

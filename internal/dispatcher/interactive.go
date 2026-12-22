@@ -157,7 +157,11 @@ func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest
 	if !ok {
 		return RunRecord{}, fmt.Errorf("%w %q", errUnknownAgent, req.Agent)
 	}
-	if err := checkInteractive(req.Agent, agent); err != nil {
+	c, err := agent.CLI()
+	if err == nil {
+		err = checkInteractive(req.Agent, c)
+	}
+	if err != nil {
 		return RunRecord{}, fmt.Errorf("%w: %w", errInvalidRequest, err)
 	}
 
@@ -214,12 +218,13 @@ func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest
 	return *p.record, nil
 }
 
-// checkInteractive reports why a person can't work with agent in a terminal.
-func checkInteractive(name string, agent fleet.Agent) error {
-	if agent.CLI != "" && agent.CLI != harness.Claude {
-		return fmt.Errorf("agent %q runs %s, and only %s can be interactive", name, agent.CLI, harness.Claude)
+// checkInteractive reports why a person can't work with c, the CLI of agent
+// name, in a terminal.
+func checkInteractive(name string, c fleet.CLI) error {
+	if c.CLI != "" && c.CLI != harness.Claude {
+		return fmt.Errorf("agent %q runs %s, and only %s can be interactive", name, c.CLI, harness.Claude)
 	}
-	if slices.Contains(agent.Command, "-p") || slices.Contains(agent.Command, "--print") {
+	if slices.Contains(c.Command, "-p") || slices.Contains(c.Command, "--print") {
 		return fmt.Errorf("agent %q isn't interactive: its command runs one prompt and exits", name)
 	}
 	return nil

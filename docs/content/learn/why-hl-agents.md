@@ -12,9 +12,11 @@ It's a host module for [`hl`](https://github.com/pdeslaur/hl), called `agents.fl
 ```cue
 modules: "fleet": fleet.#Fleet & {
 	agents: "claude": {
-		image:   "ghcr.io/example/agent-claude:latest"
-		command: ["claude"]
-		repos:   ["example/app"]
+		clis: [{
+			image:   "ghcr.io/example/agent-claude:latest"
+			command: ["claude"]
+		}]
+		repos: ["example/app"]
 	}
 }
 ```

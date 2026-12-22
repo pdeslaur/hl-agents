@@ -130,9 +130,9 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 
 	// Update: change a's schedule, add scheduled b, add unscheduled c.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{
-		"a": {Image: "img", Schedule: "30m"},
-		"b": {Image: "img", Schedule: "2h"},
-		"c": {Image: "img"},
+		"a": {CLIs: []fleet.CLI{{Image: "img"}}, Schedule: "30m"},
+		"b": {CLIs: []fleet.CLI{{Image: "img"}}, Schedule: "2h"},
+		"c": {CLIs: []fleet.CLI{{Image: "img"}}},
 	})
 
 	srv.mu.Lock()
@@ -144,7 +144,7 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 
 	// Remove a and b: all schedulers stop, c stays present.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{
-		"c": {Image: "img"},
+		"c": {CLIs: []fleet.CLI{{Image: "img"}}},
 	})
 
 	srv.mu.Lock()
@@ -166,14 +166,14 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 		{
 			name: "change schedule",
 			updated: map[string]fleet.Agent{
-				"a": {Image: "v2", TTL: "10m", Schedule: "10ms"},
+				"a": {CLIs: []fleet.CLI{{Image: "v2"}}, TTL: "10m", Schedule: "10ms"},
 			},
 			expectSecond: true,
 		},
 		{
 			name: "remove schedule",
 			updated: map[string]fleet.Agent{
-				"a": {Image: "v2", TTL: "10m"},
+				"a": {CLIs: []fleet.CLI{{Image: "v2"}}, TTL: "10m"},
 			},
 		},
 		{
@@ -189,7 +189,7 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 
 			br := newBlockingRunner()
 			agent := testAgent()
-			agent.Image = "v1"
+			agent.CLIs[0].Image = "v1"
 			agent.Schedule = "20ms"
 			srv := newTestServer(t, t.TempDir(), "a", agent)
 			srv.Runner = br
@@ -272,7 +272,7 @@ func TestSchedulerShutdownCancelsRunningScheduledRun(t *testing.T) {
 
 	br := newBlockingRunner()
 	agent := testAgent()
-	agent.Image = "v1"
+	agent.CLIs[0].Image = "v1"
 	agent.Schedule = "20ms"
 	srv := newTestServer(t, t.TempDir(), "a", agent)
 	srv.Runner = br
@@ -310,7 +310,7 @@ func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
 		release: make(chan struct{}),
 	}
 	agent := testAgent()
-	agent.Image = "v1"
+	agent.CLIs[0].Image = "v1"
 	agent.Schedule = "20ms"
 	agent.Prompt = "do work"
 	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}}
@@ -328,7 +328,7 @@ func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
 	// Change schedule while the first sweep is still polling its trigger.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{
 		"a": {
-			Image:    "v2",
+			CLIs:     []fleet.CLI{{Image: "v2"}},
 			TTL:      "10m",
 			Schedule: "10ms",
 			Prompt:   "do work",

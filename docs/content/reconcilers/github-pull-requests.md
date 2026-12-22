@@ -9,8 +9,10 @@ This agent checks `example/app` every 15 minutes for open `agent/` pull requests
 
 ```cue
 agents: "pr-fixer": {
-	image:       "ghcr.io/example/agent-claude:latest"
-	command:     ["claude", "--dangerously-skip-permissions", "-p"]
+	clis: [{
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude", "--dangerously-skip-permissions", "-p"]
+	}]
 	repos:       ["example/app"]
 	schedule:    "15m"
 	ttl:         "30m"

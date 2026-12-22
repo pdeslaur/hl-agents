@@ -53,15 +53,17 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
    hosts: srv01: modules: "fleet": fleet.#Fleet & {
    	spiffe: true
    	agents: "claude": {
-   		image:       "ghcr.io/example/agent-claude:latest"
-   		command:     ["claude", "--dangerously-skip-permissions", "-p"]
+   		clis: [{
+   			image:   "ghcr.io/example/agent-claude:latest"
+   			command: ["claude", "--dangerously-skip-permissions", "-p"]
+   			oauth: {
+   				hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+   				guestPath: "/root/.claude/.credentials.json"
+   			}
+   		}]
    		prompt:      "Fix one typo in the docs. Commit, push the branch you are on and open a pull request with `gh pr create`."
    		repos:       ["example/app"]
    		stsIdentity: "agents"
-   		oauth: {
-   			hostPath:  "/var/lib/hl-agents/oauth/claude.json"
-   			guestPath: "/root/.claude/.credentials.json"
-   		}
    	}
    }
    ```

@@ -27,7 +27,7 @@ func (f fakeFilesCLI) GuestFiles(o harness.Options) (map[string][]byte, error) {
 func TestDispatchGuestFiles(t *testing.T) {
 	stateDir := t.TempDir()
 	agent := testAgent()
-	agent.Model = "opus"
+	agent.CLIs[0].Model = "opus"
 	srv := newTestServer(t, stateDir, "worker", agent)
 	workDir := srv.Config.WorkDir
 

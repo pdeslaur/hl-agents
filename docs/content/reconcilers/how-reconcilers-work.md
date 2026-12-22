@@ -19,8 +19,10 @@ This agent polls `example/app` every 15 minutes for open issues labeled `agent`:
 
 ```cue
 agents: "issues": {
-	image:       "ghcr.io/example/agent-claude:latest"
-	command:     ["claude", "--dangerously-skip-permissions", "-p"]
+	clis: [{
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude", "--dangerously-skip-permissions", "-p"]
+	}]
 	repos:       ["example/app"]
 	schedule:    "15m"
 	stsIdentity: "agents"

@@ -17,12 +17,14 @@ This agent runs at most four times a day, waits up to an hour per run and stops 
 
 ```cue
 agents: "deps": {
-	image:      "ghcr.io/example/agent-claude:latest"
-	command:    ["claude"]
-	repos:      ["example/app"]
-	dailyCap:   4
-	ttl:        "1h"
-	usageLimit: {plan: "claude", maxPercent: 60}
+	clis: [{
+		image:      "ghcr.io/example/agent-claude:latest"
+		command:    ["claude"]
+		usageLimit: {plan: "claude", maxPercent: 60}
+	}]
+	repos:    ["example/app"]
+	dailyCap: 4
+	ttl:      "1h"
 }
 ```
 

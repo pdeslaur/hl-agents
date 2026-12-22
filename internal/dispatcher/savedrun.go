@@ -452,6 +452,10 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	}
 	agent, ok := s.agentConfig(run.Agent)
 	if !ok {
+		// Its microVM already has its CLI, so it can go on.
+		agent, ok = s.Config.Outdated[run.Agent]
+	}
+	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, run.Agent)
 	}
 	var is *interactiveSession

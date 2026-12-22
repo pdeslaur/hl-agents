@@ -261,7 +261,7 @@ func (s issueSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, 
 
 func questionAgent() fleet.Agent {
 	return fleet.Agent{
-		Image:            "ghcr.io/example/agent:latest",
+		CLIs:             []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}},
 		Repos:            []string{qRepo},
 		DailyCap:         10,
 		DailyAttempts:    2,
@@ -904,8 +904,8 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	stateDir := t.TempDir()
 	gh := newFakeIssues()
 	agent := questionAgent()
-	agent.CLI = "agy"
-	agent.Command = []string{"agy", "-p"}
+	agent.CLIs[0].CLI = "agy"
+	agent.CLIs[0].Command = []string{"agy", "-p"}
 
 	var seenMCP string
 	r := &askRunner{

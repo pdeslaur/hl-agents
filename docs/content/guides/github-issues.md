@@ -11,19 +11,21 @@ An agent can run the Antigravity CLI instead of Claude Code, so it works on a Go
 
 ```cue
 agents: "issues": {
-	cli:         "agy"
-	image:       "ghcr.io/example/agent-agy:latest"
-	command:     ["agy", "-p"]
-	model:       "gemini-neon-medium" // or a Claude model, e.g. "claude-opus"
+	clis: [{
+		cli:     "agy"
+		image:   "ghcr.io/example/agent-agy:latest"
+		command: ["agy", "-p"]
+		model:   "gemini-neon-medium" // or a Claude model, e.g. "claude-opus"
+		oauth: {
+			hostPath:  "/var/lib/hl-agents/oauth/agy.json"
+			guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+		}
+	}]
 	repos:       ["example/app"]
 	schedule:    "15m"
 	ttl:         "1h"
 	stsIdentity: "agents"
-	oauth: {
-		hostPath:  "/var/lib/hl-agents/oauth/agy.json"
-		guestPath: "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified"
-	}
-	allowHosts: ["github.com", "*.github.com", "*.githubusercontent.com", "*.googleapis.com"]
+	allowHosts:  ["github.com", "*.github.com", "*.githubusercontent.com", "*.googleapis.com"]
 	trigger: githubIssues: label: "agent"
 	prompt: """
 		You are working on issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}

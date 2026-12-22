@@ -93,10 +93,10 @@ func TestDispatchShortAgyModel(t *testing.T) {
 				fr.err = tc.runErr
 			}
 			agent := testAgent()
-			agent.CLI = "agy"
-			agent.Command = []string{"agy", "-p"}
-			agent.Model = tc.model
-			agent.UsageLimit = tc.limit
+			agent.CLIs[0].CLI = "agy"
+			agent.CLIs[0].Command = []string{"agy", "-p"}
+			agent.CLIs[0].Model = tc.model
+			agent.CLIs[0].UsageLimit = tc.limit
 			srv := newTestServer(t, stateDir, "agy", agent)
 			srv.Runner = fr
 			rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "agy", prompt: "Fix it"})
@@ -138,9 +138,9 @@ func TestDispatchFollowsNewAgyModel(t *testing.T) {
 		ran = append(ran, req.Command[len(req.Command)-1])
 	}
 	agent := testAgent()
-	agent.CLI = "agy"
-	agent.Command = []string{"agy", "-p"}
-	agent.Model = "claude-opus"
+	agent.CLIs[0].CLI = "agy"
+	agent.CLIs[0].Command = []string{"agy", "-p"}
+	agent.CLIs[0].Model = "claude-opus"
 	srv := newTestServer(t, t.TempDir(), "agy", agent)
 	srv.Runner = fr
 	for range 2 {
