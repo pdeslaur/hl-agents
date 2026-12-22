@@ -1,25 +1,22 @@
 package question
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/github"
 )
 
 // DefaultAPIURL is the GitHub REST API base URL.
-const DefaultAPIURL = "https://api.github.com"
+const DefaultAPIURL = github.DefaultAPIURL
 
 // ErrNotFound is returned for a comment or issue that doesn't exist, such as
 // a deleted one.
-var ErrNotFound = errors.New("not found on github")
+var ErrNotFound = github.ErrNotFound
 
 // Comment is a comment on an issue.
 type Comment struct {
@@ -50,8 +47,7 @@ type API interface {
 
 // GitHub implements API with GitHub's REST API.
 type GitHub struct {
-	APIURL     string
-	HTTPClient *http.Client
+	Client *github.Client
 }
 
 type rawComment struct {
@@ -82,7 +78,7 @@ func (g *GitHub) GetIssue(ctx context.Context, token, repo string, issue int) (I
 		State string `json:"state"`
 		Body  string `json:"body"`
 	}
-	if err := g.do(ctx, http.MethodGet, g.issueURL(repo, issue), token, nil, &raw); err != nil {
+	if err := g.client().Do(ctx, http.MethodGet, issuePath(repo, issue), token, nil, &raw); err != nil {
 		return Issue{}, fmt.Errorf("get issue %s#%d: %w", repo, issue, err)
 	}
 	return Issue{State: raw.State, Body: raw.Body}, nil
@@ -90,7 +86,7 @@ func (g *GitHub) GetIssue(ctx context.Context, token, repo string, issue int) (I
 
 // UpdateIssueBody implements API.
 func (g *GitHub) UpdateIssueBody(ctx context.Context, token, repo string, issue int, body string) error {
-	if err := g.do(ctx, http.MethodPatch, g.issueURL(repo, issue), token, map[string]string{"body": body}, nil); err != nil {
+	if err := g.client().Do(ctx, http.MethodPatch, issuePath(repo, issue), token, map[string]string{"body": body}, nil); err != nil {
 		return fmt.Errorf("update issue %s#%d: %w", repo, issue, err)
 	}
 	return nil
@@ -99,7 +95,7 @@ func (g *GitHub) UpdateIssueBody(ctx context.Context, token, repo string, issue 
 // CreateComment implements API.
 func (g *GitHub) CreateComment(ctx context.Context, token, repo string, issue int, body string) (Comment, error) {
 	var raw rawComment
-	if err := g.do(ctx, http.MethodPost, g.issueURL(repo, issue)+"/comments", token, map[string]string{"body": body}, &raw); err != nil {
+	if err := g.client().Do(ctx, http.MethodPost, issuePath(repo, issue)+"/comments", token, map[string]string{"body": body}, &raw); err != nil {
 		return Comment{}, fmt.Errorf("comment on %s#%d: %w", repo, issue, err)
 	}
 	if raw.ID == 0 {
@@ -111,8 +107,8 @@ func (g *GitHub) CreateComment(ctx context.Context, token, repo string, issue in
 // GetComment implements API.
 func (g *GitHub) GetComment(ctx context.Context, token, repo string, id int64) (Comment, error) {
 	var raw rawComment
-	u := g.apiURL() + "/repos/" + repo + "/issues/comments/" + strconv.FormatInt(id, 10)
-	if err := g.do(ctx, http.MethodGet, u, token, nil, &raw); err != nil {
+	p := "/repos/" + repo + "/issues/comments/" + strconv.FormatInt(id, 10)
+	if err := g.client().Do(ctx, http.MethodGet, p, token, nil, &raw); err != nil {
 		return Comment{}, fmt.Errorf("get comment %d on %s: %w", id, repo, err)
 	}
 	return raw.comment(), nil
@@ -130,7 +126,7 @@ func (g *GitHub) ListComments(ctx context.Context, token, repo string, issue int
 			q.Set("since", since.UTC().Format(time.RFC3339))
 		}
 		var raw []rawComment
-		if err := g.do(ctx, http.MethodGet, g.issueURL(repo, issue)+"/comments?"+q.Encode(), token, nil, &raw); err != nil {
+		if err := g.client().Do(ctx, http.MethodGet, issuePath(repo, issue)+"/comments?"+q.Encode(), token, nil, &raw); err != nil {
 			return nil, fmt.Errorf("list comments on %s#%d: %w", repo, issue, err)
 		}
 		for _, c := range raw {
@@ -143,60 +139,13 @@ func (g *GitHub) ListComments(ctx context.Context, token, repo string, issue int
 	return out, nil
 }
 
-func (g *GitHub) issueURL(repo string, issue int) string {
-	return g.apiURL() + "/repos/" + repo + "/issues/" + strconv.Itoa(issue)
+func issuePath(repo string, issue int) string {
+	return "/repos/" + repo + "/issues/" + strconv.Itoa(issue)
 }
 
-func (g *GitHub) do(ctx context.Context, method, u, token string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(raw)
+func (g *GitHub) client() *github.Client {
+	if g != nil && g.Client != nil {
+		return g.Client
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "hl-agents")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	client := g.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return fmt.Errorf("%w: %s", ErrNotFound, resp.Status)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("github api %s: %s", resp.Status, strings.TrimSpace(string(msg)))
-	}
-	if out == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-		return nil
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
-}
-
-func (g *GitHub) apiURL() string {
-	base := strings.TrimRight(g.APIURL, "/")
-	if base == "" {
-		return DefaultAPIURL
-	}
-	return base
+	return &github.Client{}
 }
