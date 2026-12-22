@@ -200,7 +200,7 @@ Where `hl-agentd` looks for work before it starts a run. Set one of `githubIssue
 
 ## `#GitHubPRsTrigger`
 
-Which open pull requests in the agent's `repos` to watch for failed CI checks, merge conflicts, unresolved review threads, or conversation comments from trusted reviewers. [Fixing Open Pull Requests]({{< relref "/guides/github-prs" >}}) explains how `hl-agentd` filters PRs and checks CI, mergeability, review threads, and comments on the host.
+Which open pull requests in the agent's `repos` to watch for failed CI checks, merge conflicts, unresolved review threads, or conversation comments from trusted reviewers. [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}) explains how `hl-agentd` picks one of them.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -210,7 +210,7 @@ Which open pull requests in the agent's `repos` to watch for failed CI checks, m
 | `authors` | list of strings, not empty | None | Only pick PRs opened by one of these GitHub users (case-insensitive) |
 | `skipAssigned` | bool | `true` | Skip PRs that have one or more assignees |
 | `maxCommits` | int, >= 1 | `5` | Skip PRs that have reached this many non-merge commits (merge commits don't count) |
-| `includeCI` | bool | `true` | Report failed CI check runs (`failure`, `timed_out`, `cancelled`, `action_required`) as findings |
+| `includeCI` | bool | `true` | Report failed CI check runs (`failure`, `timed_out`, `cancelled`, `action_required`) as findings; commit statuses aren't read |
 | `includeConflicts` | bool | `true` | Report merge conflicts as findings |
 | `includeReviews` | bool | `true` | Report unresolved review threads whose last reply is from a trusted reviewer as findings |
 | `includeComments` | bool | `false` | Report PR conversation comments from trusted reviewers posted after the last push as findings (comments that `@mention` someone are ignored) |
@@ -218,7 +218,7 @@ Which open pull requests in the agent's `repos` to watch for failed CI checks, m
 
 **Fork PRs are always skipped.** `hl-agentd` checks that `head.repo` matches the repository before booting a microVM, because the microVM holds push credentials for the repository.
 
-**Pending CI and unknown mergeability wait for the next poll.** No microVM boots while any check run is not yet completed, while GitHub is still computing `mergeable`, or when a PR has no findings.
+**Pending CI and unknown mergeability wait for the next sweep.** No microVM boots while GitHub is still computing `mergeable`, while `includeCI` is `true` and any check run is not yet completed, or when a PR has no findings.
 
 ## `#GitHubPathsTrigger`
 
