@@ -293,7 +293,7 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	label := reconcile.RunLabel(issue)
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, prompt: "Fix it"}
 	if f.paths {
-		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc"}
+		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc", Commit: "commit-1"}
 	}
 	if _, err := s.DispatchAsync(ctx, req); err != nil {
 		f.t.Fatal(err)
@@ -906,8 +906,8 @@ func TestPickUpAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" {
-		t.Errorf("audit = %+v, %t, want tree abc: %s", got, ok, f.log.String())
+	if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" || got.Commit != "commit-1" {
+		t.Errorf("audit = %+v, %t, want tree abc from commit-1: %s", got, ok, f.log.String())
 	}
 }
 

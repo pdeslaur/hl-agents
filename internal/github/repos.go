@@ -22,6 +22,22 @@ func (c *Client) GetDefaultBranch(ctx context.Context, token, repo string) (stri
 	return got.GetDefaultBranch(), nil
 }
 
+// GetBranchCommit returns the SHA of the commit that branch points to.
+func (c *Client) GetBranchCommit(ctx context.Context, token, repo, branch string) (string, error) {
+	gh, owner, name, err := c.repoClient(token, repo)
+	if err != nil {
+		return "", fmt.Errorf("get commit of %s (%s): %w", repo, branch, err)
+	}
+	got, _, err := gh.Git.GetRef(ctx, owner, name, "heads/"+branch)
+	if err == nil && got.GetObject().GetSHA() == "" {
+		err = errEmptyResponse
+	}
+	if err != nil {
+		return "", fmt.Errorf("get commit of %s (%s): %w", repo, branch, apiError(err))
+	}
+	return got.GetObject().GetSHA(), nil
+}
+
 // Tree is the content of a git tree and all the trees below it.
 type Tree struct {
 	SHA string
@@ -38,19 +54,20 @@ type TreeEntry struct {
 	SHA  string
 }
 
-// GetTree returns the whole tree of a branch.
-func (c *Client) GetTree(ctx context.Context, token, repo, branch string) (Tree, error) {
+// GetTree returns the whole tree of ref, a branch or a SHA. For a branch or a commit, GitHub sets Tree.SHA to the
+// commit's SHA, not the tree's.
+func (c *Client) GetTree(ctx context.Context, token, repo, ref string) (Tree, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
-		return Tree{}, fmt.Errorf("get tree of %s (%s): %w", repo, branch, err)
+		return Tree{}, fmt.Errorf("get tree of %s (%s): %w", repo, ref, err)
 	}
 	// go-github puts the name in the path as it is, and branches can have a slash.
-	got, _, err := gh.Git.GetTree(ctx, owner, name, url.PathEscape(branch), true)
+	got, _, err := gh.Git.GetTree(ctx, owner, name, url.PathEscape(ref), true)
 	if err == nil && got == nil {
 		err = errEmptyResponse
 	}
 	if err != nil {
-		return Tree{}, fmt.Errorf("get tree of %s (%s): %w", repo, branch, apiError(err))
+		return Tree{}, fmt.Errorf("get tree of %s (%s): %w", repo, ref, apiError(err))
 	}
 	out := Tree{SHA: got.GetSHA(), Truncated: got.GetTruncated()}
 	for _, e := range got.Entries {

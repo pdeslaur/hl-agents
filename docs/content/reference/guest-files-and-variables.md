@@ -172,6 +172,6 @@ If `findings.json` is missing or refused after a successful run, `hl-agentd` log
 
 ### Host state and managed labels
 
-`hl-agentd` stores each agent's last completed folder tree SHA and timestamp in `<stateDir>/paths/<agent>.json`.
+`hl-agentd` stores each agent's last completed folder tree SHA, the commit it was read from and timestamp in `<stateDir>/paths/<agent>.json`.
 
 Filed issues carry the managed label `hl:<agent>:<path>` (`.` for the repository root); labels longer than 50 characters are shortened and suffixed with a 12-character hex hash. Each managed issue body ends with a hidden JSON comment (`<!-- hl-agents finding {...} -->`) that `hl-agentd` uses to match findings by `id`.

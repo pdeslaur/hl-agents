@@ -100,6 +100,19 @@ func TestListReviewThreadsPages(t *testing.T) {
 	}
 }
 
+func TestGetBranchCommit(t *testing.T) {
+	c := newTestClient("https://api.example", func(w http.ResponseWriter, r *http.Request) {
+		if want := "/repos/o/r/git/ref/heads/release/1%23a"; r.URL.RequestURI() != want {
+			t.Errorf("request = %s, want %s", r.URL.RequestURI(), want)
+		}
+		_, _ = w.Write([]byte(`{"ref":"refs/heads/release/1#a","object":{"type":"commit","sha":"c1"}}`))
+	})
+	got, err := c.GetBranchCommit(context.Background(), "tok", "o/r", "release/1#a")
+	if err != nil || got != "c1" {
+		t.Fatalf("GetBranchCommit() = %q, %v, want c1", got, err)
+	}
+}
+
 func TestGetTreeEscapesBranch(t *testing.T) {
 	c := newTestClient("https://api.example", func(w http.ResponseWriter, r *http.Request) {
 		if want := "/repos/o/r/git/trees/release%2F1?recursive=1"; r.URL.RequestURI() != want {
