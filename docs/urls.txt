@@ -50,6 +50,7 @@
 /reference/guest-files-and-variables/
 /reference/hl-agentctl/
 /reference/http-api/
+/reference/prompt-variables/
 /reference/security-limits/
 /security/
 /security/network-access/

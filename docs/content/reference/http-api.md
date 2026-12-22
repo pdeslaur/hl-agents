@@ -1,6 +1,6 @@
 ---
 title: HTTP API
-weight: 3
+weight: 7
 ---
 
 `hl-agentd` serves an HTTP API on a Unix socket on the host. `hl-agentctl` uses it, and you can too when you want to start runs from your own scripts.

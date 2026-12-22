@@ -1,6 +1,8 @@
 ---
 title: GitHub pull requests
 weight: 4
+aliases:
+  - /guides/github-prs/
 ---
 
 The GitHub pull requests reconciler picks open pull requests that have failed CI, merge conflicts or review feedback, one at a time, and runs an agent on the pull request's branch to fix them.
@@ -72,5 +74,5 @@ agents: "pr-fixer": {
 ## Reference
 
 - [`#GitHubPRsTrigger`]({{< relref "/reference/configuration#githubprstrigger" >}}) for filter and finding options (`branchPrefix`, `label`, `excludeLabels`, `authors`, `skipAssigned`, `maxCommits`, `includeCI`, `includeConflicts`, `includeReviews`, `includeComments`, `reviewers`)
-- [Write the prompt]({{< relref "/guides/github-prs#write-the-prompt" >}}) for the template fields available in `prompt`
+- [Prompt variables]({{< relref "/reference/prompt-variables#github-pull-requests" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`
