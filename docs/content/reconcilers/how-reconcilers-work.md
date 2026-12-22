@@ -50,7 +50,7 @@ Run a sweep right away with [`hl-agentctl reconcile`]({{< relref "/reference/hl-
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 ```
 
-With `-async`, the command returns once a run starts. Without it, it waits for the run to finish, and interrupting it has the same effect as [interrupting `run`]({{< relref "/guides/dispatching-runs#wait-for-a-run" >}}).
+With `-async`, the command returns once a run starts. Without it, it waits for the run to finish, and interrupting it has the same effect as [interrupting `run`]({{< relref "/guides/stop-a-stuck-agent#what-else-to-watch-for" >}}).
 
 **`reconcile` doesn't need a `schedule`.** An agent with a `trigger` and no `schedule` only sweeps when you run this command. Without a `trigger`, `reconcile` always starts a run using `prompt` if set.
 

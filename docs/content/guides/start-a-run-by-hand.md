@@ -1,0 +1,78 @@
+---
+title: Start a run by hand
+weight: 1
+aliases:
+  - /guides/dispatching-runs/
+---
+
+Give an agent one task from the host, wait for it to finish and read its answer. The example runs a repository's tests and explains any failure.
+
+This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}). For a session that you steer, see [Work With an Agent Yourself]({{< relref "/guides/interactive-runs" >}}).
+
+## Before you start
+
+Nobody is there to sign in, so the agent needs model credentials from the host. This Claude Code agent mounts them with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}), and its image has the tools that the tests need:
+
+```cue
+package lab
+
+import "github.com/pdeslaur/hl-agents/modules/fleet"
+
+hosts: srv01: modules: "fleet": fleet.#Fleet & {
+	agents: "claude": {
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude"]
+		repos:   ["example/app"]
+		oauth: {
+			hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+			guestPath: "/root/.claude/.credentials.json"
+		}
+	}
+}
+```
+
+**You can't start an `agy` agent this way.** It needs a prompt, and `hl-agentctl run` doesn't pass one, even with a command after `--`. The run fails, counts toward the [daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [pauses the agent's schedule]({{< relref "/learn/what-limits-a-run#pause" >}}). Set the agent's [`prompt`]({{< relref "/reference/configuration#agent" >}}) and use [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead. With a `trigger`, it only starts a run if there's work.
+
+## Steps
+
+1. **Start the run.** On the host, put the task after `--`:
+
+   ```bash
+   sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude \
+     -repo example/app -label run-tests -async \
+     -- claude --dangerously-skip-permissions -p "Run the tests and explain any failure."
+   ```
+
+   The command after `--` replaces the agent's whole [`command`]({{< relref "/reference/configuration#agent" >}}). `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
+
+   With `-async`, the command returns once the run is accepted. See [`run`]({{< relref "/reference/hl-agentctl#run" >}}) for every option.
+
+2. **See whether it's still going.**
+
+   ```bash
+   sudo -u agents /var/lib/hl-agents/bin/hl-agentctl runs
+   ```
+
+   ```text
+   LABEL      AGENT   MODEL  REPO         STATUS   EXIT  SESSION  ERROR
+   run-tests  claude  -      example/app  running  0
+   ```
+
+3. **Read the result.** Run the same command again until `STATUS` changes:
+
+   ```text
+   LABEL      AGENT   MODEL  REPO         STATUS     EXIT  SESSION                                       ERROR
+   run-tests  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
+   ```
+
+   `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}).
+
+   If it's `failed`, see [Read a past run]({{< relref "/guides/read-a-past-run" >}}).
+
+## Choose a repository
+
+**You can leave out `-repo` if the agent has exactly one repository.** The run uses that one.
+
+**With several repositories, a run without `-repo` gets none.** It isn't refused: `/work` has no clone, and the run gets no GitHub token. The same happens for an agent without `repos`. `/work` is then a host folder named after the label, which isn't deleted, so another run with the same label gets its files.
+
+**A private repository needs a GitHub token.** See [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}).
