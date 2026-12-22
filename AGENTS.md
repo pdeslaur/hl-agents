@@ -13,6 +13,14 @@ go test -race -count=1 ./...
 (cd example && HL_SPEC=. go run ../cmd/hl check)
 ```
 
+CI also runs the tests that start real Rex sessions and Podman containers. If you changed `internal/runner` or `internal/rex`, or the Rex release in `modules/fleet/fleet.cue`, run them on a Linux machine with `rex`, `podman` and `krun` in `PATH`, and access to `/dev/kvm`:
+
+```bash
+go test -tags integration -run Integration -count=1 ./internal/runner
+```
+
+Set `HL_TEST_RUNTIME=crun` to use plain containers instead of microVMs, as CI does. The tests use their own Rex server and container names, so they can run on a machine that runs agents.
+
 If you changed `docs/`, also run `hugo --gc --minify` in that folder.
 
 ## Code
