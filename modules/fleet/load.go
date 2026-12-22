@@ -11,6 +11,7 @@ import (
 )
 
 // LoadConfig reads fleet.json and the agents/*.json files next to it, if any, which override its agents by name.
+// An agent is in either Agents or Outdated, never in both.
 func LoadConfig(fleetPath string) (Config, error) {
 	raw, err := os.ReadFile(fleetPath)
 	if err != nil {
@@ -20,8 +21,10 @@ func LoadConfig(fleetPath string) (Config, error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse fleet config %s: %w", fleetPath, err)
 	}
-	if cfg.Agents == nil {
-		cfg.Agents = map[string]Agent{}
+	agents := cfg.Agents
+	cfg.Agents, cfg.Outdated = map[string]Agent{}, map[string]Agent{}
+	for name, a := range agents {
+		cfg.setAgent(name, a)
 	}
 
 	agentsDir := filepath.Join(filepath.Dir(fleetPath), "agents")
@@ -46,9 +49,19 @@ func LoadConfig(fleetPath string) (Config, error) {
 		if err := json.Unmarshal(data, &a); err != nil {
 			return Config{}, fmt.Errorf("parse agent config %s: %w", p, err)
 		}
-		cfg.Agents[name] = a
+		cfg.setAgent(name, a)
 	}
 	return cfg, nil
+}
+
+func (c *Config) setAgent(name string, a Agent) {
+	delete(c.Agents, name)
+	delete(c.Outdated, name)
+	if _, err := a.CLI(); err != nil {
+		c.Outdated[name] = a
+		return
+	}
+	c.Agents[name] = a
 }
 
 // ConfigFingerprint changes when fleet.json or an agents/*.json file next to it is written, added or removed,

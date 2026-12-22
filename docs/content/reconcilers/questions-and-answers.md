@@ -15,8 +15,10 @@ Questions are off by default. They work with Claude Code and `agy`.
 
    ```cue
    agents: "issues": {
-   	image:            "ghcr.io/example/agent-claude:latest"
-   	command:          ["claude", "--dangerously-skip-permissions", "-p"]
+   	clis: [{
+   		image:   "ghcr.io/example/agent-claude:latest"
+   		command: ["claude", "--dangerously-skip-permissions", "-p"]
+   	}]
    	repos:            ["example/app"]
    	schedule:         "15m"
    	stsIdentity:      "agents"

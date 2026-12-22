@@ -33,7 +33,7 @@ func TestDispatchGuestFiles(t *testing.T) {
 			WorkDir:  workDir,
 			StateDir: stateDir,
 			Agents: map[string]fleet.Agent{
-				"worker": {Image: "img", Command: []string{"claude"}, Model: "opus", DailyCap: 10},
+				"worker": {CLIs: []fleet.CLI{{Image: "img", Command: []string{"claude"}, Model: "opus"}}, DailyCap: 10},
 			},
 		},
 	}

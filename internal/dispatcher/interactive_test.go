@@ -94,9 +94,9 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 			WorkDir:  work,
 			StateDir: filepath.Join(dir, "state"),
 			Agents: map[string]fleet.Agent{
-				"claude": {Image: "agent", Repos: []string{"example/app", "example/api"}, DailyCap: 10, TTL: "4h", KeepOpen: true},
-				"print":  {Image: "agent", Command: []string{"-p"}, Repos: []string{"example/app"}},
-				"agy":    {Image: "agent", CLI: "agy", Repos: []string{"example/app"}},
+				"claude": {CLIs: []fleet.CLI{{Image: "agent"}}, Repos: []string{"example/app", "example/api"}, DailyCap: 10, TTL: "4h", KeepOpen: true},
+				"print":  {CLIs: []fleet.CLI{{Image: "agent", Command: []string{"-p"}}}, Repos: []string{"example/app"}},
+				"agy":    {CLIs: []fleet.CLI{{Image: "agent", CLI: "agy"}}, Repos: []string{"example/app"}},
 			},
 		},
 		Runner:      r,

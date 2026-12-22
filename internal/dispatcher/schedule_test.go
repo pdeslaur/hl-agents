@@ -44,7 +44,7 @@ func TestScheduleLoopWaitsFullIntervalAfterSlowRun(t *testing.T) {
 		Config: fleet.Config{
 			WorkDir: filepath.Join(t.TempDir(), "work"),
 			Agents: map[string]fleet.Agent{
-				"slow": {Image: "img", TTL: "10m"},
+				"slow": {CLIs: []fleet.CLI{{Image: "img"}}, TTL: "10m"},
 			},
 		},
 		Runner: fr,

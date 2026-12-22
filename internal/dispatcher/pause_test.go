@@ -36,7 +36,7 @@ func newPauseServer(t *testing.T, r runner.Runner, now *time.Time) (*Server, *qu
 			WorkDir: filepath.Join(dir, "work"),
 			Agents: map[string]fleet.Agent{
 				"worker": {
-					Image:         "ghcr.io/example/agent-claude:latest",
+					CLIs:          []fleet.CLI{{Image: "ghcr.io/example/agent-claude:latest"}},
 					Repos:         []string{"example/app"},
 					DailyCap:      10,
 					DailyAttempts: 1,

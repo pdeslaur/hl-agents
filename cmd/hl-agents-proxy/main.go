@@ -110,9 +110,12 @@ func (w *policyWatcher) reload() error {
 
 func agentPolicies(cfg fleet.Config) map[string][]string {
 	out := make(map[string][]string, len(cfg.Agents))
-	for name, a := range cfg.Agents {
-		if len(a.AllowHosts) > 0 {
-			out[name] = a.AllowHosts
+	// An hl-agentd older than this proxy still runs the outdated agents.
+	for _, agents := range []map[string]fleet.Agent{cfg.Agents, cfg.Outdated} {
+		for name, a := range agents {
+			if len(a.AllowHosts) > 0 {
+				out[name] = a.AllowHosts
+			}
 		}
 	}
 	return out

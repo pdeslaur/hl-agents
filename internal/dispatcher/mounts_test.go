@@ -19,7 +19,7 @@ import (
 )
 
 func TestOAuthMount(t *testing.T) {
-	if got := oauthMount(fleet.Agent{}); got != nil {
+	if got := oauthMount(fleet.CLI{}); got != nil {
 		t.Errorf("nil OAuth = %+v, want nil", got)
 	}
 	for _, oa := range []*fleet.OAuthMount{
@@ -27,11 +27,11 @@ func TestOAuthMount(t *testing.T) {
 		{HostPath: "/host/.cred", GuestPath: ""},
 		{HostPath: "", GuestPath: ""},
 	} {
-		if got := oauthMount(fleet.Agent{OAuth: oa}); got != nil {
+		if got := oauthMount(fleet.CLI{OAuth: oa}); got != nil {
 			t.Errorf("oauthMount(%+v) = %+v, want nil", oa, got)
 		}
 	}
-	got := oauthMount(fleet.Agent{OAuth: &fleet.OAuthMount{
+	got := oauthMount(fleet.CLI{OAuth: &fleet.OAuthMount{
 		HostPath:  "/var/lib//hl-agents/oauth/cred.json/",
 		GuestPath: "/root/.claude//.credentials.json/",
 	}})
@@ -85,12 +85,14 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 			StateDir:  stateDir,
 			Agents: map[string]fleet.Agent{
 				"full": {
-					Image:            "ghcr.io/example/agent-claude:latest",
-					Command:          []string{"claude", "-p"},
+					CLIs: []fleet.CLI{{
+						Image:      "ghcr.io/example/agent-claude:latest",
+						Command:    []string{"claude", "-p"},
+						OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/claude.json", GuestPath: "/root/.claude/.credentials.json"},
+						UsageLimit: &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 80},
+					}},
 					Repos:            []string{"example/app"},
 					DailyCap:         10,
-					OAuth:            &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/claude.json", GuestPath: "/root/.claude/.credentials.json"},
-					UsageLimit:       &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 80},
 					QuestionIdentity: "asker",
 					IssuesIdentity:   "auditor",
 					Trigger: &fleet.Trigger{
@@ -100,12 +102,14 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 					Skills: skill.Skills{"issue": {"SKILL.md": "Read the issue."}},
 				},
 				"google": {
-					Image:      "ghcr.io/example/agent-agy:latest",
-					CLI:        harness.Agy,
-					Model:      "gemini-3-pro",
-					Command:    []string{"agy", "-p"},
-					OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-					UsageLimit: &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60},
+					CLIs: []fleet.CLI{{
+						Image:      "ghcr.io/example/agent-agy:latest",
+						CLI:        harness.Agy,
+						Model:      "gemini-3-pro",
+						Command:    []string{"agy", "-p"},
+						OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+						UsageLimit: &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60},
+					}},
 				},
 			},
 		},
@@ -176,7 +180,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	// Usage check: OAuth and usage mounts only, no env file, --entrypoint "".
 	newArgs = nil
 	envContent = ""
-	_, _ = srv.checkGoogle(ctx, "google", srv.Config.Agents["google"], []string{"agy", "-p"}, false, true)
+	_, _ = srv.checkGoogle(ctx, "google", srv.Config.Agents["google"].CLIs[0], []string{"agy", "-p"}, false, true)
 	if len(newArgs) == 0 {
 		t.Fatal("checkGoogle did not invoke rex new")
 	}

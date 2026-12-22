@@ -71,9 +71,11 @@ Add a fleet to a host in your spec:
 ```cue
 modules: "fleet": fleet.#Fleet & {
 	agents: "claude": {
-		image:   "ghcr.io/example/agent-claude:latest"
-		command: ["claude"]
-		repos:   ["example/app"]
+		clis: [{
+			image:   "ghcr.io/example/agent-claude:latest"
+			command: ["claude"]
+		}]
+		repos: ["example/app"]
 	}
 }
 ```

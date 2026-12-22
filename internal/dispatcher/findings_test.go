@@ -254,8 +254,10 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 			StateDir:  stateDir,
 			Agents: map[string]fleet.Agent{
 				agentName: {
-					Image:          "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:        []string{"claude", "-p"},
+					CLIs: []fleet.CLI{{
+						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+						Command: []string{"claude", "-p"},
+					}},
 					Repos:          []string{repo},
 					TTL:            "10m",
 					DailyCap:       10,
@@ -451,8 +453,10 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 					StateDir:  stateDir,
 					Agents: map[string]fleet.Agent{
 						"auditor": {
-							Image:          "ghcr.io/pdeslaur/agent-claude:latest",
-							Command:        []string{"claude", "-p"},
+							CLIs: []fleet.CLI{{
+								Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+								Command: []string{"claude", "-p"},
+							}},
 							Repos:          []string{"example/app"},
 							TTL:            "10m",
 							DailyCap:       10,
@@ -534,8 +538,10 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 			StateDir:  stateDir,
 			Agents: map[string]fleet.Agent{
 				"auditor": {
-					Image:          "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:        []string{"claude", "-p"},
+					CLIs: []fleet.CLI{{
+						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+						Command: []string{"claude", "-p"},
+					}},
 					Repos:          []string{"example/app"},
 					TTL:            "10m",
 					DailyCap:       10,

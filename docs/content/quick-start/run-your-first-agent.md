@@ -32,15 +32,17 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    	ssh: host: "srv01.example.com"
    	modules: "fleet": fleet.#Fleet & {
    		agents: "claude": {
-   			image:   "ghcr.io/example/agent-claude:latest"
-   			command: ["claude"]
-   			repos:   ["example/app"]
+   			clis: [{
+   				image:   "ghcr.io/example/agent-claude:latest"
+   				command: ["claude"]
+   			}]
+   			repos: ["example/app"]
    		}
    	}
    }
    ```
 
-   Replace `srv01` (host name), `ssh.host` (SSH address), [`image`]({{< relref "/reference/configuration#agent" >}}) (container image with registry) and [`repos`]({{< relref "/reference/configuration#agent" >}}) (one public GitHub repository). See [`#Fleet`]({{< relref "/reference/configuration#fleet" >}}) for all options.
+   Replace `srv01` (host name), `ssh.host` (SSH address), [`image`]({{< relref "/reference/configuration#cli" >}}) (container image with registry) and [`repos`]({{< relref "/reference/configuration#agent" >}}) (one public GitHub repository). See [`#Fleet`]({{< relref "/reference/configuration#fleet" >}}) for all options.
 
 2. **Validate the spec.**
 

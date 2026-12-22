@@ -44,8 +44,8 @@ func newTranscriptServer(t *testing.T, r runner.Runner) (*Server, string) {
 			WorkDir:  t.TempDir(),
 			StateDir: stateDir,
 			Agents: map[string]fleet.Agent{
-				"issue-worker": {Image: "ghcr.io/example/agent-claude:latest", DailyCap: 10},
-				"other":        {Image: "ghcr.io/example/agent-other:latest", DailyCap: 10, TranscriptPath: "/home/agent/.sessions"},
+				"issue-worker": {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent-claude:latest"}}, DailyCap: 10},
+				"other":        {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent-other:latest", TranscriptPath: "/home/agent/.sessions"}}, DailyCap: 10},
 			},
 		},
 		Runner: r,
@@ -112,7 +112,7 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 
 func TestDispatchRecordsTranscriptsOfEarlyFailures(t *testing.T) {
 	srv, _ := newTranscriptServer(t, &statRunner{t: t})
-	srv.Config.Agents["issue-worker"] = fleet.Agent{Image: "img", DailyCap: 10, STSIdentity: "x", Repos: []string{"example/app"}}
+	srv.Config.Agents["issue-worker"] = fleet.Agent{CLIs: []fleet.CLI{{Image: "img"}}, DailyCap: 10, STSIdentity: "x", Repos: []string{"example/app"}}
 	rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "issue-worker"})
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestPruneTranscriptsUsesRetention(t *testing.T) {
 func TestNoTranscriptsWithoutStateDir(t *testing.T) {
 	fr := &statRunner{t: t}
 	srv := &Server{
-		Config: fleet.Config{WorkDir: t.TempDir(), Agents: map[string]fleet.Agent{"a": {Image: "img", DailyCap: 1}}},
+		Config: fleet.Config{WorkDir: t.TempDir(), Agents: map[string]fleet.Agent{"a": {CLIs: []fleet.CLI{{Image: "img"}}, DailyCap: 1}}},
 		Runner: fr,
 	}
 	rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "a"})

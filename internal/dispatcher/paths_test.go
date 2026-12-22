@@ -73,8 +73,10 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 				StateDir:  stateDir,
 				Agents: map[string]fleet.Agent{
 					"auditor": {
-						Image:         "ghcr.io/pdeslaur/agent-claude:latest",
-						Command:       []string{"claude", "-p"},
+						CLIs: []fleet.CLI{{
+							Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+							Command: []string{"claude", "-p"},
+						}},
 						Repos:         []string{"pdeslaur/hl-agents"},
 						TTL:           "10m",
 						DailyCap:      10,
@@ -210,8 +212,10 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 			StateDir:  stateDir,
 			Agents: map[string]fleet.Agent{
 				"auditor": {
-					Image:         "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:       []string{"claude", "-p"},
+					CLIs: []fleet.CLI{{
+						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+						Command: []string{"claude", "-p"},
+					}},
 					Repos:         []string{"pdeslaur/hl-agents"},
 					TTL:           "10m",
 					DailyCap:      10,

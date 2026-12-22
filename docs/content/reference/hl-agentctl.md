@@ -60,8 +60,8 @@ issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed befo
 | Column | Value |
 |---|---|
 | `AGENT` | The agent's name |
-| `CLI` | The agent's `cli`. |
-| `MODEL` | The agent's `model`, or `-` when the CLI uses its default. |
+| `CLI` | The `cli` of the agent's [CLI]({{< relref "/reference/configuration#cli" >}}). |
+| `MODEL` | Its `model`, or `-` when the CLI uses its default. |
 | `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
 | `PAUSED` | When the agent's [pause]({{< relref "/learn/what-limits-a-run#pause" >}}) ends, in UTC, or `-`. A line after the table says why. |

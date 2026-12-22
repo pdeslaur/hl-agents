@@ -54,8 +54,13 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 ```json
 {
   "claude": {
-    "image": "ghcr.io/example/agent-claude:latest",
-    "command": ["claude"],
+    "clis": [
+      {
+        "image": "ghcr.io/example/agent-claude:latest",
+        "cli": "claude",
+        "command": ["claude"]
+      }
+    ],
     "repos": ["example/app"],
     "ttl": "30m",
     "dailyCap": 10,
@@ -68,9 +73,9 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 
 | Field | Type | Description |
 |---|---|---|
-| `image`, `command`, `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's settings |
-| `cli` | string | The agent's `cli`. |
-| `model`, `memory`, `dailyAttempts`, `usageLimit`, `oauth`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
+| `clis` | list of one object | The agent's CLI, with the fields of [`#CLI`]({{< relref "/reference/configuration#cli" >}}). Those that aren't set are left out. |
+| `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's settings |
+| `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/configuration#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `usedToday` | int | The runs started this UTC day |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
 | `paused` | object | Set while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), left out otherwise: `until`, when the pause ends; `reason`, the last run's label and error; `failures`, the runs in a row that failed before the agent started. |

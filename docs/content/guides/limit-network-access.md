@@ -38,15 +38,17 @@ This guide assumes [What an agent can reach]({{< relref "/learn/what-an-agent-ca
    	ssh: host: "srv01.example.com"
    	modules: "fleet": fleet.#Fleet & {
    		agents: "test-runner": {
-   			cli:     "claude"
-   			image:   "ghcr.io/example/agent-claude:latest"
-   			command: ["claude", "--dangerously-skip-permissions", "-p"]
-   			prompt:  "Run `npm ci` and `npm test`. Print a summary of the failures."
-   			repos:   ["example/app"]
-   			oauth: {
-   				hostPath:  "/var/lib/hl-agents/oauth/claude.json"
-   				guestPath: "/root/.claude/.credentials.json"
-   			}
+   			clis: [{
+   				cli:     "claude"
+   				image:   "ghcr.io/example/agent-claude:latest"
+   				command: ["claude", "--dangerously-skip-permissions", "-p"]
+   				oauth: {
+   					hostPath:  "/var/lib/hl-agents/oauth/claude.json"
+   					guestPath: "/root/.claude/.credentials.json"
+   				}
+   			}]
+   			prompt: "Run `npm ci` and `npm test`. Print a summary of the failures."
+   			repos:  ["example/app"]
    			allowHosts: [
    				"api.anthropic.com",
    				"registry.npmjs.org",

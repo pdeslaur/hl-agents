@@ -77,8 +77,10 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 			WorkDir:   filepath.Join(dir, "work"),
 			Agents: map[string]fleet.Agent{
 				"sweeper": {
-					Image:    "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:  []string{"claude"},
+					CLIs: []fleet.CLI{{
+						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+						Command: []string{"claude"},
+					}},
 					Repos:    []string{"pdeslaur/homelab"},
 					TTL:      "10m",
 					DailyCap: 1,
@@ -158,7 +160,7 @@ func TestDispatchGitHubAuth(t *testing.T) {
 				WorkDir:   filepath.Join(dir, "work"),
 				Agents: map[string]fleet.Agent{
 					"claude": {
-						Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+						CLIs:        []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
 						Repos:       []string{"pdeslaur/hl-agents"},
 						TTL:         "10m",
 						DailyCap:    5,
@@ -197,7 +199,7 @@ func TestDispatchGitHubAuth(t *testing.T) {
 				WorkDir: filepath.Join(dir, "work"),
 				Agents: map[string]fleet.Agent{
 					"claude": {
-						Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+						CLIs:        []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
 						Repos:       []string{"pdeslaur/hl-agents"},
 						STSIdentity: "hl-agents",
 					},
@@ -221,7 +223,7 @@ func TestDispatchGitHubAuth(t *testing.T) {
 				WorkDir: filepath.Join(dir, "work"),
 				Agents: map[string]fleet.Agent{
 					"claude": {
-						Image:       "ghcr.io/pdeslaur/agent-claude:latest",
+						CLIs:        []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
 						Repos:       []string{"pdeslaur/hl-agents"},
 						STSIdentity: "hl-agents",
 					},
@@ -270,7 +272,7 @@ func TestReconcileTrigger(t *testing.T) {
 			WorkDir:   filepath.Join(dir, "work"),
 			Agents: map[string]fleet.Agent{
 				"worker": {
-					Image:         "ghcr.io/pdeslaur/agent-claude:latest",
+					CLIs:          []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
 					Repos:         []string{"pdeslaur/hl-agents", "pdeslaur/hl"},
 					TTL:           "30m",
 					DailyCap:      6,
@@ -354,17 +356,21 @@ func TestDispatchModel(t *testing.T) {
 			WorkDir: t.TempDir(),
 			Agents: map[string]fleet.Agent{
 				"worker": {
-					Image:    "ghcr.io/pdeslaur/agent-claude:latest",
-					Model:    "opus",
-					Command:  []string{"claude"},
+					CLIs: []fleet.CLI{{
+						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+						Model:   "opus",
+						Command: []string{"claude"},
+					}},
 					Repos:    []string{"o/r"},
 					DailyCap: 5,
 					Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}},
 					Prompt:   "Fix #{{.Issue.Number}}",
 				},
 				"default": {
-					Image:    "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:  []string{"claude"},
+					CLIs: []fleet.CLI{{
+						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
+						Command: []string{"claude"},
+					}},
 					DailyCap: 5,
 				},
 			},
@@ -424,7 +430,7 @@ func TestDispatchMemory(t *testing.T) {
 	srv := &Server{
 		Config: fleet.Config{
 			WorkDir: t.TempDir(),
-			Agents:  map[string]fleet.Agent{"dev": {Image: "img", DailyCap: 10, Memory: "4g"}},
+			Agents:  map[string]fleet.Agent{"dev": {CLIs: []fleet.CLI{{Image: "img"}}, DailyCap: 10, Memory: "4g"}},
 		},
 		Runner: fr,
 	}
@@ -439,7 +445,7 @@ func TestDispatchMemory(t *testing.T) {
 func TestDispatchCloseAfter(t *testing.T) {
 	state := t.TempDir()
 	fr := &fakeRunner{}
-	agent := fleet.Agent{Image: "img", Command: []string{"claude"}, DailyCap: 10}
+	agent := fleet.Agent{CLIs: []fleet.CLI{{Image: "img", Command: []string{"claude"}}}, DailyCap: 10}
 	off := agent
 	off.CloseAfter = "off"
 	custom := agent
@@ -588,7 +594,7 @@ func TestReconcileCheckoutExisting(t *testing.T) {
 			WorkDir: filepath.Join(tmp, "work"),
 			Agents: map[string]fleet.Agent{
 				"worker": {
-					Image:    "ghcr.io/pdeslaur/agent-claude:latest",
+					CLIs:     []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
 					Repos:    []string{"pdeslaur/demo"},
 					TTL:      "10m",
 					DailyCap: 10,

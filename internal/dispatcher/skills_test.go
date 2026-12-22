@@ -15,7 +15,7 @@ import (
 func TestDispatchSkills(t *testing.T) {
 	stateDir := t.TempDir()
 	agent := func(skills skill.Skills) fleet.Agent {
-		return fleet.Agent{Image: "img", Command: []string{"claude"}, DailyCap: 10, Skills: skills}
+		return fleet.Agent{CLIs: []fleet.CLI{{Image: "img", Command: []string{"claude"}}}, DailyCap: 10, Skills: skills}
 	}
 	srv := &Server{
 		Config: fleet.Config{

@@ -91,26 +91,34 @@ type Issues struct {
 	Labels        []string `json:"labels,omitempty"`
 }
 
-// Agent mirrors #Agent in fleet.cue.
-type Agent struct {
+// CLI mirrors #CLI in fleet.cue.
+type CLI struct {
 	Image string `json:"image"`
 	// CLI is the program the image runs, harness.Claude when it's empty.
 	CLI string `json:"cli,omitempty"`
 	// Model is the model every run uses, the CLI's default when it's empty.
-	Model   string   `json:"model,omitempty"`
-	Command []string `json:"command"`
-	Repos   []string `json:"repos"`
+	Model      string      `json:"model,omitempty"`
+	Command    []string    `json:"command"`
+	UsageLimit *UsageLimit `json:"usageLimit,omitempty"`
+	OAuth      *OAuthMount `json:"oauth,omitempty"`
+	// TranscriptPath is where the agent writes its transcripts in the guest, its CLI's default when it's empty.
+	TranscriptPath string `json:"transcriptPath,omitempty"`
+}
+
+// Agent mirrors #Agent in fleet.cue.
+type Agent struct {
+	// CLIs holds exactly one entry, which CLI returns.
+	CLIs  []CLI    `json:"clis"`
+	Repos []string `json:"repos"`
 	// Memory is the memory of each run's microVM, such as "4g", the runtime's default when it's empty.
-	Memory        string      `json:"memory,omitempty"`
-	TTL           string      `json:"ttl"`
-	DailyCap      int         `json:"dailyCap"`
-	DailyAttempts int         `json:"dailyAttempts,omitempty"`
-	UsageLimit    *UsageLimit `json:"usageLimit,omitempty"`
-	KeepOpen      bool        `json:"keepOpen"`
+	Memory        string `json:"memory,omitempty"`
+	TTL           string `json:"ttl"`
+	DailyCap      int    `json:"dailyCap"`
+	DailyAttempts int    `json:"dailyAttempts,omitempty"`
+	KeepOpen      bool   `json:"keepOpen"`
 	// CloseAfter is how long a finished run's session stays open, a Go duration or "off".
-	CloseAfter  string      `json:"closeAfter,omitempty"`
-	OAuth       *OAuthMount `json:"oauth,omitempty"`
-	STSIdentity string      `json:"stsIdentity,omitempty"`
+	CloseAfter  string `json:"closeAfter,omitempty"`
+	STSIdentity string `json:"stsIdentity,omitempty"`
 	// QuestionIdentity is the octo-sts identity that hl-agentd posts the agent's questions with.
 	// Its token stays on the host. Questions are off without it.
 	QuestionIdentity string `json:"questionIdentity,omitempty"`
@@ -125,24 +133,29 @@ type Agent struct {
 	Prompt     string   `json:"prompt,omitempty"`
 	// Skills are mounted read-only where the agent's CLI reads them. Each name maps file names to their text.
 	Skills skill.Skills `json:"skills,omitempty"`
-
-	// TranscriptPath is where the agent writes its transcripts in the guest, its CLI's default when it's empty.
-	TranscriptPath string `json:"transcriptPath,omitempty"`
 }
 
-// Harness returns a's CLI and the options its settings ask of every run. Questions are asked for when a has a
-// questionIdentity, though a run only gets them when it works on an issue.
-func (a Agent) Harness() (harness.CLI, harness.Options, error) {
-	cli, err := harness.Lookup(a.CLI)
+// CLI returns the only entry in a's clis, and fails when there isn't exactly one.
+func (a Agent) CLI() (CLI, error) {
+	if len(a.CLIs) != 1 {
+		return CLI{}, fmt.Errorf("clis must have exactly one entry, not %d", len(a.CLIs))
+	}
+	return a.CLIs[0], nil
+}
+
+// Harness returns the program that c, an entry of a's clis, runs, and the options that c and a ask of every run.
+// Questions are asked for when a has a questionIdentity, though a run only gets them when it works on an issue.
+func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
+	cli, err := harness.Lookup(c.CLI)
 	if err != nil {
 		return nil, harness.Options{}, err
 	}
-	o := harness.Options{Model: a.Model}
-	if l := a.UsageLimit; l != nil {
+	o := harness.Options{Model: c.Model}
+	if l := c.UsageLimit; l != nil {
 		// hl-agentd checks the Google plan's usage itself, so the run reports none.
 		if l.Plan != usage.PlanGoogle {
 			o.UsagePlan = l.Plan
-		} else if a.CLI != harness.Agy {
+		} else if c.CLI != harness.Agy {
 			return nil, harness.Options{}, fmt.Errorf("usageLimit plan %q needs cli %q", usage.PlanGoogle, harness.Agy)
 		}
 	}
@@ -154,11 +167,15 @@ func (a Agent) Harness() (harness.CLI, harness.Options, error) {
 
 // CheckCLI rejects settings that a's CLI can't honor with its command.
 func (a Agent) CheckCLI() error {
-	cli, o, err := a.Harness()
+	c, err := a.CLI()
 	if err != nil {
 		return err
 	}
-	return cli.Check(a.Command, o)
+	cli, o, err := a.Harness(c)
+	if err != nil {
+		return err
+	}
+	return cli.Check(c.Command, o)
 }
 
 // MemoryMiB returns a's memory in MiB, or zero when it isn't set.
@@ -189,12 +206,16 @@ func (a Agent) CheckSkills() error {
 	if len(a.Skills) == 0 {
 		return nil
 	}
-	cli, err := harness.Lookup(a.CLI)
+	c, err := a.CLI()
+	if err != nil {
+		return err
+	}
+	cli, err := harness.Lookup(c.CLI)
 	if err != nil {
 		return err
 	}
 	if cli.SkillsPath() == "" {
-		return fmt.Errorf("cli %q can't be given skills", a.CLI)
+		return fmt.Errorf("cli %q can't be given skills", c.CLI)
 	}
 	return skill.Check(a.Skills)
 }
@@ -308,6 +329,10 @@ type Config struct {
 
 	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.
 	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
+
+	// Outdated holds the agents that LoadConfig found without exactly one entry in clis, as configs written before
+	// clis are. They must not start a run, but one that's still going needs their allowHosts.
+	Outdated map[string]Agent `json:"-"`
 }
 
 // Render configures crun-krun, the agents user, Rex Server, fleet.json and hl-agentd's user service.

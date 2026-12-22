@@ -30,10 +30,12 @@ func TestDispatchUsageLimit(t *testing.T) {
 			StateDir: stateDir,
 			Agents: map[string]fleet.Agent{
 				"worker": {
-					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:    []string{"claude"},
-					DailyCap:   5,
-					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
+					CLIs: []fleet.CLI{{
+						Image:      "ghcr.io/pdeslaur/agent-claude:latest",
+						Command:    []string{"claude"},
+						UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
+					}},
+					DailyCap: 5,
 				},
 			},
 		},
@@ -141,18 +143,22 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			ProxyPort: 3128,
 			Agents: map[string]fleet.Agent{
 				"gemini": {
-					Image:      "ghcr.io/example/agent-agy:latest",
-					CLI:        "agy",
-					Model:      "gemini-3-pro",
-					Command:    []string{"agy", "-p"},
-					Prompt:     "Fix it",
-					OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-					UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+					CLIs: []fleet.CLI{{
+						Image:      "ghcr.io/example/agent-agy:latest",
+						CLI:        "agy",
+						Model:      "gemini-3-pro",
+						Command:    []string{"agy", "-p"},
+						OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+						UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+					}},
+					Prompt: "Fix it",
 				},
 				"claude": {
-					Image:      "ghcr.io/pdeslaur/agent-claude:latest",
-					Command:    []string{"claude"},
-					UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
+					CLIs: []fleet.CLI{{
+						Image:      "ghcr.io/pdeslaur/agent-claude:latest",
+						Command:    []string{"claude"},
+						UsageLimit: &fleet.UsageLimit{Plan: "claude", MaxPercent: 60},
+					}},
 				},
 			},
 		},
@@ -247,13 +253,15 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	// An image with an agy entrypoint whose command only passes flags (["-p"])
 	// still runs agy, not "-p", inside the usage check shell.
 	srv.Config.Agents["gemini-entrypoint"] = fleet.Agent{
-		Image:      "ghcr.io/example/agent-agy:latest",
-		CLI:        "agy",
-		Model:      "gemini-3-pro",
-		Command:    []string{"-p"},
-		Prompt:     "Fix it",
-		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		CLIs: []fleet.CLI{{
+			Image:      "ghcr.io/example/agent-agy:latest",
+			CLI:        "agy",
+			Model:      "gemini-3-pro",
+			Command:    []string{"-p"},
+			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		}},
+		Prompt: "Fix it",
 	}
 	report, code = googleReport(0.8, 0.01), 0
 	if err := dispatch("gemini-entrypoint"); err != nil {
@@ -270,22 +278,26 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	// Claude-on-agy and Gemini-on-agy (including names not starting with
 	// "gemini") check their own quota group independently.
 	srv.Config.Agents["agy-claude"] = fleet.Agent{
-		Image:      "ghcr.io/example/agent-agy:latest",
-		CLI:        "agy",
-		Model:      "claude-opus-5-5-medium",
-		Command:    []string{"agy", "-p"},
-		Prompt:     "Fix it",
-		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		CLIs: []fleet.CLI{{
+			Image:      "ghcr.io/example/agent-agy:latest",
+			CLI:        "agy",
+			Model:      "claude-opus-5-5-medium",
+			Command:    []string{"agy", "-p"},
+			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		}},
+		Prompt: "Fix it",
 	}
 	srv.Config.Agents["agy-orchestrator"] = fleet.Agent{
-		Image:      "ghcr.io/example/agent-agy:latest",
-		CLI:        "agy",
-		Model:      "Orchestrator (Neon)",
-		Command:    []string{"agy", "-p"},
-		Prompt:     "Fix it",
-		OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-		UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		CLIs: []fleet.CLI{{
+			Image:      "ghcr.io/example/agent-agy:latest",
+			CLI:        "agy",
+			Model:      "Orchestrator (Neon)",
+			Command:    []string{"agy", "-p"},
+			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+		}},
+		Prompt: "Fix it",
 	}
 
 	// Gemini Models at 99% blocks Orchestrator (Neon) but not Claude-on-agy.

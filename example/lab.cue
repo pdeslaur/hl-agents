@@ -15,17 +15,19 @@ hosts: mini01: {
 		"fleet": fleet.#Fleet & {
 			agents: {
 				"homelab-claude": {
-					image:    "ghcr.io/pdeslaur/agent-claude:latest"
-					model:    "claude-opus"
-					command:  ["claude"]
+					clis: [{
+						image:   "ghcr.io/pdeslaur/agent-claude:latest"
+						model:   "claude-opus"
+						command: ["claude"]
+						oauth: {
+							hostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json"
+							guestPath: "/root/.claude/.credentials.json"
+						}
+					}]
 					repos:    ["pdeslaur/homelab", "pdeslaur/hl"]
 					ttl:      "30m"
 					dailyCap: 10
 					keepOpen: true
-					oauth: {
-						hostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json"
-						guestPath: "/root/.claude/.credentials.json"
-					}
 				}
 			}
 		}

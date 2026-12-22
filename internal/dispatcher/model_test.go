@@ -102,12 +102,14 @@ func TestDispatchShortAgyModel(t *testing.T) {
 					WorkDir:  t.TempDir(),
 					StateDir: stateDir,
 					Agents: map[string]fleet.Agent{"agy": {
-						Image:      "ghcr.io/example/agent-agy:latest",
-						CLI:        "agy",
-						Model:      tc.model,
-						Command:    []string{"agy", "-p"},
-						DailyCap:   5,
-						UsageLimit: tc.limit,
+						CLIs: []fleet.CLI{{
+							Image:      "ghcr.io/example/agent-agy:latest",
+							CLI:        "agy",
+							Model:      tc.model,
+							Command:    []string{"agy", "-p"},
+							UsageLimit: tc.limit,
+						}},
+						DailyCap: 5,
 					}},
 				},
 				Quotas: quotas,
@@ -155,7 +157,7 @@ func TestDispatchFollowsNewAgyModel(t *testing.T) {
 		Config: fleet.Config{
 			WorkDir:  t.TempDir(),
 			StateDir: t.TempDir(),
-			Agents:   map[string]fleet.Agent{"agy": {CLI: "agy", Model: "claude-opus", Command: []string{"agy", "-p"}}},
+			Agents:   map[string]fleet.Agent{"agy": {CLIs: []fleet.CLI{{CLI: "agy", Model: "claude-opus", Command: []string{"agy", "-p"}}}}},
 		},
 		Runner: fr,
 	}
