@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
+	"github.com/pdeslaur/hl-agents/internal/rexhost"
 )
 
 type fakeHost struct {
@@ -35,6 +36,10 @@ func TestRunAgent(t *testing.T) {
 	}{
 		{"opened", fakeHost{rec: open}, "hl agent run claude --resume fix", ""},
 		{"not shown", fakeHost{rec: open, showErr: errors.New("no app")}, "Open the session fix in Rex yourself: no app", ""},
+		{"remote control off", fakeHost{rec: open, showErr: rexhost.ErrRemoteControlOff}, `fix is open in Rex, on example/app. Type /exit there to stop it.
+Resume it with: hl agent run claude --resume fix
+Select it in the Rex app.
+`, ""},
 		{"refused", fakeHost{startErr: errors.New("choose a repo")}, "", "choose a repo"},
 		{"not started", fakeHost{rec: dispatcher.RunRecord{Status: "failed", Error: "no token"}}, "", "no token"},
 	} {

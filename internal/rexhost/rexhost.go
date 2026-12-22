@@ -30,6 +30,9 @@ const (
 	selectWait  = 500 * time.Millisecond
 )
 
+// ErrRemoteControlOff means that the Rex app refuses actions from other clients, as it does by default.
+var ErrRemoteControlOff = errors.New("Remote Control is off in the Rex app")
+
 // Host is a machine that runs hl-agentd and a Rex server.
 type Host struct {
 	// Rex is the server's label in `rex hosts`.
@@ -166,7 +169,8 @@ type rexClient struct {
 	} `json:"info"`
 }
 
-// Show brings the session to the front in this machine's Rex app.
+// Show brings the session to the front in this machine's Rex app. It returns ErrRemoteControlOff if the app
+// doesn't allow that.
 func (h Host) Show(ctx context.Context, sessionID string) error {
 	local, err := h.run(ctx, "client", "ls", "--json")
 	if err != nil {
@@ -182,6 +186,10 @@ func (h Host) Show(ctx context.Context, sessionID string) error {
 	}
 	for try := 1; ; try++ {
 		_, err = h.rex(ctx, "-C", client, "do", "session.select", "session_id="+sessionID)
+		// Rex's exit status is the same for every failure.
+		if err != nil && strings.Contains(err.Error(), "not accepting actions") {
+			return ErrRemoteControlOff
+		}
 		if err == nil || try == selectTries {
 			return err
 		}

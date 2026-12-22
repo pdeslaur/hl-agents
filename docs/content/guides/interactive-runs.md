@@ -12,7 +12,10 @@ hl agent run claude --repo app
 ```text
 claude-1797729120 is open in Rex, on example/app. Type /exit there to stop it.
 Resume it with: hl agent run claude --resume claude-1797729120
+Select it in the Rex app.
 ```
+
+**By default, you select the session in the Rex app yourself.** `hl agent run` can only bring it to the front if **Remote Control** is on in the app's [Settings > General > Client Info](https://www.superlogical.com/rex/docs/reference/mac-settings). That setting lets Rex and other clients perform actions in the app, not only `hl agent run`, and you don't need it to work with an agent.
 
 ## Before you start
 
@@ -42,7 +45,7 @@ Resume it with: hl agent run claude --resume claude-1797729120
 hl agent run claude --resume claude-1797729120
 ```
 
-If the session is still open, this brings it to the front. Otherwise, it starts a new microVM with the same files and conversation. Programs you installed in the old microVM are gone.
+If the session is still open, this goes back to it: select it in the Rex app, unless Remote Control is on. Otherwise, it starts a new microVM with the same files and conversation. Programs you installed in the old microVM are gone.
 
 **Forgot the label?** Resume any other name, and the error lists the ones you can resume.
 
