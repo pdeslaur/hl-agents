@@ -667,18 +667,14 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		return nil, fmt.Errorf("%w: repo %q not allowed for agent %q", errInvalidRequest, repo, req.Agent)
 	}
 
-	err := agent.CheckSkills()
-	if err == nil {
-		err = agent.CheckIssuesIdentity()
+	if err := agent.Check(req.Agent); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidRequest, err)
 	}
-	var memoryMiB int
-	if err == nil {
-		memoryMiB, err = agent.MemoryMiB()
+	memoryMiB, err := agent.MemoryMiB()
+	if err != nil {
+		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
-	var keepOpen time.Duration
-	if err == nil {
-		keepOpen, err = agent.KeepOpenTime()
-	}
+	keepOpen, err := agent.KeepOpenTime()
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}

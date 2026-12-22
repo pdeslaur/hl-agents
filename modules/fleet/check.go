@@ -17,7 +17,7 @@ func (a Agent) Check(name string) error {
 		a.CheckIssuesIdentity,
 		a.checkTrigger,
 		a.checkCLIs,
-		a.CheckSkills,
+		a.checkSkills,
 		func() error { _, err := a.MemoryMiB(); return err },
 		func() error { _, err := a.KeepOpenTime(); return err },
 	} {

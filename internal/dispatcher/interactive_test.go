@@ -96,7 +96,7 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 	printing := testAgent()
 	printing.CLIs[0].Command = []string{"-p"}
 	agy := testAgent()
-	agy.CLIs[0].Command = nil
+	agy.CLIs[0].Command = []string{"agy", "-p"}
 	agy.CLIs[0].CLI = "agy"
 	s := newTestServer(t, filepath.Join(dir, "state"), "claude", claude)
 	s.Config.Agents["print"] = printing

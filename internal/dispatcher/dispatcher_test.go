@@ -20,6 +20,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -450,6 +451,64 @@ func TestDispatchKeepOpen(t *testing.T) {
 
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "invalid"}); !errors.Is(err, errInvalidRequest) {
 		t.Errorf("Dispatch with an invalid keepOpen = %v, want errInvalidRequest", err)
+	}
+}
+
+func TestInvalidSettingRefusesRun(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit func(*fleet.Agent)
+		// command overrides the agent's own.
+		command []string
+		want    string
+	}{
+		"questionIdentity": {
+			edit: func(a *fleet.Agent) { a.QuestionIdentity = "asker" },
+			want: "questionIdentity needs a githubIssues trigger",
+		},
+		"unused clis entry": {
+			edit: func(a *fleet.Agent) {
+				a.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
+				a.CLIs = append(a.CLIs, fleet.CLI{Image: "agy-image", CLI: "agy", Command: []string{"agy"}})
+			},
+			want: "clis[1]: ",
+		},
+		"overridden command": {
+			edit: func(a *fleet.Agent) {
+				a.CLIs[0].Model = "opus"
+				a.CLIs[0].Command = []string{"claude", "--model=sonnet"}
+			},
+			command: []string{"claude", "-p", "hi"},
+			want:    "clis[0]: ",
+		},
+		"trigger": {
+			edit: func(a *fleet.Agent) { a.Trigger = &fleet.Trigger{} },
+			want: "trigger must set one of",
+		},
+		"prompt": {
+			edit: func(a *fleet.Agent) { a.Prompt = "{{" },
+			want: "invalid prompt template",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent := testAgent()
+			tc.edit(&agent)
+			srv := newTestServer(t, t.TempDir(), "worker", agent)
+			srv.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("a run started, want none") }}
+			body, err := json.Marshal(DispatchRequest{Agent: "worker", Command: tc.command})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			w := httptest.NewRecorder()
+			srv.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/runs", bytes.NewReader(body)))
+			got := w.Body.String()
+			if w.Code != http.StatusBadRequest || !strings.Contains(got, tc.want) || strings.Count(got, `agent "worker"`) != 1 {
+				t.Errorf("POST /runs = %d %s, want 400 with %q that names the agent once", w.Code, got, tc.want)
+			}
+			if counts := srv.Quotas.Counts(); len(counts) != 0 {
+				t.Errorf("quota used = %v, want none", counts)
+			}
+		})
 	}
 }
 

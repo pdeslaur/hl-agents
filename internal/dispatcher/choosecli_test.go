@@ -209,7 +209,10 @@ func TestInteractiveUsesNextCLI(t *testing.T) {
 	limit := &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
 	limited := fleet.CLI{Image: "limited", UsageLimit: limit}
 	unlimited := fleet.CLI{Image: "unlimited"}
+	roomy := fleet.CLI{Image: "roomy", UsageLimit: &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 90}}
 	agy := fleet.CLI{Image: "agy", CLI: "agy", Command: []string{"agy", "-p"}}
+	limitedAgy := agy
+	limitedAgy.UsageLimit = &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60}
 	for name, tc := range map[string]struct {
 		clis []fleet.CLI
 		// resume is the CLI of a saved session, "none" for one saved without it, empty for a new session.
@@ -220,10 +223,10 @@ func TestInteractiveUsesNextCLI(t *testing.T) {
 	}{
 		"new":                         {clis: []fleet.CLI{limited, unlimited}, image: "unlimited"},
 		"new, next isn't interactive": {clis: []fleet.CLI{limited, agy}, want: errInvalidRequest, text: "claude plan has used 61%"},
-		"resumed":                     {clis: []fleet.CLI{agy, limited, unlimited}, resume: "claude", image: "unlimited"},
+		"resumed":                     {clis: []fleet.CLI{limitedAgy, limited, unlimited}, resume: "claude", image: "unlimited"},
 		"resumed at its limit":        {clis: []fleet.CLI{limited, agy}, resume: "claude", want: ErrUsageLimitReached},
 		"resumed without its CLI":     {clis: []fleet.CLI{agy}, resume: "claude", want: errInvalidRequest, text: "no longer has"},
-		"saved without a CLI":         {clis: []fleet.CLI{unlimited, limited}, resume: "none", image: "unlimited"},
+		"saved without a CLI":         {clis: []fleet.CLI{roomy, limited}, resume: "none", image: "roomy"},
 		"saved without one, at limit": {clis: []fleet.CLI{limited, unlimited}, resume: "none", want: ErrUsageLimitReached},
 	} {
 		t.Run(name, func(t *testing.T) {

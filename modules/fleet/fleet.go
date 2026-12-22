@@ -228,8 +228,8 @@ func (a Agent) KeepOpenTime() (time.Duration, error) {
 	return d, nil
 }
 
-// CheckSkills rejects skills that skill.Check rejects, and skills for an entry of a's clis that can't be given any.
-func (a Agent) CheckSkills() error {
+// checkSkills rejects skills that skill.Check rejects, and skills for an entry of a's clis that can't be given any.
+func (a Agent) checkSkills() error {
 	if len(a.Skills) == 0 {
 		return nil
 	}

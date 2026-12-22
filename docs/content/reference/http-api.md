@@ -226,7 +226,7 @@ The response is a [run record](#run-record).
 |---|---|
 | `200` | The run is finished. It can have failed, so read `status`. |
 | `202` | The run is accepted, with `async` |
-| `400` | The body isn't valid JSON, the agent can't use this `repo`, or the label belongs to an interactive run |
+| `400` | The body isn't valid JSON, the agent can't use this `repo`, one of its settings is invalid, or the label belongs to an interactive run |
 | `404` | The agent doesn't exist |
 | `429` | The agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't save the agent's quota |
@@ -261,7 +261,7 @@ The response is a [run record](#run-record), once the Rex session is open.
 | Status | Meaning |
 |---|---|
 | `200` | The session is open, or couldn't start. Read `status`: `failed` comes with an `error`. |
-| `400` | The body isn't valid JSON, or the agent can't start or resume this session |
+| `400` | The body isn't valid JSON, one of the agent's settings is invalid, or it can't start or resume this session |
 | `404` | The agent doesn't exist |
 | `429` | The agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't read its saved session, ask Rex about it, or save the agent's quota |
@@ -295,7 +295,7 @@ The response is a [run record](#run-record), or empty with `204`.
 | `200` | The run is finished. It can have failed, so read `status`. |
 | `202` | A run is accepted, with `async` |
 | `204` | No run started. There's no work, the agent is already running, or `hl-agentd` [couldn't read one of the repositories]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) while another succeeded. |
-| `400` | The body isn't valid JSON |
+| `400` | The body isn't valid JSON, or there's work, but one of the agent's settings is invalid |
 | `404` | The agent doesn't exist |
 | `429` | There's work, but the agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't fill in the `prompt` or save the agent's quota |

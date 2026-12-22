@@ -108,12 +108,11 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	full.CLIs[0].OAuth = &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/claude.json", GuestPath: "/root/.claude/.credentials.json"}
 	full.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 80}
 	full.QuestionIdentity = "asker"
-	full.IssuesIdentity = "auditor"
-	full.Trigger = &fleet.Trigger{
-		GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"},
-		GitHubPaths:  &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}},
-	}
+	full.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
 	full.Skills = skill.Skills{"issue": {"SKILL.md": "Read the issue."}}
+	auditor := testAgent()
+	auditor.IssuesIdentity = "auditor"
+	auditor.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
 	google := testAgent()
 	google.CLIs[0].CLI = harness.Agy
 	google.CLIs[0].Model = "gemini-3-pro"
@@ -129,7 +128,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	srv.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
 
 	ctx := context.Background()
-	audit, err := srv.hooksFrom("full", full, "example/app", 0, []byte(`{"pathWork":{"path":"internal/a","treeSha":"sha-a"}}`))
+	audit, err := srv.hooksFrom("full", auditor, "example/app", 0, []byte(`{"pathWork":{"path":"internal/a","treeSha":"sha-a"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
