@@ -1,0 +1,42 @@
+---
+title: What an agent can reach
+weight: 5
+aliases:
+  - /security/security-model/
+---
+
+Running an agent in a microVM behind an egress proxy protects your host and your local network, not the credentials you give the agent. Before you give an agent a token, know what it can reach and what can go wrong if untrusted input steers it.
+
+For example, this [octo-sts](https://github.com/octo-sts/app) trust policy in `example/.github` lets an agent open pull requests on one repository:
+
+```yaml
+issuer: https://spire.example.com
+subject: spiffe://lab.example.com/host/srv01/agents
+
+permissions:
+  contents: write
+  issues: read
+  pull_requests: write
+
+repositories:
+  - app
+```
+
+See [GitHub Tokens]({{< relref "/guides/github-tokens#turn-on-tokens" >}}) for how to set this up. Once a run has a token from this policy, the boundary around it works like this:
+
+**The microVM isolates the host, not its own mounts.** Each run executes in its own rootless [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}) with a fresh clone at `/work`. Host files, the SPIRE socket, the `hl-agentd` and Rex sockets, and other runs' transcripts stay outside. Any credential file you mount with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}) is read only, so the agent can't edit it, but it can still read it.
+
+**The proxy blocks your LAN, not the internet.** MicroVMs sit on an internal network with no gateway and reach the internet through `hl-agents-proxy`, which refuses private, loopback, link-local, multicast and Tailscale addresses. Public egress is open by default on any port, so an agent can send anything it can read — private code, its `oauth` file or its GitHub token — to any public host. [`allowHosts`]({{< relref "/reference/configuration#agent" >}}) keeps a well-behaved agent on track, not a hostile one.
+
+**The token covers everything the trust policy allows.** With [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}), `hl-agentd` exchanges the host's SPIRE identity for a one-hour GitHub token that isn't revoked when the run ends. That token works on every repository and permission in the policy above, not only the run's repository. Issues, repository files and web pages can steer an agent to push unwanted code or exfiltrate its credentials, and isolation doesn't stop that.
+
+## Reduce the risk
+
+1. Give each agent only the repositories and permissions it needs. Always list `repositories` in the trust policy.
+2. Use credentials made for the agent, which you can revoke and which have a spending limit.
+3. Protect your default branch, and review each pull request before you merge it.
+4. Only label issues from people you trust.
+5. Keep [`dailyCap`]({{< relref "/reference/configuration#agent" >}}) low until you know how the agent behaves.
+6. Set [`allowHosts`]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}) to catch mistakes, not to contain hostile code.
+
+For the full access table, blocked address ranges and every limit of the isolation, see [Security limits]({{< relref "/reference/security-limits" >}}).

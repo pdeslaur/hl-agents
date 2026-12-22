@@ -94,7 +94,7 @@ The microVM and the egress proxy are the isolation boundary. Know their limits b
 - **`allowHosts` is not a hard boundary**: code in the microVM can bypass it. Private addresses are blocked either way.
 - **`ttl` does not stop the microVM**, so an agent that hangs can outlive it.
 
-[Security model](https://pdeslaur.github.io/hl-agents/security/security-model/) explains what an agent can reach and why.
+[What an agent can reach](https://pdeslaur.github.io/hl-agents/learn/what-an-agent-can-reach/) explains what an agent can reach and why.
 
 ## Development
 
