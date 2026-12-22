@@ -7,6 +7,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubprs"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -44,35 +45,7 @@ func sourceFor(t *fleet.Trigger, client *http.Client) (reconcile.Source, error) 
 		if t.GitHubPRs.MaxCommits < 0 {
 			return nil, errors.New("githubPRs trigger maxCommits must be positive")
 		}
-		maxCommits := t.GitHubPRs.MaxCommits
-		if maxCommits == 0 {
-			maxCommits = reconcile.DefaultMaxPRCommits
-		}
-		return &reconcile.GitHubPRsSource{
-			Filter: reconcile.PRFilter{
-				PRSelector: reconcile.PRSelector{
-					BranchPrefix:  t.GitHubPRs.BranchPrefix,
-					Label:         t.GitHubPRs.Label,
-					ExcludeLabels: t.GitHubPRs.ExcludeLabels,
-					Authors:       t.GitHubPRs.Authors,
-					SkipAssigned:  boolDefault(t.GitHubPRs.SkipAssigned, true),
-				},
-				MaxCommits:       maxCommits,
-				IncludeCI:        boolDefault(t.GitHubPRs.IncludeCI, true),
-				IncludeConflicts: boolDefault(t.GitHubPRs.IncludeConflicts, true),
-				IncludeReviews:   boolDefault(t.GitHubPRs.IncludeReviews, true),
-				IncludeComments:  boolDefault(t.GitHubPRs.IncludeComments, false),
-				Reviewers:        t.GitHubPRs.Reviewers,
-			},
-			Poller: &reconcile.GitHubPoller{Client: &github.Client{HTTPClient: client}},
-		}, nil
+		return githubprs.New(t.GitHubPRs, &github.Client{HTTPClient: client}), nil
 	}
 	return nil, errors.New("unsupported or empty trigger")
-}
-
-func boolDefault(v *bool, def bool) bool {
-	if v == nil {
-		return def
-	}
-	return *v
 }

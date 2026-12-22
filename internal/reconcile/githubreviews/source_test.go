@@ -288,7 +288,7 @@ func TestSourceNextPicksOldestReadyAndNeverForks(t *testing.T) {
 func TestSourceNextIgnoresNumberOfCommits(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "")
 	pr := cleanPR(7, sha1)
-	pr.Commits = slices.Repeat([]githubtest.Commit{{Parents: 1}}, reconcile.DefaultMaxPRCommits+1)
+	pr.Commits = slices.Repeat([]githubtest.Commit{{Parents: 1}}, 10)
 	gh.AddIssue(pr)
 	if item := next(t, gh, Source{}, nil); item == nil {
 		t.Fatal("Next() = nil, want #7")
