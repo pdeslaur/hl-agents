@@ -2,6 +2,7 @@
 title: What an agent can reach
 weight: 5
 aliases:
+  - /security/
   - /security/security-model/
 ---
 
@@ -37,6 +38,6 @@ See [Let an agent push]({{< relref "/guides/let-an-agent-push#turn-on-tokens" >}
 3. Protect your default branch, and review each pull request before you merge it.
 4. Only label issues from people you trust.
 5. Keep [`dailyCap`]({{< relref "/reference/configuration#agent" >}}) low until you know how the agent behaves.
-6. Set [`allowHosts`]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}) to catch mistakes, not to contain hostile code.
+6. Set [`allowHosts`]({{< relref "/guides/limit-network-access" >}}) to catch mistakes, not to contain hostile code.
 
 For the full access table, blocked address ranges and every limit of the isolation, see [Security limits]({{< relref "/reference/security-limits" >}}).

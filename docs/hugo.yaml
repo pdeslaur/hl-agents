@@ -2,7 +2,7 @@ baseURL: https://pdeslaur.github.io/hl-agents/
 title: hl-agents
 locale: en-us
 
-# Keep section titles as written: "Security", not "Securities".
+# Keep section titles as written: "Quick start", not "Quick starts".
 pluralizeListTitles: false
 disableKinds: [taxonomy, term]
 
@@ -38,13 +38,9 @@ cascade:
     title: Guides
     weight: 4
   - target:
-      path: /security
-    title: Security
-    weight: 5
-  - target:
       path: /reference
     title: Reference
-    weight: 6
+    weight: 5
 
 params:
   description: Run AI coding agents in ephemeral KVM microVMs, on hardware you own.
