@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/github"
 )
 
 func TestReadFile(t *testing.T) {
@@ -409,7 +411,7 @@ func TestGitHub(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		_, _ = w.Write([]byte(`{}`))
 	})
-	g := &GitHub{APIURL: "https://api.example", HTTPClient: &http.Client{Transport: muxTransport{mux}}}
+	g := &GitHub{Client: &github.Client{APIURL: "https://api.example", HTTPClient: &http.Client{Transport: muxTransport{mux}}}}
 	ctx := context.Background()
 
 	c, err := g.CreateComment(ctx, "tok", "o/r", 7, "hello")
