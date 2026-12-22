@@ -26,7 +26,7 @@ import (
 type fakeFindingsAPI struct {
 	mu          sync.Mutex
 	nextNumber  int
-	issues      map[int]*findings.Issue
+	issues      map[int]*github.Issue
 	closed      map[int]bool
 	comments    map[int][]string
 	tokens      []string
@@ -39,13 +39,13 @@ type fakeFindingsAPI struct {
 func newFakeFindingsAPI() *fakeFindingsAPI {
 	return &fakeFindingsAPI{
 		nextNumber: 1,
-		issues:     map[int]*findings.Issue{},
+		issues:     map[int]*github.Issue{},
 		closed:     map[int]bool{},
 		comments:   map[int][]string{},
 	}
 }
 
-func (f *fakeFindingsAPI) seed(iss findings.Issue) int {
+func (f *fakeFindingsAPI) seed(iss github.Issue) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if iss.Number == 0 {
@@ -63,14 +63,14 @@ func (f *fakeFindingsAPI) seed(iss findings.Issue) int {
 	return cp.Number
 }
 
-func (f *fakeFindingsAPI) ListOpenIssues(_ context.Context, token, _ string, label string) ([]findings.Issue, error) {
+func (f *fakeFindingsAPI) ListOpenIssues(_ context.Context, token, _ string, label string) ([]github.Issue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tokens = append(f.tokens, token)
 	if f.failList != nil {
 		return nil, f.failList
 	}
-	var out []findings.Issue
+	var out []github.Issue
 	for num := 1; num < f.nextNumber; num++ {
 		iss, ok := f.issues[num]
 		if !ok || f.closed[num] {
@@ -104,17 +104,17 @@ func (f *fakeFindingsAPI) EnsureLabel(_ context.Context, token, _ string, name, 
 	return nil
 }
 
-func (f *fakeFindingsAPI) CreateIssue(_ context.Context, token, repo, title, body string, labels []string) (findings.Issue, error) {
+func (f *fakeFindingsAPI) CreateIssue(_ context.Context, token, repo, title, body string, labels []string) (github.Issue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tokens = append(f.tokens, token)
 	f.writeCalls++
 	if f.failCreate != nil {
-		return findings.Issue{}, f.failCreate
+		return github.Issue{}, f.failCreate
 	}
 	num := f.nextNumber
 	f.nextNumber++
-	iss := findings.Issue{
+	iss := github.Issue{
 		Number:  num,
 		Title:   title,
 		Body:    body,
@@ -140,13 +140,13 @@ func (f *fakeFindingsAPI) UpdateIssue(_ context.Context, token, _ string, number
 	return nil
 }
 
-func (f *fakeFindingsAPI) CreateComment(_ context.Context, token, _ string, number int, body string) error {
+func (f *fakeFindingsAPI) CreateComment(_ context.Context, token, _ string, number int, body string) (github.Comment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tokens = append(f.tokens, token)
 	f.writeCalls++
 	f.comments[number] = append(f.comments[number], body)
-	return nil
+	return github.Comment{Body: body}, nil
 }
 
 func (f *fakeFindingsAPI) CloseIssue(_ context.Context, token, _ string, number int) error {
@@ -200,14 +200,14 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	num1 := api.seed(findings.Issue{Title: t1, Body: b1, Labels: []string{"audit", managedLbl}})
+	num1 := api.seed(github.Issue{Title: t1, Body: b1, Labels: []string{"audit", managedLbl}})
 
 	prior2 := findings.Finding{ID: "keep-finding", Title: "Still present", Body: "Original body.", Path: auditPath}
 	t2, b2, err := findings.RenderIssue(prior2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	num2 := api.seed(findings.Issue{Title: t2, Body: b2, Labels: []string{"audit", "triage", managedLbl}})
+	num2 := api.seed(github.Issue{Title: t2, Body: b2, Labels: []string{"audit", "triage", managedLbl}})
 
 	treeJSON := `{
 		"sha": "root-1",

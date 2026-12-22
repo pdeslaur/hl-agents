@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -29,7 +30,7 @@ type fakeIssues struct {
 	mu       sync.Mutex
 	state    string
 	body     string
-	comments []question.Comment
+	comments []github.Comment
 	nextID   int64
 	tokens   map[string]bool
 	posts    []string
@@ -59,13 +60,13 @@ func (f *fakeIssues) check(token, repo string, issue int) error {
 	return nil
 }
 
-func (f *fakeIssues) GetIssue(_ context.Context, token, repo string, issue int) (question.Issue, error) {
+func (f *fakeIssues) GetIssue(_ context.Context, token, repo string, issue int) (github.Issue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.check(token, repo, issue); err != nil {
-		return question.Issue{}, err
+		return github.Issue{}, err
 	}
-	return question.Issue{State: f.state, Body: f.body}, nil
+	return github.Issue{State: f.state, Body: f.body}, nil
 }
 
 func (f *fakeIssues) UpdateIssueBody(_ context.Context, token, repo string, issue int, body string) error {
@@ -78,9 +79,9 @@ func (f *fakeIssues) UpdateIssueBody(_ context.Context, token, repo string, issu
 	return nil
 }
 
-func (f *fakeIssues) add(author, assoc, body string) question.Comment {
+func (f *fakeIssues) add(author, assoc, body string) github.Comment {
 	f.nextID++
-	c := question.Comment{
+	c := github.Comment{
 		ID:                f.nextID,
 		Body:              body,
 		HTMLURL:           fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%d", qRepo, qIssue, f.nextID),
@@ -99,12 +100,12 @@ func (f *fakeIssues) comment(author, assoc, body string) {
 	f.add(author, assoc, body)
 }
 
-func (f *fakeIssues) CreateComment(_ context.Context, token, repo string, issue int, body string) (question.Comment, error) {
+func (f *fakeIssues) CreateComment(_ context.Context, token, repo string, issue int, body string) (github.Comment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.check(token, repo, issue); err != nil {
 		f.posts = append(f.posts, "WRONG ISSUE")
-		return question.Comment{}, err
+		return github.Comment{}, err
 	}
 	if f.failCreate > 0 {
 		f.failCreate--
@@ -112,7 +113,7 @@ func (f *fakeIssues) CreateComment(_ context.Context, token, repo string, issue 
 			f.add("hl-agents[bot]", "NONE", body)
 			f.posts = append(f.posts, body)
 		}
-		return question.Comment{}, errors.New("github api 502 Bad Gateway")
+		return github.Comment{}, errors.New("github api 502 Bad Gateway")
 	}
 	c := f.add("hl-agents[bot]", "NONE", body)
 	f.posts = append(f.posts, body)
@@ -122,7 +123,7 @@ func (f *fakeIssues) CreateComment(_ context.Context, token, repo string, issue 
 	return c, nil
 }
 
-func (f *fakeIssues) GetComment(_ context.Context, token, repo string, id int64) (question.Comment, error) {
+func (f *fakeIssues) GetComment(_ context.Context, token, repo string, id int64) (github.Comment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tokens[token] = true
@@ -131,16 +132,16 @@ func (f *fakeIssues) GetComment(_ context.Context, token, repo string, id int64)
 			return c, nil
 		}
 	}
-	return question.Comment{}, question.ErrNotFound
+	return github.Comment{}, question.ErrNotFound
 }
 
-func (f *fakeIssues) ListComments(_ context.Context, token, repo string, issue int, since time.Time) ([]question.Comment, error) {
+func (f *fakeIssues) ListComments(_ context.Context, token, repo string, issue int, since time.Time) ([]github.Comment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.check(token, repo, issue); err != nil {
 		return nil, err
 	}
-	var out []question.Comment
+	var out []github.Comment
 	for _, c := range f.comments {
 		if !c.CreatedAt.Before(since) {
 			out = append(out, c)

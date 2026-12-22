@@ -121,7 +121,7 @@ type Server struct {
 	// IssueAPI posts questions and reads answers. It defaults to GitHub.
 	IssueAPI question.API
 	// FindingsAPI lists and reconciles audit findings issues on GitHub. It
-	// defaults to findings.GitHub.
+	// defaults to GitHub.
 	FindingsAPI findings.IssuesAPI
 	// SessionOpen reports whether a Rex session is open. Interactive runs left
 	// by an earlier hl-agentd can't be found without it.

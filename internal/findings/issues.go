@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
@@ -23,15 +24,6 @@ const (
 	// closeComment is posted when an open finding is no longer reported.
 	closeComment = "Closing: this finding was not reported in the latest audit."
 )
-
-// Issue is an open GitHub issue returned by the GitHub REST API.
-type Issue struct {
-	Number  int
-	Title   string
-	Body    string
-	HTMLURL string
-	Labels  []string
-}
 
 // OpenFinding is an open managed issue paired with its decoded finding.
 type OpenFinding struct {
@@ -69,13 +61,14 @@ type ReconcileResult struct {
 	Open    []OpenFinding
 }
 
-// IssuesAPI is the subset of GitHub's REST API used by the findings reconciler.
+// IssuesAPI is the part of GitHub's API that the findings reconciler uses.
+// github.Client implements it.
 type IssuesAPI interface {
-	ListOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error)
+	ListOpenIssues(ctx context.Context, token, repo, label string) ([]github.Issue, error)
 	EnsureLabel(ctx context.Context, token, repo, name, color, description string) error
-	CreateIssue(ctx context.Context, token, repo, title, body string, labels []string) (Issue, error)
+	CreateIssue(ctx context.Context, token, repo, title, body string, labels []string) (github.Issue, error)
 	UpdateIssue(ctx context.Context, token, repo string, number int, title, body string, labels []string) error
-	CreateComment(ctx context.Context, token, repo string, number int, body string) error
+	CreateComment(ctx context.Context, token, repo string, number int, body string) (github.Comment, error)
 	CloseIssue(ctx context.Context, token, repo string, number int) error
 }
 
@@ -88,7 +81,7 @@ func (r *Reconciler) api() IssuesAPI {
 	if r != nil && r.API != nil {
 		return r.API
 	}
-	return &GitHub{}
+	return &github.Client{}
 }
 
 // ManagedLabel returns the label used to identify issues managed for identity
@@ -217,7 +210,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, opts ReconcileOptions, lates
 	}
 
 	type tracked struct {
-		issue   Issue
+		issue   github.Issue
 		finding Finding
 		skipped bool
 	}
@@ -261,7 +254,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, opts ReconcileOptions, lates
 			})
 			continue
 		}
-		if err := api.CreateComment(ctx, opts.Token, opts.Repo, tr.issue.Number, closeComment); err != nil {
+		if _, err := api.CreateComment(ctx, opts.Token, opts.Repo, tr.issue.Number, closeComment); err != nil {
 			return res, err
 		}
 		if err := api.CloseIssue(ctx, opts.Token, opts.Repo, tr.issue.Number); err != nil {
