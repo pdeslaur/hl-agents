@@ -107,7 +107,7 @@ A CLI that an agent can run, and the settings that depend on it. Only `image` is
 
 `hl-agentd` passes `model` to the agent's CLI, after the prompt: `--model <model>` for both Claude Code and `agy`. It applies to every run with that CLI, scheduled or started with `hl-agentctl run`, even one with its own command.
 
-```cue
+```cue {partial=true}
 // Claude Code
 agents: "issue-triage": clis: [{model: "claude-sonnet"}]
 agents: "issue-worker": clis: [{model: "claude-opus"}]
@@ -154,7 +154,7 @@ How `hl-agentd` files an audit's findings as GitHub issues. See [Repository path
 
 `skills` maps each skill's name to its files, by file name. The agent gets them read-only, [where its `cli` looks for skills]({{< relref "/guides/add-skills#where-the-agent-finds-its-skills" >}}):
 
-```cue
+```cue {partial=true}
 agents: "issue-triage": skills: "issue-format": "SKILL.md": """
 	---
 	name: issue-format

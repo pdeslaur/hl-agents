@@ -3,6 +3,7 @@ module github.com/pdeslaur/hl-agents
 go 1.27.5
 
 require (
+	cuelang.org/go v0.17.1
 	github.com/chainguard-dev/clog v1.8.1
 	github.com/google/go-github/v93 v93.0.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -15,7 +16,6 @@ require (
 
 require (
 	cuelabs.dev/go/oci/ociregistry v0.0.0-20260601085548-328ff8e2c943 // indirect
-	cuelang.org/go v0.17.1 // indirect
 	github.com/1password/onepassword-sdk-go v0.4.1 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/cockroachdb/apd/v3 v3.2.3 // indirect
