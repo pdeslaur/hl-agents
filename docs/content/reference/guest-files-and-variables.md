@@ -97,9 +97,9 @@ Before posting a question (and when recording an answered question in the issue 
 
 If sanitizing leaves the question or any option empty, the question is rejected.
 
-### Session closing and run status
+### Tab closing and run status
 
-Once a question is posted, `hl-agentd` closes the session right away without waiting for [`keepOpen`]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) or `ttl`. A run whose question was posted is recorded as `succeeded`, whatever its exit code.
+Once a question is posted, `hl-agentd` closes the tab right away without waiting for [`keepOpen`]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) or `ttl`. A run whose question was posted is recorded as `succeeded`, whatever its exit code.
 
 ## Host state and retried posts
 

@@ -144,7 +144,7 @@ import "github.com/pdeslaur/hl/schema"
 	dailyCap: *10 | (int & >=1)
 	// Most runs per UTC day on one work item found by trigger.
 	dailyAttempts: *2 | (int & >=1)
-	// How long the session stays open after the agent finishes, as a Go
+	// How long the run's Rex tab stays open after the agent finishes, as a Go
 	// duration. "0s" closes it right away. The agent starting again, such as
 	// after a prompt, restarts the wait.
 	keepOpen: *"2m" | string

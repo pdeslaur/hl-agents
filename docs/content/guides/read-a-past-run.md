@@ -40,7 +40,7 @@ sudo -u agents ls /var/lib/hl-agents/state/transcripts/issue-worker/issue-18_202
 
 ## Find a run's terminal logs
 
-While a session is open, its terminal is in Rex; see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex" >}}).
+While a run's tab is open, its terminal is in Rex; see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex" >}}).
 
 With Podman's `journald` log driver, the terminal output is also in the fleet user's journal under `containerName` (`3000` is the default [`uid`]({{< relref "/reference/configuration#fleet" >}})):
 

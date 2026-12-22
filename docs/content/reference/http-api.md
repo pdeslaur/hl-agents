@@ -122,11 +122,12 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 
 | Field | Type | Description |
 |---|---|---|
-| `label` | string | The name of the run and its Rex session |
+| `label` | string | The name of the run |
 | `agent` | string | The agent's name |
 | `repo` | string | The repository. Left out if the run has none. |
 | `status` | string | `running`, `succeeded` or `failed` |
-| `sessionId` | string | The Rex session's ID. Left out until the session is open. |
+| `sessionId` | string | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs for the same issue or pull request share. Left out until the run's tab is open. |
+| `windowId` | string | The ID of the run's tab in that session. Left out until the tab is open, and when the run has the session to itself. |
 | `blockId` | string | The ID of the agent's terminal in that session. Left out like `sessionId`. |
 | `exitCode` | int | The exit code. It's `0` while the run is going. |
 | `error` | string | Why `hl-agentd` couldn't complete the run. Left out otherwise, even if the agent itself exits with an error. |

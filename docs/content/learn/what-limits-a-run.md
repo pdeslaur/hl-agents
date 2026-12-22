@@ -56,13 +56,13 @@ See [Keep part of your subscription]({{< relref "/guides/keep-part-of-your-subsc
 
 ## Time limit
 
-By default, [`ttl`]({{< relref "/reference/configuration#agent" >}}) is `"30m"`. The timer starts when the Rex session opens, so it includes pulling the image. When `ttl` is reached, `hl-agentd` marks the run `failed` with exit code 1 and deletes the clone (except for [interactive runs]({{< relref "/guides/interactive-runs" >}})).
+By default, [`ttl`]({{< relref "/reference/configuration#agent" >}}) is `"30m"`. The timer starts when the Rex tab opens, so it includes pulling the image. When `ttl` is reached, `hl-agentd` marks the run `failed` with exit code 1 and deletes the clone (except for [interactive runs]({{< relref "/guides/interactive-runs" >}})).
 
-**`ttl` always ends the run.** `hl-agentd` closes the Rex session and removes the microVM, whatever [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) says, so the session's output is gone. The [transcript]({{< relref "/guides/read-a-past-run" >}}) is kept.
+**`ttl` always ends the run.** `hl-agentd` closes the run's Rex tab and removes the microVM, whatever [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) says, so the tab's output is gone. The [transcript]({{< relref "/guides/read-a-past-run" >}}) is kept.
 
 ## Pause
 
-When a run fails before the agent starts, `hl-agentd` pauses the agent instead of retrying a broken setup. A run fails this way when `hl-agentd` can't mint a GitHub token, clone the repository or create its folders, when Rex can't open the session, or when Podman exits `125`, `126` or `127` (such as a missing `oauth` file).
+When a run fails before the agent starts, `hl-agentd` pauses the agent instead of retrying a broken setup. A run fails this way when `hl-agentd` can't mint a GitHub token, clone the repository or create its folders, when Rex can't open the tab, or when Podman exits `125`, `126` or `127` (such as a missing `oauth` file).
 
 **The pause only holds back schedules.** It lasts 10 minutes and doubles with each failure in a row, up to 2 hours, while other agents keep running. The pause isn't saved on disk, so restarting `hl-agentd` clears it. When a pause expires by itself, the failure count stays, so another failure in a row pauses for longer.
 

@@ -25,11 +25,11 @@ import (
 // looked at.
 const runCheckInterval = time.Minute
 
-// cleanupTimeout bounds closing one run's session and removing its container.
+// cleanupTimeout bounds closing one run's tab and removing its container.
 const cleanupTimeout = 30 * time.Second
 
 // savedRun is what it takes to pick a run up or clean up after it. It's on disk from before
-// the run has any file until its microVM and session are gone. It never has a secret.
+// the run has any file until its microVM and tab are gone. It never has a secret.
 type savedRun struct {
 	Agent string `json:"agent"`
 	Repo  string `json:"repo,omitempty"`
@@ -37,16 +37,17 @@ type savedRun struct {
 	// Issue is the issue the run works on, zero when it isn't on one.
 	Issue         int    `json:"issue,omitempty"`
 	ContainerName string `json:"containerName"`
-	// SessionID is empty until the run's Rex session is open.
-	SessionID string    `json:"sessionId,omitempty"`
+	// SessionID is empty until the run's Rex tab is open.
+	SessionID string `json:"sessionId,omitempty"`
+	// WindowID is the run's tab, empty when the run has the session to itself.
+	WindowID  string    `json:"windowId,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
-	// EndsAt is when the run reaches its ttl, zero until its Rex session is
-	// open.
+	// EndsAt is when the run reaches its ttl, zero until its Rex tab is open.
 	EndsAt time.Time `json:"endsAt,omitzero"`
-	// KeepOpen is how long the session stays open once the agent exits.
+	// KeepOpen is how long the tab stays open once the agent exits.
 	KeepOpen time.Duration `json:"keepOpen,omitempty"`
 	// Ended is set once the agent is done or the run reached its ttl, so its
-	// microVM has to go. Its session goes too, at CloseAt if that's set.
+	// microVM has to go. Its tab goes too, at CloseAt if that's set.
 	Ended   bool      `json:"ended,omitempty"`
 	CloseAt time.Time `json:"closeAt,omitzero"`
 	// Interactive runs outlive hl-agentd, and keep their clone.
@@ -74,7 +75,7 @@ type savedRun struct {
 // savedWait is what it takes to wait on a run again and record its result.
 type savedWait struct {
 	// BlockID and OpenedAt, which the TTL counts from, are empty until the
-	// run's Rex session is open.
+	// run's Rex tab is open.
 	BlockID       string        `json:"blockId,omitempty"`
 	OpenedAt      time.Time     `json:"openedAt,omitzero"`
 	TTL           time.Duration `json:"ttl"`
@@ -90,6 +91,14 @@ type savedWait struct {
 	AttemptDay string              `json:"attemptDay,omitempty"`
 	// CloseAfter is what an hl-agentd that didn't save KeepOpen saved instead.
 	CloseAfter time.Duration `json:"closeAfter,omitempty"`
+}
+
+func (r *savedRun) tab() runner.Tab {
+	tab := runner.Tab{SessionID: r.SessionID, WindowID: r.WindowID}
+	if r.Wait != nil {
+		tab.BlockID = r.Wait.BlockID
+	}
+	return tab
 }
 
 // logAttrs names the run in the log.
@@ -258,16 +267,16 @@ func (s *Server) closeOnTime(ctx context.Context, run *savedRun) {
 			case <-time.After(wait):
 			}
 			if s.endRun(ctx, run) {
-				clog.FromContext(ctx).Info("closed session of agent that exited", run.logAttrs("session", run.SessionID, "after", run.KeepOpen.String())...)
+				clog.FromContext(ctx).Info("closed tab of agent that exited", run.logAttrs("session", run.SessionID, "after", run.KeepOpen.String())...)
 				return
 			}
 		}
 	}()
 }
 
-// canCleanUp reports whether s can close sessions and remove containers.
+// canCleanUp reports whether s can close tabs and remove containers.
 func (s *Server) canCleanUp() bool {
-	return s.SessionOpen != nil && s.CloseSession != nil && s.RemoveContainer != nil && s.Containers != nil
+	return s.SessionOpen != nil && s.TabOpen != nil && s.CloseTab != nil && s.RemoveContainer != nil && s.Containers != nil
 }
 
 // endRun removes run's microVM and files and forgets it, and reports whether
@@ -302,11 +311,11 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 	case time.Now().Before(run.CloseAt):
 		return false, s.RemoveContainer(ctx, run.ContainerName)
 	case run.Ended, run.interrupted:
-		if err := s.CloseSession(ctx, run.SessionID); err != nil {
+		if err := s.CloseTab(ctx, run.tab()); err != nil {
 			return false, err
 		}
 	default:
-		open, err := s.SessionOpen(ctx, run.SessionID)
+		open, err := s.TabOpen(ctx, run.tab())
 		if err != nil {
 			return false, err
 		}
@@ -328,7 +337,7 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 		} else if !timeUp {
 			return false, nil
 		}
-		if err := s.CloseSession(ctx, run.SessionID); err != nil {
+		if err := s.CloseTab(ctx, run.tab()); err != nil {
 			return false, err
 		}
 	}
@@ -449,7 +458,7 @@ func readRun(file, container string) (*savedRun, error) {
 }
 
 // RestoreRuns picks up the runs that an earlier hl-agentd left, and cleans up
-// after those that it can't: it closes their sessions, removes their microVMs
+// after those that it can't: it closes their tabs, removes their microVMs
 // and deletes their files. Interactive runs that are still open are only closed
 // at their ttl. Call it before anything can start a run.
 //
@@ -577,6 +586,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 			Repo:          run.Repo,
 			Status:        "running",
 			SessionID:     run.SessionID,
+			WindowID:      run.WindowID,
 			BlockID:       run.Wait.BlockID,
 			StartedAt:     run.StartedAt,
 			CLI:           run.Wait.CLI,
@@ -613,9 +623,10 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 		}
 	}()
 
+	tab := run.tab()
 	q := s.reopenQuestions(ctx, p, wait.QuestionDir)
 	s.follow(ctx, p, q, wait.FindingsDir, "", func(asked <-chan struct{}) (runner.RunResult, error) {
-		return s.WaitRun(ctx, run.SessionID, wait.BlockID, runner.RunRequest{
+		return s.WaitRun(ctx, tab, runner.RunRequest{
 			// Rex refuses a wait that isn't positive. This still gets the
 			// result of an agent that ended before its time limit.
 			TTL:           max(time.Until(run.EndsAt), time.Second),
@@ -737,7 +748,7 @@ func (s *Server) StartRunCheck(ctx context.Context) {
 }
 
 // checkRuns ends the runs that this process no longer waits on once their
-// session has closed or they reach their ttl, and tries again to pick up or
+// tab has closed or they reach their ttl, and tries again to pick up or
 // clean up after the runs that an earlier hl-agentd left.
 func (s *Server) checkRuns(ctx context.Context) {
 	s.mu.Lock()

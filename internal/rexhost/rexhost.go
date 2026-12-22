@@ -94,7 +94,7 @@ func postInteractive(ctx context.Context, sock string, req dispatcher.Interactiv
 func (h Host) forward(ctx context.Context) (sock string, closeForward func() error, _ error) {
 	// A forward lives in a session. One of its own keeps it out of the sessions that agents work in.
 	server := h.server()
-	holder, err := server.New(ctx, "hl agent", false, "/usr/bin/sleep", holderSeconds)
+	holder, err := server.New(ctx, "hl agent", "", false, "/usr/bin/sleep", holderSeconds)
 	var failed *rex.Error
 	if errors.As(err, &failed) {
 		return "", nil, fmt.Errorf("reach the Rex server %q, which must be in `rex hosts`: %w", h.Rex, err)

@@ -119,7 +119,7 @@ type Agent struct {
 	TTL           string `json:"ttl"`
 	DailyCap      int    `json:"dailyCap"`
 	DailyAttempts int    `json:"dailyAttempts,omitempty"`
-	// KeepOpen is how long the session stays open after the agent finishes, a Go duration, 2 minutes when it's empty.
+	// KeepOpen is how long a run's Rex tab stays open after the agent finishes, a Go duration, 2 minutes when it's empty.
 	KeepOpen    string `json:"keepOpen,omitempty"`
 	STSIdentity string `json:"stsIdentity,omitempty"`
 	// QuestionIdentity is the octo-sts identity that hl-agentd posts the agent's questions with.
@@ -214,7 +214,7 @@ func (a Agent) MemoryMiB() (int, error) {
 
 const defaultKeepOpen = 2 * time.Minute
 
-// KeepOpenTime returns how long a's sessions stay open after it finishes.
+// KeepOpenTime returns how long a's Rex tabs stay open after it finishes.
 func (a Agent) KeepOpenTime() (time.Duration, error) {
 	if a.KeepOpen == "" {
 		return defaultKeepOpen, nil

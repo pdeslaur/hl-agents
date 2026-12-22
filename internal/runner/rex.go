@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chainguard-dev/clog"
@@ -59,6 +60,8 @@ func (m Mount) volumeArg() string {
 // RunRequest describes one ephemeral microVM execution.
 type RunRequest struct {
 	Label string
+	// Group is the session to share with other runs. The run gets one of its own, named after Label, when it's nil.
+	Group *Group
 	Image string
 	// ClearEntrypoint clears the image's entrypoint (--entrypoint "") so
 	// Command runs as the executable instead of arguments to the entrypoint.
@@ -69,36 +72,37 @@ type RunRequest struct {
 	ProxyURL        string
 	// MemoryMiB is the microVM's memory, the runtime's default when it's zero.
 	MemoryMiB int
-	// TTL is how long the run can take before its session is closed.
+	// TTL is how long the run can take before its tab is closed.
 	TTL time.Duration
-	// KeepOpen is how long the session stays open once the agent has finished.
+	// KeepOpen is how long the tab stays open once the agent has finished.
 	// When the agent exits by itself, the caller has to close it then.
 	KeepOpen time.Duration
 	// Mounts are bound into the microVM in order, after WorkDir.
 	Mounts []Mount
 	// FinishDir is watched for FinishFileName to tell when an agent that
-	// doesn't exit has finished. Such a session is never closed when it's
+	// doesn't exit has finished. Such a tab is never closed when it's
 	// unset. The caller also adds its mount to Mounts.
 	FinishDir string
-	// Close, when closed, closes the session at the next check, without
+	// Close, when closed, closes the tab at the next check, without
 	// waiting for KeepOpen: the run has nothing left to do, such as once
 	// its agent has asked its question. It's the host's, never the guest's.
 	Close <-chan struct{}
 	// ContainerName names the container, so its logs can be found after it's
-	// removed, and so Run can remove it once the session is gone. Podman picks
+	// removed, and so Run can remove it once the tab is gone. Podman picks
 	// a random name when it's empty, and Run then doesn't remove it.
 	ContainerName string
 	ExtraEnv      map[string]string
-	// OnStart, when set, is called once the run's Rex session is open.
-	OnStart func(sessionID, blockID string)
+	// OnStart, when set, is called once the run's tab is open.
+	OnStart func(Tab)
 }
 
 // RunResult is the outcome of a completed microVM run.
 type RunResult struct {
 	SessionID string `json:"sessionId"`
+	WindowID  string `json:"windowId,omitempty"`
 	BlockID   string `json:"blockId"`
 	ExitCode  int    `json:"exitCode"`
-	// Closed is set when the session was closed because the agent had
+	// Closed is set when the tab was closed because the agent had
 	// finished. ExitCode is then whatever closing it made the process return.
 	Closed bool `json:"closed,omitempty"`
 	// Exited is set when the agent exited by itself.
@@ -147,12 +151,17 @@ type RexKrunRunner struct {
 	// GitHub token included, so those left by a crash can be found. It's the
 	// system's temporary folder when empty.
 	EnvDir string
-	// Poll is how often a run's finish folder and session are checked,
+	// GroupsFile keeps which session each group has. Every run gets a session of its own when it's empty.
+	GroupsFile string
+	// Poll is how often a run's finish folder and tab are checked,
 	// defaultPoll when zero.
 	Poll time.Duration
 	// Now is the clock that times the run and the wait before closing, time.Now
 	// when nil.
 	Now func() time.Time
+
+	// groups is held while a tab of a group opens or closes.
+	groups sync.Mutex
 }
 
 var errResultUnknown = errors.New("result unknown: the agent ended before hl-agentd waited on it")
@@ -160,14 +169,14 @@ var errResultUnknown = errors.New("result unknown: the agent ended before hl-age
 // defaultPoll is how often a run is checked for being finished.
 const defaultPoll = 10 * time.Second
 
-// closeTimeout bounds the wait for rex wait to return once the session it
+// closeTimeout bounds the wait for rex wait to return once the tab it
 // waits on was closed.
 const closeTimeout = 30 * time.Second
 
-// endTimeout bounds closing a run's session and removing its container.
+// endTimeout bounds closing a run's tab and removing its container.
 const endTimeout = 30 * time.Second
 
-// Run spawns a Rex session executing podman --runtime=krun and waits up to
+// Run opens a Rex tab executing podman --runtime=krun and waits up to
 // req.TTL for the microVM process to exit.
 func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	if req.Label == "" {
@@ -213,7 +222,7 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		}()
 	}
 
-	created, err := r.rex().New(ctx, req.Label, req.KeepOpen > 0, r.podmanCommand(req, envFile)...)
+	tab, err := r.openTab(ctx, req, r.podmanCommand(req, envFile))
 	var failed *rex.Error
 	if errors.As(err, &failed) {
 		err = fmt.Errorf("rex new failed (exit %d): %w", failed.ExitCode, failed.Err)
@@ -226,35 +235,33 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	if err != nil {
 		return RunResult{}, err
 	}
-	if created.ID == "" || created.BlockID == "" {
-		return RunResult{}, fmt.Errorf("rex new returned incomplete response: %s", created.Output)
-	}
 	if req.OnStart != nil {
-		req.OnStart(created.ID, created.BlockID)
+		req.OnStart(tab)
 	}
-	return r.Wait(ctx, created.ID, created.BlockID, req)
+	return r.Wait(ctx, tab, req)
 }
 
 // Wait waits up to req.TTL for the microVM process of a run that Run started,
 // as Run does, even in another process. It only uses the fields of req that
 // matter once a run has started.
-func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req RunRequest) (RunResult, error) {
+func (r *RexKrunRunner) Wait(ctx context.Context, tab Tab, req RunRequest) (RunResult, error) {
 	res := RunResult{
-		SessionID: sessionID,
-		BlockID:   blockID,
+		SessionID: tab.SessionID,
+		WindowID:  tab.WindowID,
+		BlockID:   tab.BlockID,
 	}
 	var waitErr error
 	started := r.now()
 	if req.FinishDir != "" || req.Close != nil {
-		res.Closed, waitErr = r.waitOrClose(ctx, sessionID, blockID, req)
+		res.Closed, waitErr = r.waitOrClose(ctx, tab, req)
 	} else {
-		waitErr = r.rex().Wait(ctx, blockID, req.TTL)
+		waitErr = r.rex().Wait(ctx, tab.BlockID, req.TTL)
 	}
 	res.ExitCode = rex.ExitCode(waitErr)
 	res.Exited = !res.Closed && rex.Exited(waitErr)
 	res.TimedOut = !res.Closed && !res.Exited &&
 		(req.TTL > 0 && r.now().Sub(started) >= req.TTL || errors.Is(ctx.Err(), context.DeadlineExceeded))
-	r.end(ctx, req, res)
+	r.end(ctx, tab, req, res)
 	if res.Closed {
 		return res, nil
 	}
@@ -271,13 +278,13 @@ func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req
 	return res, nil
 }
 
-// end closes the run's session, unless KeepOpen applies, and removes its
-// container. Ending a session doesn't stop its container, and an agent that
+// end closes the run's tab, unless KeepOpen applies, and removes its
+// container. Closing a tab doesn't stop its container, and an agent that
 // waits for input never exits by itself.
 //
 // It does nothing once ctx is canceled: hl-agentd is stopping, and the agent
 // may still be working.
-func (r *RexKrunRunner) end(ctx context.Context, req RunRequest, res RunResult) {
+func (r *RexKrunRunner) end(ctx context.Context, tab Tab, req RunRequest, res RunResult) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
@@ -287,8 +294,8 @@ func (r *RexKrunRunner) end(ctx context.Context, req RunRequest, res RunResult) 
 	defer cancel()
 
 	if !res.Closed && (req.KeepOpen <= 0 || res.TimedOut) {
-		if err := r.CloseSession(ctx, res.SessionID); err != nil {
-			log.Error("close session failed", "session", res.SessionID, "err", err)
+		if err := r.CloseTab(ctx, tab); err != nil {
+			log.Error("close tab failed", "session", tab.SessionID, "window", tab.WindowID, "err", err)
 		}
 	}
 	if req.ContainerName == "" {
@@ -296,9 +303,9 @@ func (r *RexKrunRunner) end(ctx context.Context, req RunRequest, res RunResult) 
 	}
 	if req.KeepOpen > 0 && !res.Closed && !res.Exited && !res.TimedOut {
 		// The wait failed, so the agent may still be working.
-		open, err := r.SessionOpen(ctx, res.SessionID)
+		open, err := r.TabOpen(ctx, tab)
 		if err != nil {
-			log.Warn("can't tell if the session is open, leaving its container", "container", req.ContainerName, "err", err)
+			log.Warn("can't tell if the tab is open, leaving its container", "container", req.ContainerName, "err", err)
 			return
 		}
 		if open {
@@ -379,19 +386,19 @@ func rexFailed(command string, err error) error {
 	return err
 }
 
-// waitOrClose waits for the block's process, and closes the session once the
+// waitOrClose waits for the block's process, and closes the tab once the
 // agent has stayed finished for req.KeepOpen, or once req.Close is closed.
-// closed reports whether it closed the session.
+// closed reports whether it closed the tab.
 //
 // Clients attached to the session don't keep it open: the Rex app attaches to
 // every session on a server, whether or not anyone is looking at it. A person
 // who sends the agent a prompt starts it working again, which restarts the
-// wait; text typed but not sent is lost when the session closes.
-func (r *RexKrunRunner) waitOrClose(ctx context.Context, sessionID, blockID string, req RunRequest) (closed bool, err error) {
+// wait; text typed but not sent is lost when the tab closes.
+func (r *RexKrunRunner) waitOrClose(ctx context.Context, tab Tab, req RunRequest) (closed bool, err error) {
 	waitCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- r.rex().Wait(waitCtx, blockID, req.TTL) }()
+	go func() { done <- r.rex().Wait(waitCtx, tab.BlockID, req.TTL) }()
 
 	poll := r.Poll
 	if poll <= 0 {
@@ -412,14 +419,14 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, sessionID, blockID stri
 		if !closeNow(req.Close) && (watch == nil || !watch.due(r.now())) {
 			continue
 		}
-		if err := r.rex().Kill(ctx, sessionID); err != nil {
-			// The process may have just exited and taken the session along.
+		if err := r.CloseTab(ctx, tab); err != nil {
+			// The process may have just exited and taken the tab along.
 			select {
 			case err := <-done:
 				return false, err
 			default:
 			}
-			return false, fmt.Errorf("close finished session: %w", err)
+			return false, fmt.Errorf("close finished tab: %w", err)
 		}
 		select {
 		case err := <-done:

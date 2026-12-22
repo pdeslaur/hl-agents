@@ -47,6 +47,8 @@ type DispatchRequest struct {
 	prompt string
 	// attemptKey counts the run against its work item's dailyAttempts.
 	attemptKey string
+	// group is the Rex session the run shares, nil when it gets its own.
+	group *runner.Group
 	// issue is the issue the run was started for, the only one it can ask a
 	// question on.
 	issue int
@@ -66,6 +68,7 @@ type RunRecord struct {
 	Repo       string     `json:"repo,omitempty"`
 	Status     string     `json:"status"` // running, succeeded, failed
 	SessionID  string     `json:"sessionId,omitempty"`
+	WindowID   string     `json:"windowId,omitempty"` // empty when the run has the session to itself
 	BlockID    string     `json:"blockId,omitempty"`
 	ExitCode   int        `json:"exitCode"`
 	Error      string     `json:"error,omitempty"`
@@ -130,18 +133,19 @@ type Server struct {
 	// SessionOpen reports whether a Rex session is open. Interactive runs left
 	// by an earlier hl-agentd can't be found without it.
 	SessionOpen func(ctx context.Context, id string) (bool, error)
-	// CloseSession closes a Rex session, RemoveContainer removes a run's
-	// container and Containers lists the user's. None fails for one that's
-	// already gone. Runs left behind aren't cleaned up without them and
-	// SessionOpen.
-	CloseSession    func(ctx context.Context, id string) error
+	// TabOpen reports whether a run's tab is open, CloseTab closes it,
+	// RemoveContainer removes a run's container and Containers lists the
+	// user's. None fails for one that's already gone. Runs left behind aren't
+	// cleaned up without them and SessionOpen.
+	TabOpen         func(ctx context.Context, tab runner.Tab) (bool, error)
+	CloseTab        func(ctx context.Context, tab runner.Tab) error
 	RemoveContainer func(ctx context.Context, name string) error
 	Containers      func(ctx context.Context) ([]string, error)
 	// SessionAlive reports whether a Rex session opened at a given time still
 	// runs its agent, and WaitRun waits on such a run. Runs can't be picked up
 	// after a restart without them.
 	SessionAlive func(ctx context.Context, id string, opened time.Time) (bool, error)
-	WaitRun      func(ctx context.Context, sessionID, blockID string, req runner.RunRequest) (runner.RunResult, error)
+	WaitRun      func(ctx context.Context, tab runner.Tab, req runner.RunRequest) (runner.RunResult, error)
 	// questionPoll is how often a run's question file is read while it's
 	// going, defaultQuestionPoll when zero.
 	questionPoll time.Duration
@@ -573,6 +577,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 		issue:      issueNumber(item),
+		group:      sessionGroup(agentName, item),
 		pathWork:   pathWork,
 	})
 }
@@ -582,6 +587,34 @@ func issueNumber(item *reconcile.WorkItem) int {
 		return 0
 	}
 	return item.Issue.Number
+}
+
+// sessionGroup returns the Rex session that the runs for item's issue, pull
+// request or path audits share.
+func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
+	g := &runner.Group{Tab: agentName}
+	issue := issueNumber(item)
+	if item.Issue != nil {
+		g.Title = item.Issue.Title
+	}
+	var suffix string
+	if item.PR != nil {
+		g.Title = item.PR.Title
+		issue = reconcile.IssueOfBranch(item.PR.HeadRef)
+		g.TitleIsFallback = issue > 0
+		suffix = fmt.Sprintf(" PR #%d", item.PR.Number)
+	}
+	if issue > 0 {
+		suffix = fmt.Sprintf(" #%d", issue)
+	}
+	if _, ok := item.Data.(*reconcile.PathWork); ok {
+		suffix = " audits"
+	}
+	if suffix == "" {
+		return nil
+	}
+	g.Key, g.Name = item.Repo+suffix, path.Base(item.Repo)+suffix
+	return g
 }
 
 func writeDispatchError(w http.ResponseWriter, err error) {
@@ -617,9 +650,10 @@ type preparedRun struct {
 	workDir   string
 	memoryMiB int
 	ttl       time.Duration
-	// keepOpen is how long the session stays open after the agent finishes.
+	// keepOpen is how long the tab stays open after the agent finishes.
 	keepOpen         time.Duration
 	issue            int
+	group            *runner.Group
 	pathWork         *reconcile.PathWork
 	branch           string
 	checkoutExisting bool
@@ -638,7 +672,7 @@ type preparedRun struct {
 	interactive *interactiveSession
 	// resumes is set when interactive had a run before.
 	resumes bool
-	// opened, when set, is closed once the run's Rex session is open.
+	// opened, when set, is closed once the run's Rex tab is open.
 	opened chan struct{}
 }
 
@@ -764,6 +798,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		memoryMiB:        memoryMiB,
 		ttl:              ttl,
 		issue:            req.issue,
+		group:            req.group,
 		pathWork:         req.pathWork,
 		branch:           req.branch,
 		checkoutExisting: req.checkoutExisting,
@@ -1113,6 +1148,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	s.follow(ctx, p, q, findingsDir, ghToken, func(asked <-chan struct{}) (runner.RunResult, error) {
 		return s.Runner.Run(ctx, runner.RunRequest{
 			Label:         p.label,
+			Group:         p.group,
 			Image:         p.cliConfig.Image,
 			Command:       command,
 			WorkDir:       workDir,
@@ -1126,20 +1162,20 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			FinishDir:     finishDir,
 			Close:         asked,
 			ContainerName: p.record.ContainerName,
-			OnStart:       func(sessionID, blockID string) { s.sessionOpened(ctx, p, sessionID, blockID) },
+			OnStart:       func(tab runner.Tab) { s.tabOpened(ctx, p, tab) },
 		})
 	})
 }
 
 // follow has wait wait for p's run, posts its question and records its result.
-// wait closes the run's session once its channel is closed. A run that's still
+// wait closes the run's tab once its channel is closed. A run that's still
 // going when hl-agentd stops is left for the next start to pick up.
 func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, findingsDir, ghToken string, wait func(asked <-chan struct{}) (runner.RunResult, error)) {
 	log := clog.FromContext(ctx)
 	var asked <-chan struct{}
 	stopWatch := func(bool) {}
 	if q != nil {
-		// Once the question is posted, the session closes without waiting
+		// Once the question is posted, the tab closes without waiting
 		// for the agent to be seen finished: it has nothing left to do.
 		asked = q.asked
 		stopWatch = q.start(ctx, s.questionPoll)
@@ -1155,6 +1191,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 	p.saved.setEnded(res, q != nil && q.posted())
 	s.mu.Lock()
 	p.record.SessionID = res.SessionID
+	p.record.WindowID = res.WindowID
 	p.record.BlockID = res.BlockID
 	s.mu.Unlock()
 
@@ -1167,7 +1204,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 
 	if q != nil && q.posted() {
 		// The agent asked its question and stopped, which is how a run that
-		// needs an answer ends, whatever its exit code or the session being
+		// needs an answer ends, whatever its exit code or the tab being
 		// closed.
 		log.Info("run ended after its question", "agent", p.record.Agent, "label", p.label, "exitCode", res.ExitCode)
 		s.finish(p.record, "succeeded", 0, nil)
@@ -1176,7 +1213,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 	if res.Closed {
 		// Closing ends the process with an error of its own, but the agent
 		// was done.
-		log.Info("closed finished session", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
+		log.Info("closed tab of finished agent", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
 		s.finishPathAudit(ctx, p, findingsDir, ghToken)
 		s.finish(p.record, "succeeded", 0, nil)
 		return

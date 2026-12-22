@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,7 +36,9 @@ type fakeHost struct {
 	mu         sync.Mutex
 	sessions   map[string]bool
 	containers map[string]bool
-	n          int
+	// windows has the open tabs, by window ID.
+	windows map[string]fakeWindow
+	n       int
 	// ended unblocks every rex wait of a block, with its exit code. A block
 	// that isn't in it is closed.
 	ended map[string]chan int
@@ -48,7 +51,27 @@ type fakeHost struct {
 }
 
 func newFakeHost() *fakeHost {
-	return &fakeHost{sessions: map[string]bool{}, containers: map[string]bool{}, ended: map[string]chan int{}}
+	return &fakeHost{sessions: map[string]bool{}, containers: map[string]bool{}, windows: map[string]fakeWindow{}, ended: map[string]chan int{}}
+}
+
+type fakeWindow struct{ session, block string }
+
+// open starts a container in a new window.
+func (h *fakeHost) open(session, block string, args []string) (window string) {
+	window = fmt.Sprintf("window:%d", h.n)
+	h.windows[window] = fakeWindow{session, block}
+	h.containers[args[slices.Index(args, "--name")+1]] = true
+	h.ended[block] = make(chan int, 1)
+	return window
+}
+
+func (h *fakeHost) close(window string) {
+	block := h.windows[window].block
+	delete(h.windows, window)
+	select {
+	case h.ended[block] <- 1:
+	default: // its process already ended
+	}
 }
 
 func (h *fakeHost) exec(ctx context.Context, _ string, args ...string) ([]byte, int, error) {
@@ -60,9 +83,29 @@ func (h *fakeHost) exec(ctx context.Context, _ string, args ...string) ([]byte, 
 		h.n++
 		id := fmt.Sprintf("session:%d", h.n)
 		h.sessions[id] = true
-		h.containers[args[slices.Index(args, "--name")+1]] = true
-		h.ended["block:"+id] = make(chan int, 1)
-		return fmt.Appendf(nil, `{"session_id":%q,"initial_windows":[{"block_ids":[%q]}]}`, id, "block:"+id), 0, nil
+		window := h.open(id, "block:"+id, args)
+		return fmt.Appendf(nil, `{"session_id":%q,"initial_windows":[{"window_id":%q,"block_ids":[%q]}]}`, id, window, "block:"+id), 0, nil
+	case "window":
+		id := args[slices.Index(args, "-s")+1]
+		if !h.sessions[id] {
+			return nil, 3, errors.New("not found")
+		}
+		switch args[1] {
+		case "new":
+			h.n++
+			block := fmt.Sprintf("block:%d", h.n)
+			return fmt.Appendf(nil, `{"window_id":%q,"block_ids":[%q]}`, h.open(id, block, args), block), 0, nil
+		case "close":
+			h.close(args[len(args)-1])
+			return nil, 0, nil
+		}
+		var ids []string
+		for window, w := range h.windows {
+			if w.session == id {
+				ids = append(ids, fmt.Sprintf(`{"window_id":%q}`, window))
+			}
+		}
+		return []byte(`{"windows":[` + strings.Join(ids, ",") + `]}`), 0, nil
 	case "wait":
 		ended, ok := h.ended[args[len(args)-1]]
 		if !ok {
@@ -93,9 +136,10 @@ func (h *fakeHost) exec(ctx context.Context, _ string, args ...string) ([]byte, 
 			return fail("can't kill " + args[1])
 		}
 		delete(h.sessions, args[1])
-		select {
-		case h.ended["block:"+args[1]] <- 1:
-		default: // its process already ended
+		for window, w := range h.windows {
+			if w.session == args[1] {
+				h.close(window)
+			}
 		}
 		return nil, 0, nil
 	case "server":
@@ -170,6 +214,8 @@ type restartFixture struct {
 	noAgents bool
 	// outdated has the agent's config be in Outdated.
 	outdated bool
+	// group, when set, is the session that runs share.
+	group *runner.Group
 	// poll is how often hl-agentd checks its runs, an hour when zero.
 	poll     time.Duration
 	issues   *fakeIssues
@@ -257,14 +303,15 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	if f.change != nil {
 		f.change(&agent)
 	}
-	r := &runner.RexKrunRunner{Exec: exec, Poll: poll, EnvDir: EnvDir(f.stateDir())}
+	r := &runner.RexKrunRunner{Exec: exec, Poll: poll, EnvDir: EnvDir(f.stateDir()), GroupsFile: filepath.Join(f.stateDir(), "sessions.json")}
 	s = newTestServer(f.t, f.stateDir(), "claude", agent)
 	s.Config.WorkDir = work
 	s.Runner = r
 	s.SessionOpen = r.SessionOpen
 	s.SessionAlive = r.SessionAlive
 	s.WaitRun = r.Wait
-	s.CloseSession = r.CloseSession
+	s.TabOpen = r.TabOpen
+	s.CloseTab = r.CloseTab
 	s.RemoveContainer = r.RemoveContainer
 	s.Containers = r.Containers
 	s.Worktrees = &worktree.Manager{Root: work, BaseURL: filepath.Join(f.dir, "remote")}
@@ -294,7 +341,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	f.t.Helper()
 	label := reconcile.RunLabel(issue)
-	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, prompt: "Fix it"}
+	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
 	if f.paths {
 		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc", Commit: "commit-1"}
 	}
@@ -407,6 +454,72 @@ func TestCleanUpFindings(t *testing.T) {
 	f.start()
 	f.host.check(t, 0, 0)
 	f.checkFiles(0)
+}
+
+// shareSession has every run of f be about one issue.
+func (f *restartFixture) shareSession() {
+	f.group = &runner.Group{Key: "example/app #7", Name: "app #7", Title: "Fix login", Tab: "claude"}
+}
+
+func (f *restartFixture) checkWindows(want ...string) {
+	f.t.Helper()
+	f.host.mu.Lock()
+	defer f.host.mu.Unlock()
+	if got := slices.Sorted(maps.Keys(f.host.windows)); !slices.Equal(got, want) {
+		f.t.Errorf("open windows = %v, want %v", got, want)
+	}
+}
+
+func TestRunJoinsSessionAfterRestart(t *testing.T) {
+	f := newRestartFixture(t)
+	f.shareSession()
+	s, ctx, _ := f.start()
+	f.run(ctx, s, 7)
+	before := f.record(s)
+	if before.WindowID != "window:1" {
+		t.Errorf("record = %+v, want its window", before)
+	}
+
+	s, ctx, _ = f.start()
+	if got := f.record(s); got != before {
+		t.Errorf("picked-up run = %+v, want %+v", got, before)
+	}
+	f.run(ctx, s, 8)
+	f.host.check(t, 1, 2)
+	f.checkWindows("window:1", "window:2")
+}
+
+func TestCleanUpInterruptedClosesOnlyItsTab(t *testing.T) {
+	f := newRestartFixture(t)
+	f.shareSession()
+	s, ctx, _ := f.start()
+	f.run(ctx, s, 7)
+	f.host.set(func() { f.host.windows["window:mine"] = fakeWindow{session: "session:1"} })
+	f.host.restartRex()
+	f.start()
+	f.host.check(t, 1, 0)
+	f.checkWindows("window:mine")
+	f.checkFiles(0)
+}
+
+func TestSharedSessionEndsWithItsLastRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.shareSession()
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		f.run(ctx, s, 8)
+		f.host.set(func() { clear(f.host.containers) }) // podman run --rm
+		f.host.ended["block:session:1"] <- 0
+		time.Sleep(5 * time.Minute)
+		f.checkWindows("window:1", "window:2")
+		f.host.ended["block:2"] <- 0
+		time.Sleep(6 * time.Minute)
+		f.checkWindows("window:2")
+		f.host.check(t, 1, 0)
+		time.Sleep(5 * time.Minute)
+		f.host.check(t, 0, 0)
+	})
 }
 
 func TestCleanUpSessionGone(t *testing.T) {

@@ -33,7 +33,7 @@
 │ hl-agentctl ──unix socket──▶ hl-agentd                        │
 │                               │ quota, git clone, GitHub token│
 │                               ▼                               │
-│                    Rex session (one per run)                  │
+│                    Rex tab (one per run)                      │
 │                    ┌─────────────────────┐                    │
 │                    │ krun microVM        │                    │
 │                    │ agent image + /work │                    │
@@ -51,7 +51,7 @@
 - **Fresh clone every time**: each run gets a self-contained clone on its own `agent/<label>` branch.
 - **Short-lived GitHub tokens**: optionally exchange the host's SPIRE identity at [octo-sts](https://github.com/octo-sts/app) for a token per run, with no personal access token to store.
 - **Quotas and schedules**: cap each agent's runs per day, and run agents at an interval without overlapping themselves.
-- **Sessions you can watch**: runs live in named Rex sessions, which can stay open after the agent exits.
+- **Sessions you can watch**: runs live in named Rex sessions, with a tab per run on the same issue, and can stay open after the agent exits.
 
 ## Quick Start
 
