@@ -98,8 +98,9 @@ import "github.com/pdeslaur/hl/schema"
 #Issues: {
 	// Maximum number of open managed issues per audited path.
 	maxOpenIssues: *5 | (int & >=1)
-	// Extra labels applied to filed issues, in addition to the host's managed
-	// label (hl:<agent>:<path>). No labels are added by default.
+	// Extra labels applied when an issue is created, in addition to the host's
+	// managed label (hl:<agent>:<path>). Later updates leave non-managed labels
+	// alone. No labels are added by default.
 	labels?: [...(string & != "")]
 }
 

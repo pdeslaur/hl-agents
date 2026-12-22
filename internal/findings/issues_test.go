@@ -539,11 +539,14 @@ func TestReconcileUpdatePreservesPersonLabels(t *testing.T) {
 	if iss.Title != wantTitle || iss.Body != wantBody {
 		t.Fatalf("issue not updated:\ntitle=%q want %q\nbody=%q want %q", iss.Title, wantTitle, iss.Body, wantBody)
 	}
-	// Person labels survived; stale managed label replaced; config + current managed present.
-	for _, want := range []string{"priority:p1", "triaged", "audit", managed} {
+	// Person labels survived; stale managed label replaced; removed config label stays absent.
+	for _, want := range []string{"priority:p1", "triaged", managed} {
 		if !hasLabel(iss.Labels, want) {
 			t.Errorf("updated issue missing label %q; got %v", want, iss.Labels)
 		}
+	}
+	if hasLabel(iss.Labels, "audit") {
+		t.Errorf("removed configured label %q was re-added; got %v", "audit", iss.Labels)
 	}
 	if hasLabel(iss.Labels, "hl:auditor:stale-managed") {
 		t.Errorf("stale managed label was not replaced; got %v", iss.Labels)

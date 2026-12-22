@@ -51,7 +51,7 @@ type ReconcileOptions struct {
 	Identity string
 	// Path is the audited path within the repo (empty or "." for the repo root).
 	Path string
-	// Labels are the extra labels from the agent's config to apply to filed issues.
+	// Labels are the extra labels from the agent's config applied when creating issues.
 	Labels []string
 	// MaxOpenIssues caps the number of open managed issues for this path.
 	// Zero or negative means no cap.
@@ -183,7 +183,8 @@ func (r *Reconciler) ListOpen(ctx context.Context, token, repo, identity, auditP
 // latest:
 //   - Open managed issues whose ID is not in latest are closed with a comment.
 //   - Open managed issues whose ID is in latest are updated only when the
-//     rendered title or body changed; labels people added are preserved.
+//     rendered title or body changed; only the managed label is updated,
+//     preserving labels people added or removed.
 //   - New findings are created with opts.Labels + the managed label, up to
 //     opts.MaxOpenIssues (counted after closes).
 //   - Issues carrying skip:<identity> are left alone.
@@ -298,7 +299,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, opts ReconcileOptions, lates
 			})
 			continue
 		}
-		labels := mergeLabels(tr.issue.Labels, opts.Identity, managed, opts.Labels)
+		labels := mergeLabels(tr.issue.Labels, opts.Identity, managed)
 		if err := api.UpdateIssue(ctx, opts.Token, opts.Repo, tr.issue.Number, title, body, labels); err != nil {
 			return res, err
 		}
@@ -386,8 +387,8 @@ func createLabels(managed string, configLabels []string) []string {
 	return out
 }
 
-func mergeLabels(existing []string, identity, managed string, configLabels []string) []string {
-	out := make([]string, 0, len(existing)+len(configLabels)+1)
+func mergeLabels(existing []string, identity, managed string) []string {
+	out := make([]string, 0, len(existing)+1)
 	add := func(l string) {
 		l = strings.TrimSpace(l)
 		if l == "" || hasLabel(out, l) {
@@ -399,9 +400,6 @@ func mergeLabels(existing []string, identity, managed string, configLabels []str
 		if isManagedLabel(l, identity, managed) {
 			continue
 		}
-		add(l)
-	}
-	for _, l := range configLabels {
 		add(l)
 	}
 	add(managed)
