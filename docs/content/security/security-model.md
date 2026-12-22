@@ -35,7 +35,7 @@ hl-agents isolates agents with two things: a microVM around each run, and a prox
 
 **`allowHosts` is not a hard boundary.** The proxy identifies an agent by the username in its proxy URL, which code in the microVM can change or omit. Private addresses are blocked either way. See [Limit an agent to some hosts]({{< relref "/security/network-access#limit-an-agent-to-some-hosts" >}}).
 
-**`ttl` does not stop the microVM by default.** With `keepOpen: true`, an agent that hangs can outlive its [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}) and keep its credentials and network access until you [end its session]({{< relref "/guides/dispatching-runs#watch-a-run-in-rex" >}}). Set `keepOpen: false` to kill the session when `ttl` is reached.
+**`ttl` does not stop the microVM by default.** With `keepOpen: true`, an agent that hangs can outlive its [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}) and keep its credentials and network access until you [end its session and remove its microVM]({{< relref "/guides/dispatching-runs#watch-a-run-in-rex" >}}). Set `keepOpen: false` to do both when `ttl` is reached.
 
 **The SPIRE socket stays on the host.** Only `hl-agentd` uses it. The microVM receives only the resulting GitHub token, but it can use that token for everything the [trust policy]({{< relref "/guides/github-tokens#what-the-token-covers" >}}) allows, on every repository the policy covers.
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -92,6 +93,7 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 		TTL:             usageCheckTimeout,
 		OAuth:           oauthMount(agent),
 		UsageDir:        dir,
+		ContainerName:   transcript.ContainerName(name, transcript.NewRun("", name, "usage", time.Now())),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("usage check: %w", err)

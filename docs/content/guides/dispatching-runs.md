@@ -66,4 +66,11 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 If several sessions have the same label, use the ID from the `SESSION` column of `hl-agentctl runs`.
 
+While `hl-agentd` is waiting for the run, ending its session also stops the agent and removes its microVM. After the run has reached its `ttl`, remove the microVM too, with the `containerName` that [`GET /runs`]({{< relref "/reference/http-api" >}}) returns:
+
+```bash
+sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
+  podman rm --force --time 0 <containerName>
+```
+
 To close sessions automatically when the agent exits, set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). See [How a run works]({{< relref "/learn/how-a-run-works#session" >}}) for how `keepOpen` and `closeAfter` interact.
