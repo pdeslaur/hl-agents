@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -21,13 +20,11 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
-	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
-	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -870,277 +867,17 @@ func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRec
 }
 
 func (s *Server) execute(ctx context.Context, p *preparedRun) {
+	// Last, so the agent doesn't count as idle before the cleanup is done.
 	defer s.recordEnd(p.record)
-	log := clog.FromContext(ctx)
+	r := newRunSetup(s, p)
+	defer r.cleanUp()
 
-	// The folder comes first, so even a run that fails before it boots has
-	// the folder its record names.
-	transcripts, done, err := s.openTranscripts(ctx, p)
-	if err != nil {
+	if err := r.steps(ctx); err != nil {
 		s.setupFailed(ctx, p, 1, err)
 		return
 	}
-	defer done()
-
-	// Saved before the run has any file, so a crash never leaves one that
-	// can't be found.
-	wait, err := saveHooks(p.hooks)
-	if err != nil {
-		s.setupFailed(ctx, p, 1, err)
-		return
-	}
-	p.saved, err = s.saveNewRun(savedRun{
-		Agent:         p.record.Agent,
-		Repo:          p.repo,
-		Label:         p.label,
-		Issue:         p.issue,
-		Group:         groupKey(p.group),
-		ContainerName: p.record.ContainerName,
-		StartedAt:     p.record.StartedAt,
-		KeepOpen:      p.keepOpen,
-		Interactive:   p.interactive != nil,
-		Clone:         p.interactive == nil && p.workDir == "" && p.repo != "" && s.Worktrees != nil,
-		Wait:          wait,
-	})
-	if err != nil {
-		s.setupFailed(ctx, p, 1, err)
-		return
-	}
-	defer s.runOver(ctx, p.saved)
-
-	var ghToken string
-	var extraEnv map[string]string
-	if p.agent.STSIdentity != "" && p.repo != "" {
-		if s.GitHubAuth == nil {
-			s.setupFailed(ctx, p, 1, fmt.Errorf("agent %q sets stsIdentity %q but SPIRE GitHub auth is not configured", p.record.Agent, p.agent.STSIdentity))
-			return
-		}
-		var err error
-		ghToken, err = s.GitHubAuth.Token(ctx, p.repo, p.agent.STSIdentity)
-		if err != nil {
-			s.setupFailed(ctx, p, 1, fmt.Errorf("mint github token: %w", err))
-			return
-		}
-		p.guestToken = ghToken
-		extraEnv = map[string]string{
-			"GH_TOKEN":            ghToken,
-			"GIT_CONFIG_COUNT":    "1",
-			"GIT_CONFIG_KEY_0":    "credential.https://github.com.helper",
-			"GIT_CONFIG_VALUE_0":  "!gh auth git-credential",
-			"GIT_AUTHOR_NAME":     "hl-agents[bot]",
-			"GIT_AUTHOR_EMAIL":    "hl-agents[bot]@users.noreply.github.com",
-			"GIT_COMMITTER_NAME":  "hl-agents[bot]",
-			"GIT_COMMITTER_EMAIL": "hl-agents[bot]@users.noreply.github.com",
-		}
-	}
-
-	workDir := p.workDir
-	var cleanup func() error
-	if p.interactive != nil {
-		dir, done, err := s.openClone(ctx, p, ghToken)
-		if err != nil {
-			s.setupFailed(ctx, p, 1, err)
-			return
-		}
-		workDir = dir
-		defer func() {
-			s.mu.Lock()
-			started := p.record.SessionID != ""
-			s.mu.Unlock()
-			done(started)
-		}()
-	} else if workDir == "" {
-		if p.repo != "" && s.Worktrees != nil {
-			var err error
-			if p.checkoutExisting {
-				workDir, cleanup, err = s.Worktrees.PrepareBranch(ctx, p.repo, p.record.Agent, p.label, p.branch, ghToken)
-			} else {
-				workDir, cleanup, err = s.Worktrees.Prepare(ctx, p.repo, p.record.Agent, p.label, ghToken)
-			}
-			if err != nil {
-				s.setupFailed(ctx, p, 1, err)
-				return
-			}
-		} else {
-			workDir = filepath.Join(s.Config.WorkDir, p.label)
-			if err := os.MkdirAll(workDir, 0o750); err != nil {
-				s.setupFailed(ctx, p, 1, err)
-				return
-			}
-		}
-	}
-	if cleanup != nil {
-		defer func() {
-			if s.stopping() {
-				return
-			}
-			if err := cleanup(); err != nil {
-				log.Warn("cleanup worktree failed", "label", p.label, "err", err)
-			}
-		}()
-	}
-
-	oauth := oauthMount(p.cliConfig)
-
-	opts := p.opts
-	// p.opts has every tool the agent can get, but a run only gets those it needs.
-	opts.MCPServers = nil
-	var usageDir string
-	if p.opts.UsagePlan != "" {
-		usageDir = usage.Dir(s.Config.StateDir, p.opts.UsagePlan)
-		if err := os.MkdirAll(usageDir, 0o750); err != nil {
-			s.setupFailed(ctx, p, 1, err)
-			return
-		}
-	}
-
-	proxyURL := s.proxyURL(p.record.Agent)
-
-	var extras reconcile.Extras
-	if p.hooks != nil {
-		if extras, err = p.hooks.Before(ctx); err != nil {
-			s.setupFailed(ctx, p, 1, err)
-			return
-		}
-	}
-	for _, folder := range extras.Folders {
-		defer s.removeRunFolder(ctx, folder.HostPath)
-	}
-	if len(extras.Tools) > 0 {
-		opts.MCPServers = []harness.MCPServer{tool.Server(extras.Tools...)}
-	}
-
-	finishDir, err := s.openFinish(p)
-	if err != nil {
-		log.Warn("closing finished sessions is off for this run", "label", p.label, "err", err)
-	}
-	if finishDir != "" {
-		defer s.removeRunFolder(ctx, finishDir)
-		opts.FinishFile = runner.FinishGuestFile
-	}
-
-	skills, err := s.openSkills(p)
-	if err != nil {
-		s.setupFailed(ctx, p, 1, fmt.Errorf("write skills: %w", err))
-		return
-	}
-	if skills != nil {
-		defer s.removeRunFolder(ctx, skills.dir)
-	}
-
-	base := p.command
-	if p.resumes && hasConversation(p.interactive.TranscriptDir) {
-		base = append(slices.Clone(base), "--continue")
-	}
-	command, err := p.cli.Command(base, p.prompt, opts)
-	if err != nil {
-		s.setupFailed(ctx, p, 1, err)
-		return
-	}
-
-	guestFiles, err := s.openGuestFiles(p, opts)
-	if err != nil {
-		s.setupFailed(ctx, p, 1, fmt.Errorf("write guest files: %w", err))
-		return
-	}
-	if guestFiles != nil {
-		defer s.removeRunFolder(ctx, guestFiles.dir)
-	}
-
-	var mounts []runner.Mount
-	if oauth != nil {
-		mounts = append(mounts, *oauth)
-	}
-	if usageDir != "" {
-		mounts = append(mounts, runner.Mount{
-			Name:      "usage folder",
-			HostPath:  usageDir,
-			GuestPath: usage.GuestDir,
-			Relabel:   runner.RelabelShared,
-		})
-	}
-	for _, folder := range extras.Folders {
-		mounts = append(mounts, runner.Mount{
-			Name:      folder.Name,
-			HostPath:  folder.HostPath,
-			GuestPath: folder.GuestPath,
-			Relabel:   runner.RelabelPrivate,
-		})
-	}
-	if extraEnv == nil {
-		extraEnv = extras.Env
-	} else {
-		maps.Copy(extraEnv, extras.Env)
-	}
-	if len(extras.Tools) > 0 {
-		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
-		// at the same time.
-		mounts = append(mounts, runner.Mount{
-			Name:      "MCP tools",
-			HostPath:  s.ToolBinary,
-			GuestPath: tool.Binary,
-			ReadOnly:  true,
-			Relabel:   runner.RelabelNone,
-		})
-	}
-	if finishDir != "" {
-		mounts = append(mounts, runner.Mount{
-			Name:      "finish folder",
-			HostPath:  finishDir,
-			GuestPath: runner.FinishGuestDir,
-			Relabel:   runner.RelabelPrivate,
-		})
-	}
-	if transcripts != nil {
-		mounts = append(mounts, *transcripts)
-	}
-	mounts = append(mounts, skills.mounts()...)
-	mounts = append(mounts, guestFiles.fileMounts()...)
-
-	if p.saved != nil {
-		// Again, since Before can change it.
-		wait, err := saveHooks(p.hooks)
-		if err != nil {
-			s.setupFailed(ctx, p, 1, err)
-			return
-		}
-		if wait == nil {
-			wait = &savedWait{}
-		}
-		wait.TTL = p.ttl
-		wait.CLI = p.record.CLI
-		wait.Model = p.record.Model
-		wait.TranscriptDir = p.record.TranscriptDir
-		wait.FinishDir = finishDir
-		wait.AttemptKey = p.attemptKey
-		wait.AttemptDay = p.attemptDay
-		p.saved.Folders = runFolders(finishDir, extras.Folders, skills, guestFiles)
-		p.saved.Wait = wait
-		if err := s.saveRun(p.saved); err != nil {
-			s.setupFailed(ctx, p, 1, err)
-			return
-		}
-	}
-
 	s.follow(ctx, p, func(done <-chan struct{}) (runner.RunResult, error) {
-		return s.Runner.Run(ctx, runner.RunRequest{
-			Label:         p.label,
-			Group:         p.group,
-			Image:         p.cliConfig.Image,
-			Command:       command,
-			WorkDir:       workDir,
-			MemoryMiB:     p.memoryMiB,
-			Network:       s.Config.Network,
-			ProxyURL:      proxyURL,
-			TTL:           p.ttl,
-			KeepOpen:      p.keepOpen,
-			Mounts:        mounts,
-			ExtraEnv:      extraEnv,
-			FinishDir:     finishDir,
-			Close:         done,
-			ContainerName: p.record.ContainerName,
-			OnStart:       func(tab runner.Tab) { s.tabOpened(ctx, p, tab) },
-		})
+		return r.run(ctx, done)
 	})
 }
 
