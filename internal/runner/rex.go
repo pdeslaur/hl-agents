@@ -5,17 +5,19 @@ package runner
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/rex"
 )
 
 // Relabel chooses the SELinux mount label option Podman applies to a bind mount.
@@ -147,10 +149,6 @@ type RexKrunRunner struct {
 	Now func() time.Time
 }
 
-// rexNotFound is what rex wait exits with when its block is already gone. An
-// agent can exit with it too, but rex wait then prints the exit code.
-const rexNotFound = 3
-
 var errResultUnknown = errors.New("result unknown: the agent ended before hl-agentd waited on it")
 
 // defaultPoll is how often a run is checked for being finished.
@@ -162,14 +160,6 @@ const closeTimeout = 30 * time.Second
 
 // endTimeout bounds closing a run's session and removing its container.
 const endTimeout = 30 * time.Second
-
-type rexNewResponse struct {
-	SessionID      string `json:"session_id"`
-	InitialWindows []struct {
-		WindowID string   `json:"window_id"`
-		BlockIDs []string `json:"block_ids"`
-	} `json:"initial_windows"`
-}
 
 // Run spawns a Rex session executing podman --runtime=krun and waits up to
 // req.TTL for the microVM process to exit.
@@ -202,8 +192,6 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		}
 	}
 
-	execFn := r.execFn()
-
 	envFile, err := writeEnvFile(r.EnvDir, req.ContainerName, req.ExtraEnv)
 	if err != nil {
 		return RunResult{}, notStarted(err)
@@ -219,68 +207,56 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 		}()
 	}
 
-	newArgs := r.buildNewArgs(req, envFile)
-	out, code, err := execFn(ctx, r.rexBin(), newArgs...)
-	if err != nil {
-		err = fmt.Errorf("rex new failed (exit %d): %w", code, err)
+	created, err := r.rex().New(ctx, req.Label, req.KeepOpen, r.podmanCommand(req, envFile)...)
+	var failed *rex.Error
+	if errors.As(err, &failed) {
+		err = fmt.Errorf("rex new failed (exit %d): %w", failed.ExitCode, failed.Err)
 		// A canceled rex new may have started the session before it stopped.
 		if ctx.Err() == nil {
 			err = notStarted(err)
 		}
 		return RunResult{}, err
 	}
-
-	var created rexNewResponse
-	if err := json.Unmarshal(out, &created); err != nil {
-		return RunResult{}, fmt.Errorf("parse rex new output: %w", err)
+	if err != nil {
+		return RunResult{}, err
 	}
-	if created.SessionID == "" || len(created.InitialWindows) == 0 || len(created.InitialWindows[0].BlockIDs) == 0 {
-		return RunResult{}, fmt.Errorf("rex new returned incomplete response: %s", string(out))
+	if created.ID == "" || created.BlockID == "" {
+		return RunResult{}, fmt.Errorf("rex new returned incomplete response: %s", created.Output)
 	}
-	blockID := created.InitialWindows[0].BlockIDs[0]
 	if req.OnStart != nil {
-		req.OnStart(created.SessionID, blockID)
+		req.OnStart(created.ID, created.BlockID)
 	}
-	return r.Wait(ctx, created.SessionID, blockID, req)
+	return r.Wait(ctx, created.ID, created.BlockID, req)
 }
 
 // Wait waits up to req.TTL for the microVM process of a run that Run started,
 // as Run does, even in another process. It only uses the fields of req that
 // matter once a run has started.
 func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req RunRequest) (RunResult, error) {
-	execFn := r.execFn()
-	waitArgs := []string{"wait", "--json"}
-	if req.TTL > 0 {
-		waitArgs = append(waitArgs, "--for", req.TTL.String())
-	}
-	waitArgs = append(waitArgs, blockID)
-
 	res := RunResult{
 		SessionID: sessionID,
 		BlockID:   blockID,
 	}
-	var out []byte
-	var exitCode int
 	var waitErr error
 	if req.FinishDir != "" && req.CloseAfter > 0 || req.Close != nil {
-		out, exitCode, res.Closed, waitErr = r.waitOrClose(ctx, execFn, waitArgs, sessionID, req)
+		res.Closed, waitErr = r.waitOrClose(ctx, sessionID, blockID, req)
 	} else {
-		out, exitCode, waitErr = execFn(ctx, r.rexBin(), waitArgs...)
+		waitErr = r.rex().Wait(ctx, blockID, req.TTL)
 	}
-	res.ExitCode = exitCode
-	r.end(ctx, execFn, req, res)
+	res.ExitCode = rex.ExitCode(waitErr)
+	r.end(ctx, req, res)
 	if res.Closed {
 		return res, nil
 	}
-	if exitCode == rexNotFound && len(out) == 0 {
+	if errors.Is(waitErr, rex.ErrNotFound) {
 		res.ExitCode = 0
 		return res, errResultUnknown
 	}
-	if podmanStartFailed(exitCode) {
-		return res, notStarted(fmt.Errorf("container didn't start: podman exited %d", exitCode))
+	if podmanStartFailed(res.ExitCode) {
+		return res, notStarted(fmt.Errorf("container didn't start: podman exited %d", res.ExitCode))
 	}
-	if waitErr != nil && exitCode == 0 {
-		return res, fmt.Errorf("rex wait failed: %w", waitErr)
+	if waitErr != nil && res.ExitCode == 0 {
+		return res, rexFailed("wait", waitErr)
 	}
 	return res, nil
 }
@@ -291,7 +267,7 @@ func (r *RexKrunRunner) Wait(ctx context.Context, sessionID, blockID string, req
 //
 // It does nothing once ctx is canceled: hl-agentd is stopping, and the agent
 // may still be working.
-func (r *RexKrunRunner) end(ctx context.Context, execFn ExecFunc, req RunRequest, res RunResult) {
+func (r *RexKrunRunner) end(ctx context.Context, req RunRequest, res RunResult) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
@@ -301,7 +277,7 @@ func (r *RexKrunRunner) end(ctx context.Context, execFn ExecFunc, req RunRequest
 	defer cancel()
 
 	if !res.Closed && !req.KeepOpen {
-		_, _, _ = execFn(ctx, r.rexBin(), "kill", res.SessionID) // may already be gone
+		_ = r.rex().Kill(ctx, res.SessionID) // may already be gone
 	}
 	if req.ContainerName == "" {
 		return
@@ -342,11 +318,11 @@ func (r *RexKrunRunner) Containers(ctx context.Context) ([]string, error) {
 // CloseSession closes the Rex session with the ID id. One that's already gone
 // isn't an error.
 func (r *RexKrunRunner) CloseSession(ctx context.Context, id string) error {
-	_, _, err := r.execFn()(ctx, r.rexBin(), "kill", id)
+	err := r.rex().Kill(ctx, id)
 	if err == nil {
 		return nil
 	}
-	err = fmt.Errorf("rex kill failed: %w", err)
+	err = rexFailed("kill", err)
 	open, openErr := r.SessionOpen(ctx, id)
 	if openErr != nil {
 		return errors.Join(err, openErr)
@@ -359,24 +335,11 @@ func (r *RexKrunRunner) CloseSession(ctx context.Context, id string) error {
 
 // SessionOpen reports whether the Rex session with the ID id is open.
 func (r *RexKrunRunner) SessionOpen(ctx context.Context, id string) (bool, error) {
-	out, _, err := r.execFn()(ctx, r.rexBin(), "ls", "--json")
+	open, err := r.rex().Sessions(ctx)
 	if err != nil {
-		return false, fmt.Errorf("rex ls failed: %w", err)
+		return false, rexFailed("ls", err)
 	}
-	var list struct {
-		Sessions []struct {
-			SessionID string `json:"session_id"`
-		} `json:"sessions"`
-	}
-	if err := json.Unmarshal(out, &list); err != nil {
-		return false, fmt.Errorf("parse rex ls output: %w", err)
-	}
-	for _, s := range list.Sessions {
-		if s.SessionID == id {
-			return true, nil
-		}
-	}
-	return false, nil
+	return slices.Contains(open, id), nil
 }
 
 // SessionAlive reports whether the Rex session with the ID id, opened at
@@ -387,40 +350,35 @@ func (r *RexKrunRunner) SessionAlive(ctx context.Context, id string, opened time
 	if err != nil || !open {
 		return false, err
 	}
-	out, _, err := r.execFn()(ctx, r.rexBin(), "server", "status", "--json")
+	started, err := r.rex().ServerStarted(ctx)
 	if err != nil {
-		return false, fmt.Errorf("rex server status failed: %w", err)
+		return false, rexFailed("server status", err)
 	}
-	var status struct {
-		StartedAt time.Time `json:"started_at"`
-	}
-	if err := json.Unmarshal(out, &status); err != nil {
-		return false, fmt.Errorf("parse rex server status output: %w", err)
-	}
-	return !status.StartedAt.After(opened), nil
+	return !started.After(opened), nil
 }
 
-// waitOrClose runs rex wait, and closes the session once the agent has stayed
-// finished for req.CloseAfter, or once req.Close is closed. out is what rex
-// wait printed, and closed reports whether it closed the session.
+// rexFailed describes a failed rex command without its arguments.
+func rexFailed(command string, err error) error {
+	var failed *rex.Error
+	if errors.As(err, &failed) {
+		return fmt.Errorf("rex %s failed: %w", command, failed.Err)
+	}
+	return err
+}
+
+// waitOrClose waits for the block's process, and closes the session once the
+// agent has stayed finished for req.CloseAfter, or once req.Close is closed.
+// closed reports whether it closed the session.
 //
 // Clients attached to the session don't keep it open: the Rex app attaches to
 // every session on a server, whether or not anyone is looking at it. A person
 // who sends the agent a prompt starts it working again, which restarts the
 // wait; text typed but not sent is lost when the session closes.
-func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitArgs []string, sessionID string, req RunRequest) (out []byte, exitCode int, closed bool, err error) {
-	type waited struct {
-		out  []byte
-		code int
-		err  error
-	}
+func (r *RexKrunRunner) waitOrClose(ctx context.Context, sessionID, blockID string, req RunRequest) (closed bool, err error) {
 	waitCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	done := make(chan waited, 1)
-	go func() {
-		out, code, err := execFn(waitCtx, r.rexBin(), waitArgs...)
-		done <- waited{out, code, err}
-	}()
+	done := make(chan error, 1)
+	go func() { done <- r.rex().Wait(waitCtx, blockID, req.TTL) }()
 
 	now := r.Now
 	if now == nil {
@@ -438,27 +396,27 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 	defer ticker.Stop()
 	for {
 		select {
-		case w := <-done:
-			return w.out, w.code, false, w.err
+		case err := <-done:
+			return false, err
 		case <-ticker.C:
 		}
 		if !closeNow(req.Close) && (watch == nil || !watch.due(now())) {
 			continue
 		}
-		if _, code, err := execFn(ctx, r.rexBin(), "kill", sessionID); err != nil {
+		if err := r.rex().Kill(ctx, sessionID); err != nil {
 			// The process may have just exited and taken the session along.
 			select {
-			case w := <-done:
-				return w.out, w.code, false, w.err
+			case err := <-done:
+				return false, err
 			default:
 			}
-			return nil, code, false, fmt.Errorf("close finished session: %w", err)
+			return false, fmt.Errorf("close finished session: %w", err)
 		}
 		select {
-		case w := <-done:
-			return w.out, w.code, true, nil
+		case err := <-done:
+			return true, err
 		case <-time.After(closeTimeout):
-			return nil, 0, true, nil
+			return true, nil
 		}
 	}
 }
@@ -473,14 +431,10 @@ func closeNow(c <-chan struct{}) bool {
 	}
 }
 
-// buildNewArgs builds the rex new argv. envFile, when non-empty, is passed to
+// podmanCommand builds the podman argv. envFile, when non-empty, is passed to
 // podman via --env-file so secrets never appear on the command line.
-func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
-	args := []string{"new", req.Label, "--shell=none", "--json"}
-	if req.KeepOpen {
-		args = append(args, "--keep-open")
-	}
-	args = append(args, "--", r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin(), "-e", "IS_SANDBOX=1")
+func (r *RexKrunRunner) podmanCommand(req RunRequest, envFile string) []string {
+	args := []string{r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin(), "-e", "IS_SANDBOX=1"}
 	if req.ContainerName != "" {
 		args = append(args, "--name", req.ContainerName)
 	}
@@ -586,6 +540,10 @@ func (r *RexKrunRunner) execFn() ExecFunc {
 		return r.Exec
 	}
 	return defaultExec
+}
+
+func (r *RexKrunRunner) rex() rex.Client {
+	return rex.Client{Bin: r.rexBin(), Exec: r.execFn()}
 }
 
 func (r *RexKrunRunner) rexBin() string {
