@@ -136,7 +136,7 @@ hl-agentctl reconcile issues -async
 |---|---|---|
 | `-async` | `false` | Print the record and return once a run is accepted |
 
-**With a `trigger`, it looks for work first.** It starts a run if there's some, and prints `no actionable work` if not. See [Sweep now]({{< relref "/guides/github-issues#sweep-now" >}}).
+**With a `trigger`, it looks for work first.** It starts a run if there's some, and prints `no actionable work` if not. See [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}).
 
 **Without a `trigger`, it starts a run right away.** The run uses the agent's `prompt`, if it has one.
 

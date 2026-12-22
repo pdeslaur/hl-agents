@@ -21,6 +21,9 @@
 /learn/
 /learn/how-a-run-works/
 /learn/why-hl-agents/
+/reconcilers/
+/reconcilers/github-issues/
+/reconcilers/how-reconcilers-work/
 /reference/
 /reference/configuration/
 /reference/hl-agentctl/

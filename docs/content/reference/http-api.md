@@ -240,7 +240,7 @@ The response is a [run record](#run-record), or empty with `204`.
 |---|---|
 | `200` | The run is finished. It can have failed, so read `status`. |
 | `202` | A run is accepted, with `async` |
-| `204` | No run started. There's no work, the agent is already running, or `hl-agentd` [couldn't look for work]({{< relref "/guides/github-issues#sweep-now" >}}). |
+| `204` | No run started. There's no work, the agent is already running, or `hl-agentd` [couldn't read one of the repositories]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) while another succeeded. |
 | `400` | The body isn't valid JSON |
 | `404` | The agent doesn't exist |
 | `429` | There's work, but the agent reached its `dailyCap`, or its plan is over its `usageLimit` |

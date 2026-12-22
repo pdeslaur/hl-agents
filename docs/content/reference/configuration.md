@@ -232,7 +232,7 @@ Which directories in the agent's `repos` to walk in rotation. [Walking Repositor
 
 ## `#GitHubIssuesTrigger`
 
-Which open issues in the agent's `repos` to work on. An issue must match every field you set. [Working From GitHub Issues]({{< relref "/guides/github-issues" >}}) explains how `hl-agentd` picks one of them.
+Which open issues in the agent's `repos` to work on. An issue must match every field you set. [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) explains how `hl-agentd` picks one of them.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
