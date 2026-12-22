@@ -1,30 +1,17 @@
 package findings
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"path"
-	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/pdeslaur/hl-agents/internal/question"
 )
-
-// DefaultAPIURL is the GitHub REST API base URL.
-const DefaultAPIURL = "https://api.github.com"
-
-// ErrNotFound is returned when a GitHub resource does not exist.
-var ErrNotFound = errors.New("not found on github")
 
 const (
 	// maxLabelLen is GitHub's maximum length for a label name.
@@ -35,8 +22,6 @@ const (
 	managedLabelDesc = "Managed by hl-agentd audit findings reconciler"
 	// closeComment is posted when an open finding is no longer reported.
 	closeComment = "Closing: this finding was not reported in the latest audit."
-	// maxIssuePages bounds how many pages of open issues one list call reads.
-	maxIssuePages = 20
 )
 
 // Issue is an open GitHub issue returned by the GitHub REST API.
@@ -435,225 +420,4 @@ func mergeLabels(existing []string, identity, managed string, configLabels []str
 	}
 	add(managed)
 	return out
-}
-
-// GitHub implements IssuesAPI with GitHub's REST API.
-type GitHub struct {
-	APIURL     string
-	HTTPClient *http.Client
-}
-
-type rawIssue struct {
-	Number      int              `json:"number"`
-	Title       string           `json:"title"`
-	Body        string           `json:"body"`
-	HTMLURL     string           `json:"html_url"`
-	PullRequest *json.RawMessage `json:"pull_request"`
-	Labels      []struct {
-		Name string `json:"name"`
-	} `json:"labels"`
-}
-
-func (ri rawIssue) issue() Issue {
-	labels := make([]string, 0, len(ri.Labels))
-	for _, l := range ri.Labels {
-		labels = append(labels, l.Name)
-	}
-	return Issue{
-		Number:  ri.Number,
-		Title:   ri.Title,
-		Body:    ri.Body,
-		HTMLURL: ri.HTMLURL,
-		Labels:  labels,
-	}
-}
-
-// ListOpenIssues implements IssuesAPI.
-func (g *GitHub) ListOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error) {
-	var out []Issue
-	for page := 1; page <= maxIssuePages; page++ {
-		q := url.Values{
-			"state":    {"open"},
-			"labels":   {label},
-			"per_page": {"100"},
-			"page":     {strconv.Itoa(page)},
-		}
-		var raw []rawIssue
-		u := g.apiURL() + "/repos/" + repo + "/issues?" + q.Encode()
-		if err := g.do(ctx, http.MethodGet, u, token, nil, &raw); err != nil {
-			return nil, fmt.Errorf("list open issues on %s: %w", repo, err)
-		}
-		for _, ri := range raw {
-			if ri.PullRequest != nil {
-				continue
-			}
-			out = append(out, ri.issue())
-		}
-		if len(raw) < 100 {
-			break
-		}
-	}
-	return out, nil
-}
-
-// EnsureLabel implements IssuesAPI.
-func (g *GitHub) EnsureLabel(ctx context.Context, token, repo, name, color, description string) error {
-	u := g.apiURL() + "/repos/" + repo + "/labels/" + url.PathEscape(name)
-	err := g.do(ctx, http.MethodGet, u, token, nil, nil)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, ErrNotFound) {
-		return fmt.Errorf("check label %q on %s: %w", name, repo, err)
-	}
-
-	payload := struct {
-		Name        string `json:"name"`
-		Color       string `json:"color,omitempty"`
-		Description string `json:"description,omitempty"`
-	}{
-		Name:        name,
-		Color:       color,
-		Description: description,
-	}
-	createURL := g.apiURL() + "/repos/" + repo + "/labels"
-	if err := g.do(ctx, http.MethodPost, createURL, token, payload, nil); err != nil {
-		var apiErr *apiError
-		if errors.As(err, &apiErr) && apiErr.statusCode == http.StatusUnprocessableEntity && strings.Contains(apiErr.body, "already_exists") {
-			return nil
-		}
-		return fmt.Errorf("create label %q on %s: %w", name, repo, err)
-	}
-	return nil
-}
-
-// CreateIssue implements IssuesAPI.
-func (g *GitHub) CreateIssue(ctx context.Context, token, repo, title, body string, labels []string) (Issue, error) {
-	payload := struct {
-		Title  string   `json:"title"`
-		Body   string   `json:"body"`
-		Labels []string `json:"labels,omitempty"`
-	}{
-		Title:  title,
-		Body:   body,
-		Labels: labels,
-	}
-	var raw rawIssue
-	u := g.apiURL() + "/repos/" + repo + "/issues"
-	if err := g.do(ctx, http.MethodPost, u, token, payload, &raw); err != nil {
-		return Issue{}, fmt.Errorf("create issue on %s: %w", repo, err)
-	}
-	if raw.Number == 0 {
-		return Issue{}, fmt.Errorf("create issue on %s: response has no issue number", repo)
-	}
-	return raw.issue(), nil
-}
-
-// UpdateIssue implements IssuesAPI.
-func (g *GitHub) UpdateIssue(ctx context.Context, token, repo string, number int, title, body string, labels []string) error {
-	payload := struct {
-		Title  string   `json:"title"`
-		Body   string   `json:"body"`
-		Labels []string `json:"labels"`
-	}{
-		Title:  title,
-		Body:   body,
-		Labels: labels,
-	}
-	if err := g.do(ctx, http.MethodPatch, g.issueURL(repo, number), token, payload, nil); err != nil {
-		return fmt.Errorf("update issue %s#%d: %w", repo, number, err)
-	}
-	return nil
-}
-
-// CreateComment implements IssuesAPI.
-func (g *GitHub) CreateComment(ctx context.Context, token, repo string, number int, body string) error {
-	if err := g.do(ctx, http.MethodPost, g.issueURL(repo, number)+"/comments", token, map[string]string{"body": body}, nil); err != nil {
-		return fmt.Errorf("comment on %s#%d: %w", repo, number, err)
-	}
-	return nil
-}
-
-// CloseIssue implements IssuesAPI.
-func (g *GitHub) CloseIssue(ctx context.Context, token, repo string, number int) error {
-	payload := map[string]string{
-		"state":        "closed",
-		"state_reason": "completed",
-	}
-	if err := g.do(ctx, http.MethodPatch, g.issueURL(repo, number), token, payload, nil); err != nil {
-		return fmt.Errorf("close issue %s#%d: %w", repo, number, err)
-	}
-	return nil
-}
-
-func (g *GitHub) issueURL(repo string, number int) string {
-	return g.apiURL() + "/repos/" + repo + "/issues/" + strconv.Itoa(number)
-}
-
-func (g *GitHub) apiURL() string {
-	base := strings.TrimRight(g.APIURL, "/")
-	if base == "" {
-		return DefaultAPIURL
-	}
-	return base
-}
-
-type apiError struct {
-	statusCode int
-	status     string
-	body       string
-}
-
-func (e *apiError) Error() string {
-	return fmt.Sprintf("github api %s: %s", e.status, e.body)
-}
-
-func (g *GitHub) do(ctx context.Context, method, u, token string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "hl-agents")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	client := g.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return fmt.Errorf("%w: %s", ErrNotFound, resp.Status)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return &apiError{
-			statusCode: resp.StatusCode,
-			status:     resp.Status,
-			body:       strings.TrimSpace(string(msg)),
-		}
-	}
-	if out == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-		return nil
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
 }

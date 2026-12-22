@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -131,7 +132,7 @@ func (f *fakeFindingsAPI) UpdateIssue(_ context.Context, token, _ string, number
 	f.writeCalls++
 	iss, ok := f.issues[number]
 	if !ok {
-		return findings.ErrNotFound
+		return github.ErrNotFound
 	}
 	iss.Title = title
 	iss.Body = body
