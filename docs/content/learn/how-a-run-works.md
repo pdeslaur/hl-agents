@@ -18,7 +18,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude \
 2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/configuration#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/github-tokens" >}}) for `example/app`.
 3. **Prepare the clone and branch.** `hl-agentd` updates a host-side bare mirror, creates the [clone](#clone) and checks out the [branch](#branch).
 4. **Open the session and microVM.** `hl-agentd` opens a [Rex session](#session) named `fix-login` that starts the [microVM](#microvm) with `/work`, proxy settings and the token, if any.
-5. **Wait for the run to end.** `hl-agentd` waits for the agent to exit, up to [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}), or closes a finished Claude Code session.
+5. **Wait for the run to end.** `hl-agentd` waits for the agent to exit, up to [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), or closes a finished Claude Code session.
 6. **Record and clean up.** `hl-agentd` records the run as `succeeded` or `failed`, removes the microVM and deletes the clone.
 
 ## Label
@@ -29,7 +29,7 @@ Every run gets a **label** that names its clone, branch and session. By default,
 
 ## Clone
 
-Each run on a repository gets a fresh, self-contained **clone** mounted at `/work`. When the run ends or hits [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}), `hl-agentd` deletes the clone, so the agent must commit and push before then. [Transcripts]({{< relref "/guides/transcripts" >}}) are kept.
+Each run on a repository gets a fresh, self-contained **clone** mounted at `/work`. When the run ends or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), `hl-agentd` deletes the clone, so the agent must commit and push before then. [Transcripts]({{< relref "/guides/transcripts" >}}) are kept.
 
 **Two cases keep `/work`.** An [interactive run]({{< relref "/reference/http-api#interactive-runs" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
 
@@ -47,7 +47,7 @@ Each run executes in its own KVM **microVM**, started from the agent's [`image`]
 
 Each run lives in one [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session** named after its label, so you can watch the agent or type into it.
 
-**Sessions stay open after the agent exits by default.** The microVM and clone are already gone, but you can still read the output. Set [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: false` to close the session on exit or [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}); its output goes with it.
+**Sessions stay open after the agent exits by default.** The microVM and clone are already gone, but you can still read the output. Set [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: false` to close the session on exit or [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}); its output goes with it.
 
 ### Closing finished sessions
 

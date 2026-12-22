@@ -48,7 +48,7 @@ If the session is still open, this brings it to the front. Otherwise, it starts 
 
 ## Limits
 
-**A session ends at the agent's [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}), even while you're working.** You can resume it. Set a longer `ttl` on an agent you work with.
+**A session ends at the agent's [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), even while you're working.** You can resume it. Set a longer `ttl` on an agent you work with.
 
 **GitHub access lasts an hour.** To get a new token, `/exit` and resume.
 

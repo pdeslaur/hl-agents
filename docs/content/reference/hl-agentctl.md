@@ -64,7 +64,7 @@ issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed befo
 | `MODEL` | The agent's `model`, or `-` when the CLI uses its default. |
 | `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
-| `PAUSED` | When the agent's [pause]({{< relref "/guides/schedules-and-quotas#runs-that-fail-before-the-agent-starts" >}}) ends, in UTC, or `-`. A line after the table says why. |
+| `PAUSED` | When the agent's [pause]({{< relref "/learn/what-limits-a-run#pause" >}}) ends, in UTC, or `-`. A line after the table says why. |
 | `SCHEDULE` | The agent's `schedule`, or `-` |
 | `REPOS` | The agent's `repos`, separated by commas |
 
@@ -142,7 +142,7 @@ hl-agentctl reconcile issues -async
 
 **It doesn't start a run while the agent is already running.** It prints `no actionable work` then too.
 
-**It runs while the agent is paused.** That way you can test a fix to the setup right away. See [Runs that fail before the agent starts]({{< relref "/guides/schedules-and-quotas#runs-that-fail-before-the-agent-starts" >}}).
+**It runs while the agent is paused.** That way you can test a fix to the setup right away. See [Pause]({{< relref "/learn/what-limits-a-run#pause" >}}).
 
 ## Exit codes
 

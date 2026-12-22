@@ -47,7 +47,7 @@ agents: "issues": {
 
 - **Issues with an open or merged pull request from `agent/issue-<n>`.** A merged pull request counts even if the issue stays open. A pull request closed without merging doesn't count, so the issue is picked again unless you close it or remove its label.
 - **Blocked issues and parents with open sub-issues.** By default, `hl-agentd` skips issues with open "blocked by" dependencies or open sub-issues. Set [`includeBlocked: true`]({{< relref "/reference/configuration#githubissuestrigger" >}}) to include them.
-- **Issues waiting on a question or out of attempts.** Issues with an unanswered [question]({{< relref "/guides/questions" >}}) and issues that reached [`dailyAttempts`]({{< relref "/guides/schedules-and-quotas#attempts-on-one-issue" >}}) are skipped.
+- **Issues waiting on a question or out of attempts.** Issues with an unanswered [question]({{< relref "/guides/questions" >}}) and issues that reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) are skipped.
 - **Issues past the 2,000-item limit.** Each sweep reads at most the oldest 2,000 open issues (and pull requests) matching `label` and the newest 2,000 open pull requests; see [`#GitHubIssuesTrigger`]({{< relref "/reference/configuration#githubissuestrigger" >}}).
 
 ## After the run
@@ -56,7 +56,7 @@ agents: "issues": {
 
 **With `questionIdentity`, a stuck agent can ask one question.** Questions are off by default. When enabled, `hl-agentd` posts the question on the issue, skips it until you reply with `/answer`, and then starts a fresh run from a new clone with your answer in the issue's description instead of resuming the earlier session. See [Questions on Issues]({{< relref "/guides/questions" >}}).
 
-**Give each agent its own label.** Two agents with the same label on the same repository can pick the same issue. A run that outlives its [`ttl`]({{< relref "/guides/schedules-and-quotas#time-limit" >}}) with `keepOpen: true` (the default) can also overlap with the next attempt.
+**Give each agent its own label.** Two agents with the same label on the same repository can pick the same issue. A run that outlives its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) with `keepOpen: true` (the default) can also overlap with the next attempt.
 
 ## Reference
 

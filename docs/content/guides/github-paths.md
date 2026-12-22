@@ -44,7 +44,7 @@ At each sweep, `hl-agentd` reads each repository's default branch and recursive 
 
 **Paths rotate oldest-first.** Among matching directories whose tree SHA changed (or that haven't run yet), `hl-agentd` picks the one completed longest ago. Never-run paths go first.
 
-**Tree SHAs are recorded after a successful run and reconcile.** If the run fails, or if reading `findings.json` or reconciling issues fails, `hl-agentd` doesn't record the tree SHA so the path stays eligible for retry. Each path counts against [`dailyAttempts`]({{< relref "/guides/schedules-and-quotas" >}}) separately.
+**Tree SHAs are recorded after a successful run and reconcile.** If the run fails, or if reading `findings.json` or reconciling issues fails, `hl-agentd` doesn't record the tree SHA so the path stays eligible for retry. Each path counts against [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) separately.
 
 **Truncated trees fail the sweep.** If GitHub marks a repository's recursive tree response as truncated, `hl-agentd` fails the sweep instead of guessing which directories changed.
 
