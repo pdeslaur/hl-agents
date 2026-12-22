@@ -2,11 +2,116 @@ package dispatcher
 
 import (
 	"context"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
+
+type blockingRunner struct {
+	started  chan context.Context
+	release  chan struct{}
+	finished chan struct{}
+
+	mu            sync.Mutex
+	active        int
+	maxConcurrent int
+	images        []string
+}
+
+func newBlockingRunner() *blockingRunner {
+	return &blockingRunner{
+		started:  make(chan context.Context, 8),
+		release:  make(chan struct{}),
+		finished: make(chan struct{}, 8),
+	}
+}
+
+func (r *blockingRunner) Run(ctx context.Context, req runner.RunRequest) (runner.RunResult, error) {
+	r.mu.Lock()
+	r.active++
+	if r.active > r.maxConcurrent {
+		r.maxConcurrent = r.active
+	}
+	r.images = append(r.images, req.Image)
+	r.mu.Unlock()
+
+	defer func() {
+		r.mu.Lock()
+		r.active--
+		r.mu.Unlock()
+		select {
+		case r.finished <- struct{}{}:
+		default:
+		}
+	}()
+
+	select {
+	case r.started <- ctx:
+	case <-ctx.Done():
+		return runner.RunResult{}, ctx.Err()
+	}
+	select {
+	case <-r.release:
+		return runner.RunResult{}, ctx.Err()
+	case <-ctx.Done():
+		return runner.RunResult{}, ctx.Err()
+	}
+}
+
+func (r *blockingRunner) stats() (calls, maxConcurrent int, images []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.images), r.maxConcurrent, append([]string(nil), r.images...)
+}
+
+type blockingSource struct {
+	entered chan context.Context
+	release chan struct{}
+
+	mu            sync.Mutex
+	active        int
+	maxConcurrent int
+	calls         int
+}
+
+func (s *blockingSource) Next(ctx context.Context, _ []string, _ reconcile.TokenFunc, _ reconcile.SkipFunc) (*reconcile.WorkItem, error) {
+	s.mu.Lock()
+	s.calls++
+	s.active++
+	if s.active > s.maxConcurrent {
+		s.maxConcurrent = s.active
+	}
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.active--
+		s.mu.Unlock()
+	}()
+
+	select {
+	case s.entered <- ctx:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case <-s.release:
+		return nil, ctx.Err()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *blockingSource) stats() (calls, maxConcurrent int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls, s.maxConcurrent
+}
 
 func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -54,5 +159,217 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 	}
 	if _, ok := srv.Config.Agents["c"]; !ok || len(srv.Config.Agents) != 1 {
 		t.Fatalf("agents after removal = %+v", srv.Config.Agents)
+	}
+}
+
+func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
+	tests := []struct {
+		name         string
+		updated      map[string]fleet.Agent
+		expectSecond bool
+	}{
+		{
+			name: "change schedule",
+			updated: map[string]fleet.Agent{
+				"a": {Image: "v2", TTL: "10m", Schedule: "10ms"},
+			},
+			expectSecond: true,
+		},
+		{
+			name: "remove schedule",
+			updated: map[string]fleet.Agent{
+				"a": {Image: "v2", TTL: "10m"},
+			},
+		},
+		{
+			name:    "remove agent",
+			updated: map[string]fleet.Agent{},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			br := newBlockingRunner()
+			srv := &Server{
+				Config: fleet.Config{
+					WorkDir: filepath.Join(t.TempDir(), "work"),
+					Agents: map[string]fleet.Agent{
+						"a": {Image: "v1", TTL: "10m", Schedule: "20ms"},
+					},
+				},
+				Runner: br,
+			}
+			srv.StartScheduler(ctx)
+
+			var runCtx context.Context
+			select {
+			case runCtx = <-br.started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("first scheduled run never started")
+			}
+
+			srv.UpdateAgents(ctx, tc.updated)
+
+			// Wait past the new/old interval while the first run is still blocked.
+			time.Sleep(50 * time.Millisecond)
+			if err := runCtx.Err(); err != nil {
+				t.Fatalf("in-flight run context was cancelled after UpdateAgents: %v", err)
+			}
+			if calls, maxC, _ := br.stats(); calls != 1 || maxC != 1 {
+				t.Fatalf("while first run blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
+			}
+
+			close(br.release)
+			select {
+			case <-br.finished:
+			case <-time.After(2 * time.Second):
+				t.Fatal("first scheduled run never finished")
+			}
+
+			if tc.expectSecond {
+				select {
+				case <-br.started:
+				case <-time.After(2 * time.Second):
+					t.Fatal("second scheduled run never started under new schedule")
+				}
+				select {
+				case <-br.finished:
+				case <-time.After(2 * time.Second):
+					t.Fatal("second scheduled run never finished")
+				}
+				cancel()
+
+				calls, maxC, images := br.stats()
+				if maxC != 1 {
+					t.Fatalf("maxConcurrent = %d, want 1", maxC)
+				}
+				if calls < 2 || images[0] != "v1" || images[1] != "v2" {
+					t.Fatalf("images = %v, want [v1 v2 ...]", images)
+				}
+			} else {
+				deadline := time.Now().Add(2 * time.Second)
+				for srv.isRunning("a") {
+					if time.Now().After(deadline) {
+						t.Fatal("first run still marked running")
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				time.Sleep(50 * time.Millisecond)
+				cancel()
+				if calls, maxC, images := br.stats(); calls != 1 || maxC != 1 || images[0] != "v1" {
+					t.Fatalf("after removal: calls=%d maxConcurrent=%d images=%v, want 1, 1, [v1]", calls, maxC, images)
+				}
+			}
+
+			srv.mu.Lock()
+			firstStatus := srv.runs[0].Status
+			srv.mu.Unlock()
+			if firstStatus != "succeeded" {
+				t.Fatalf("first run status = %q, want succeeded", firstStatus)
+			}
+		})
+	}
+}
+
+func TestSchedulerShutdownCancelsRunningScheduledRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	br := newBlockingRunner()
+	srv := &Server{
+		Config: fleet.Config{
+			WorkDir: filepath.Join(t.TempDir(), "work"),
+			Agents: map[string]fleet.Agent{
+				"a": {Image: "v1", TTL: "10m", Schedule: "20ms"},
+			},
+		},
+		Runner: br,
+	}
+	srv.StartScheduler(ctx)
+
+	var runCtx context.Context
+	select {
+	case runCtx = <-br.started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("scheduled run never started")
+	}
+
+	cancel()
+	select {
+	case <-runCtx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight run context was not cancelled on scheduler shutdown")
+	}
+	select {
+	case <-br.finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scheduled run did not exit after shutdown")
+	}
+}
+
+func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	bs := &blockingSource{
+		entered: make(chan context.Context, 8),
+		release: make(chan struct{}),
+	}
+	srv := &Server{
+		Config: fleet.Config{
+			WorkDir: filepath.Join(t.TempDir(), "work"),
+			Agents: map[string]fleet.Agent{
+				"a": {
+					Image:    "v1",
+					TTL:      "10m",
+					Schedule: "20ms",
+					Prompt:   "do work",
+					Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
+				},
+			},
+		},
+		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil },
+	}
+	srv.StartScheduler(ctx)
+
+	var pollCtx context.Context
+	select {
+	case pollCtx = <-bs.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first trigger poll never started")
+	}
+
+	// Change schedule while the first sweep is still polling its trigger.
+	srv.UpdateAgents(ctx, map[string]fleet.Agent{
+		"a": {
+			Image:    "v2",
+			TTL:      "10m",
+			Schedule: "10ms",
+			Prompt:   "do work",
+			Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
+		},
+	})
+
+	time.Sleep(50 * time.Millisecond)
+	if err := pollCtx.Err(); err != nil {
+		t.Fatalf("trigger poll context was cancelled after UpdateAgents: %v", err)
+	}
+	if calls, maxC := bs.stats(); calls != 1 || maxC != 1 {
+		t.Fatalf("while poll blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
+	}
+
+	close(bs.release)
+	select {
+	case <-bs.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("next trigger poll never started under new schedule")
+	}
+	cancel()
+
+	if _, maxC := bs.stats(); maxC != 1 {
+		t.Fatalf("maxConcurrent trigger polls = %d, want 1", maxC)
 	}
 }

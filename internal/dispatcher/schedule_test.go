@@ -53,7 +53,7 @@ func TestScheduleLoopWaitsFullIntervalAfterSlowRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		srv.runScheduleLoop(ctx, "slow", interval)
+		srv.runScheduleLoop(ctx, ctx, "slow", interval)
 		close(done)
 	}()
 
