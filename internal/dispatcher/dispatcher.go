@@ -23,7 +23,6 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
@@ -125,13 +124,13 @@ type Server struct {
 
 	// Questions keeps the questions agents asked on their issues. Agents can
 	// only ask with it and a questionIdentity.
-	Questions *question.Store
+	Questions *githubissues.QuestionStore
 	// ToolBinary is hl-agentd's own binary on the host, a static Linux one.
 	// It's mounted read-only in the guest of a run with MCP tools, to serve
 	// them there. Questions are off without it.
 	ToolBinary string
 	// IssueAPI posts questions and reads answers. It defaults to GitHub.
-	IssueAPI question.API
+	IssueAPI githubissues.QuestionAPI
 	// GitHub is the client that triggers use, one for github.com when nil.
 	GitHub *github.Client
 	// SessionOpen reports whether a Rex session is open. Interactive runs left

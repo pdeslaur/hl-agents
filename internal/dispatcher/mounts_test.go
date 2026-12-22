@@ -11,7 +11,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
-	"github.com/pdeslaur/hl-agents/internal/question"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/skill"
@@ -73,7 +73,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		},
 	}
 
-	store, err := question.Open(QuestionsFile(stateDir))
+	store, err := githubissues.OpenQuestions(QuestionsFile(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}

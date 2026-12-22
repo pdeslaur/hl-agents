@@ -10,7 +10,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
-	"github.com/pdeslaur/hl-agents/internal/question"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 )
 
 type client struct {
@@ -110,7 +110,7 @@ func TestToolAsks(t *testing.T) {
 	if err != nil || d == nil {
 		t.Fatalf("ReadJSON() = %v, %v", d, err)
 	}
-	got := question.CommentBody(question.Question{Agent: "issues", Nonce: "n", Text: d.Question, Options: d.Options, Recommendation: d.Recommendation})
+	got := githubissues.CommentBody(githubissues.Question{Agent: "issues", Nonce: "n", Text: d.Question, Options: d.Options, Recommendation: d.Recommendation})
 	if !strings.Contains(got, "1. Mount the config folder read-only\n2. Bake it into the images (recommended)\n3. Fetch it at startup\n") {
 		t.Errorf("comment = %s", got)
 	}

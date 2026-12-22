@@ -1,4 +1,4 @@
-package question
+package githubissues
 
 import (
 	"fmt"

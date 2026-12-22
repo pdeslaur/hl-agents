@@ -23,8 +23,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/mcptools"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/quota"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -70,7 +70,7 @@ func main() {
 		log.Fatalf("open quota store: %v", err)
 	}
 
-	questions, err := question.Open(dispatcher.QuestionsFile(stateDir))
+	questions, err := githubissues.OpenQuestions(dispatcher.QuestionsFile(stateDir))
 	if err != nil {
 		log.Fatalf("open question store: %v", err)
 	}

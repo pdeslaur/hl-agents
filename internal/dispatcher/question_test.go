@@ -18,7 +18,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
-	"github.com/pdeslaur/hl-agents/internal/question"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -167,7 +167,7 @@ func questionAgent() fleet.Agent {
 // hl-agentd started again on it.
 func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *githubtest.GitHub, r runner.Runner) *Server {
 	t.Helper()
-	store, err := question.Open(QuestionsFile(stateDir))
+	store, err := githubissues.OpenQuestions(QuestionsFile(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -752,7 +752,7 @@ func TestSavedQuestionWithoutOptions(t *testing.T) {
 			Author:            githubtest.BotLogin,
 			AuthorType:        "Bot",
 			AuthorAssociation: "NONE",
-			Body:              question.CommentBody(question.Question{Agent: "worker", Nonce: "n1", Text: "Which flag?"}),
+			Body:              githubissues.CommentBody(githubissues.Question{Agent: "worker", Nonce: "n1", Text: "Which flag?"}),
 			CreatedAt:         time.Now().UTC().Truncate(time.Second),
 		})
 		c := gh.Comments(qIssue)[0]
