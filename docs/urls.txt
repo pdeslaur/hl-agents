@@ -24,6 +24,7 @@
 /guides/run-on-a-schedule/
 /guides/schedules-and-quotas/
 /guides/skills/
+/guides/start-a-run-by-hand/
 /guides/stop-a-stuck-agent/
 /guides/transcripts/
 /guides/watch-runs-in-rex/
