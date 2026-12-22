@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,8 +65,8 @@ type PRWork struct {
 	Findings []PRFinding  `json:"findings"`
 }
 
-// PRFilter selects which open GitHub pull requests are actionable.
-type PRFilter struct {
+// PRSelector selects open GitHub pull requests by what a list of them shows.
+type PRSelector struct {
 	// BranchPrefix restricts polling to PRs whose head ref has this prefix.
 	BranchPrefix string
 	// Label restricts polling to PRs carrying this label (case-insensitive).
@@ -76,6 +77,37 @@ type PRFilter struct {
 	Authors []string
 	// SkipAssigned skips PRs that have one or more assignees.
 	SkipAssigned bool
+}
+
+// Selects reports whether pr matches. It never does when pr comes from a fork or a deleted repository.
+func (s PRSelector) Selects(repo string, pr github.PullRequest) bool {
+	if !isSameRepoPR(repo, pr.Head, pr.Base) || pr.Head.Ref == "" || pr.Head.SHA == "" {
+		return false
+	}
+	if !strings.HasPrefix(pr.Head.Ref, s.BranchPrefix) {
+		return false
+	}
+	if s.SkipAssigned && pr.Assignees > 0 {
+		return false
+	}
+	if s.Label != "" && !containsFold(pr.Labels, s.Label) {
+		return false
+	}
+	for _, l := range s.ExcludeLabels {
+		if containsFold(pr.Labels, l) {
+			return false
+		}
+	}
+	return len(s.Authors) == 0 || containsFold(s.Authors, pr.Author)
+}
+
+func containsFold(list []string, want string) bool {
+	return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, want) })
+}
+
+// PRFilter selects which open GitHub pull requests are actionable.
+type PRFilter struct {
+	PRSelector
 	// MaxCommits skips PRs with at least this many non-merge commits, DefaultMaxPRCommits when it's zero.
 	MaxCommits int
 	// IncludeCI reports failed CI check runs as findings.
@@ -170,44 +202,8 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 		return nil, nil, nil
 	}
 
-	exclude := make(map[string]bool, len(filter.ExcludeLabels))
-	for _, l := range filter.ExcludeLabels {
-		exclude[strings.ToLower(l)] = true
-	}
-	authors := make(map[string]bool, len(filter.Authors))
-	for _, a := range filter.Authors {
-		authors[strings.ToLower(a)] = true
-	}
-
 	for _, item := range rawPRs {
-		// Never run on fork PRs or deleted head repos.
-		if !isSameRepoPR(repo, item.Head, item.Base) {
-			continue
-		}
-		if item.Head.Ref == "" || item.Head.SHA == "" {
-			continue
-		}
-		if filter.BranchPrefix != "" && !strings.HasPrefix(item.Head.Ref, filter.BranchPrefix) {
-			continue
-		}
-		if filter.SkipAssigned && item.Assignees > 0 {
-			continue
-		}
-
-		hasRequired := filter.Label == ""
-		excluded := false
-		for _, l := range item.Labels {
-			if exclude[strings.ToLower(l)] {
-				excluded = true
-			}
-			if !hasRequired && strings.EqualFold(l, filter.Label) {
-				hasRequired = true
-			}
-		}
-		if excluded || !hasRequired {
-			continue
-		}
-		if len(authors) > 0 && !authors[strings.ToLower(item.Author)] {
+		if !filter.Selects(repo, item) {
 			continue
 		}
 		if skip != nil && skip(repo, PRRunLabel(item.Number)) {

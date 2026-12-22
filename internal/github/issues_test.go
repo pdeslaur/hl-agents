@@ -121,6 +121,10 @@ var operations = map[string]func(context.Context, *Client, string) error{
 		_, err := c.ListCheckRuns(ctx, token, "o/r", "abc")
 		return err
 	},
+	"ListCheckSuites": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListCheckSuites(ctx, token, "o/r", "abc")
+		return err
+	},
 	"GetDefaultBranch": func(ctx context.Context, c *Client, token string) error {
 		_, err := c.GetDefaultBranch(ctx, token, "o/r")
 		return err
@@ -237,7 +241,7 @@ func TestDefaultTimeout(t *testing.T) {
 
 // An empty response isn't an issue that is closed, or a comment with no text.
 func TestEmptyResponse(t *testing.T) {
-	for _, op := range []string{"GetIssue", "GetComment", "CreateIssue", "CreateComment", "GetPullRequest", "ListCheckRuns", "GetDefaultBranch", "GetTree"} {
+	for _, op := range []string{"GetIssue", "GetComment", "CreateIssue", "CreateComment", "GetPullRequest", "ListCheckRuns", "ListCheckSuites", "GetDefaultBranch", "GetTree"} {
 		t.Run(op, func(t *testing.T) {
 			c := newTestClient("https://api.example", func(http.ResponseWriter, *http.Request) {})
 			if err := operations[op](context.Background(), c, "tok"); err == nil {

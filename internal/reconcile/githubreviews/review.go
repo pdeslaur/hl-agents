@@ -1,8 +1,9 @@
-// Package review reads the pull request review that a microVM wrote and publishes it as a GitHub check run.
+// Package githubreviews finds the pull request commits that need a review, reads the review that a microVM wrote,
+// and publishes it as a GitHub check run.
 //
 // The microVM is untrusted, so the host always decides the check's name and conclusion, refuses unsafe files and
 // any that contain the run's GitHub token, and sanitizes all text before publishing it.
-package review
+package githubreviews
 
 import (
 	"bytes"
