@@ -77,9 +77,7 @@ func newTestServer(t *testing.T, stateDir, agentName string, agent fleet.Agent) 
 
 // useGitHub sends every GitHub request of s to gh, through the real client.
 func useGitHub(s *Server, gh *githubtest.GitHub) {
-	client := &github.Client{HTTPClient: gh.HTTPClient()}
-	s.IssueAPI = client
-	s.GitHub = client
+	s.GitHub = &github.Client{HTTPClient: gh.HTTPClient()}
 }
 
 // mountAt returns the mount targeting guestPath in req, if any.

@@ -15,9 +15,10 @@ import (
 
 // triggers is what the triggers of all agents share. It's set on first use.
 type triggers struct {
-	once   sync.Once
-	client *github.Client
-	audits *githubpaths.Audits
+	once      sync.Once
+	client    *github.Client
+	audits    *githubpaths.Audits
+	questions *githubissues.Questions
 }
 
 func (s *Server) sharedTriggers() *triggers {
@@ -28,6 +29,14 @@ func (s *Server) sharedTriggers() *triggers {
 			t.client = &github.Client{}
 		}
 		t.audits = &githubpaths.Audits{StateDir: s.Config.StateDir, Auth: s.GitHubAuth, Client: t.client, Now: s.now}
+		t.questions = &githubissues.Questions{
+			Store:         s.Questions,
+			Auth:          s.GitHubAuth,
+			Client:        t.client,
+			StateDir:      s.Config.StateDir,
+			ToolBinary:    s.ToolBinary,
+			ResetAttempts: s.resetAttempts,
+		}
 	})
 	return t
 }
@@ -65,7 +74,7 @@ func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Sourc
 		return nil, errors.New("trigger must set only one of githubIssues, githubPaths, or githubPRs")
 	}
 	if t.GitHubIssues != nil {
-		return githubissues.New(t.GitHubIssues, shared.client), nil
+		return shared.questions.Source(agentName, agent), nil
 	}
 	if t.GitHubPaths != nil {
 		if len(t.GitHubPaths.Paths) == 0 {

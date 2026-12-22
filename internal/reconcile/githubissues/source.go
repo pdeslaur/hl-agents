@@ -46,6 +46,11 @@ type Filter struct {
 type Source struct {
 	Filter Filter
 	Client *github.Client
+
+	// questions is nil when agent can't ask any.
+	questions *Questions
+	agentName string
+	agent     fleet.Agent
 }
 
 // New returns the Source that t configures.
@@ -66,8 +71,29 @@ func New(t *fleet.GitHubIssuesTrigger, client *github.Client) *Source {
 	}
 }
 
-// Next returns the first actionable issue across repos as a reconcile.WorkItem.
+// Next returns the first actionable issue across repos as a reconcile.WorkItem. It first looks for answers to the
+// agent's questions: an issue that was just answered goes first, and one with an open question is passed over.
 func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
+	if s.questions == nil {
+		return s.next(ctx, repos, tokenFor, skip)
+	}
+	// Before the issues are listed: an answer changes the issue's body, and resets the attempts that skip reads.
+	answered := s.questions.sweep(ctx, s.agentName, s.agent)
+	skipOpen := func(repo, label string) bool {
+		return s.questions.isOpen(ctx, s.agentName, repo, label) || skip != nil && skip(repo, label)
+	}
+	if len(answered) > 0 {
+		item, err := s.next(ctx, repos, tokenFor, func(repo, label string) bool {
+			return !answered[repo+" "+label] || skipOpen(repo, label)
+		})
+		if item != nil || err != nil {
+			return item, err
+		}
+	}
+	return s.next(ctx, repos, tokenFor, skipOpen)
+}
+
+func (s *Source) next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
 	log := clog.FromContext(ctx)
 	var errs []error
 	polled := false

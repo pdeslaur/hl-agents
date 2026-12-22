@@ -129,8 +129,6 @@ type Server struct {
 	// It's mounted read-only in the guest of a run with MCP tools, to serve
 	// them there. Questions are off without it.
 	ToolBinary string
-	// IssueAPI posts questions and reads answers. It defaults to GitHub.
-	IssueAPI githubissues.QuestionAPI
 	// GitHub is the client that triggers use, one for github.com when nil.
 	GitHub *github.Client
 	// SessionOpen reports whether a Rex session is open. Interactive runs left
@@ -505,36 +503,16 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		}
 	}
 
-	questions := s.questionsOn(agent)
-	var answered map[string]bool
-	if questions {
-		answered = s.sweepQuestions(ctx, agentName, agent)
-	}
 	skip := func(repo, label string) bool {
 		if s.held(agentName, label) {
 			clog.FromContext(ctx).Warn("skipping work item: an interrupted run may still be working on it", "agent", agentName, "repo", repo, "label", label)
 			return true
 		}
-		if questions && s.questionOpen(ctx, agentName, repo, label) {
-			return true
-		}
 		return s.attemptsUsed(ctx, agentName, agent, repo, label)
 	}
-	var item *reconcile.WorkItem
-	if len(answered) > 0 {
-		// An issue that was just answered goes first, if it still matches.
-		item, err = src.Next(ctx, agent.Repos, tokenFor, func(repo, label string) bool {
-			return !answered[repo+" "+label] || skip(repo, label)
-		})
-		if err != nil {
-			return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
-		}
-	}
-	if item == nil {
-		item, err = src.Next(ctx, agent.Repos, tokenFor, skip)
-		if err != nil {
-			return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
-		}
+	item, err := src.Next(ctx, agent.Repos, tokenFor, skip)
+	if err != nil {
+		return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
 	}
 	if item == nil {
 		return nil, nil
@@ -849,6 +827,13 @@ func oauthMount(c fleet.CLI) *runner.Mount {
 // attemptKey is the quota key counting agent's runs on one work item.
 func attemptKey(agent, repo, label string) string {
 	return agent + " " + repo + " " + label
+}
+
+func (s *Server) resetAttempts(agent, repo, label string) error {
+	if s.Quotas == nil {
+		return nil
+	}
+	return s.Quotas.Reset(attemptKey(agent, repo, label))
 }
 
 // attemptsUsed reports whether agent already used its dailyAttempts on a work item.

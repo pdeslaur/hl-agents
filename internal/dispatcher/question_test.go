@@ -390,6 +390,7 @@ func TestQuestionFailedPost(t *testing.T) {
 	})
 
 	t.Run("dropped after repeated failures", func(t *testing.T) {
+		const maxFailedPosts = 3
 		gh := newQuestionGitHub(t)
 		gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: qCommentsPath, Times: maxFailedPosts})
 		r := &askRunner{ask: "Which flag?"}
