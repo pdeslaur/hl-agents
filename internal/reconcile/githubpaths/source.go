@@ -37,8 +37,8 @@ type Source struct {
 	Paths  []string
 	Client *github.Client
 	Lookup LookupFunc
-	// steps returns the Steps of an audit, and adds the open findings to its work.
-	steps func(ctx context.Context, repo string, work *Work) (reconcile.Steps, error)
+	// hooks returns the Hooks of an audit, and adds the open findings to its work.
+	hooks func(ctx context.Context, repo string, work *Work) (reconcile.Hooks, error)
 }
 
 // Next returns the next path to audit, or nil when all matching paths are unchanged or skipped.
@@ -147,9 +147,9 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 		Data:    &pw,
 		Session: "audits",
 	}
-	if s.steps != nil {
+	if s.hooks != nil {
 		var err error
-		if item.Steps, err = s.steps(ctx, best.repo, &pw); err != nil {
+		if item.Hooks, err = s.hooks(ctx, best.repo, &pw); err != nil {
 			return nil, err
 		}
 	}

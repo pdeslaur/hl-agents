@@ -38,9 +38,9 @@ func triggerRoots(stateDir string) []string {
 	return []string{githubpaths.FindingsRoot(stateDir)}
 }
 
-// stepsFrom restores the steps of the trigger that saved state, which the agent
+// hooksFrom restores the hooks of the trigger that saved state, which the agent
 // may no longer have. It returns nil when no trigger did.
-func (s *Server) stepsFrom(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Steps, error) {
+func (s *Server) hooksFrom(agentName string, agent fleet.Agent, repo string, state json.RawMessage) (reconcile.Hooks, error) {
 	return s.sharedTriggers().audits.Restore(agentName, agent, repo, state)
 }
 

@@ -59,7 +59,7 @@ type savedRun struct {
 	// Folders are the run's temporary folders.
 	Folders []string `json:"folders,omitempty"`
 	// Wait is nil once the run is over, and for a run that's never picked up.
-	// Until the run's folders are ready, it only has Steps.
+	// Until the run's folders are ready, it only has Hooks.
 	Wait *savedWait `json:"wait,omitempty"`
 
 	// going is set until this process is done with the run. Server.mu guards
@@ -73,9 +73,9 @@ type savedRun struct {
 	started bool
 	// warned is set once a failed cleanup was logged.
 	warned bool
-	// steps are the trigger's steps of a run that an earlier hl-agentd left,
+	// hooks are the trigger's hooks of a run that an earlier hl-agentd left,
 	// nil once it's picked up.
-	steps reconcile.Steps
+	hooks reconcile.Hooks
 }
 
 // savedWait is what it takes to wait on a run again and record its result.
@@ -94,19 +94,19 @@ type savedWait struct {
 	AttemptDay    string        `json:"attemptDay,omitempty"`
 	// CloseAfter is what an hl-agentd that didn't save KeepOpen saved instead.
 	CloseAfter time.Duration `json:"closeAfter,omitempty"`
-	// Steps is the JSON object with the trigger's own keys, saved next to the
+	// Hooks is the JSON object with the trigger's own keys, saved next to the
 	// keys above. Once read, it has those too.
-	Steps json.RawMessage `json:"-"`
+	Hooks json.RawMessage `json:"-"`
 }
 
 func (w savedWait) MarshalJSON() ([]byte, error) {
 	type plain savedWait
 	raw, err := json.Marshal(plain(w))
-	if err != nil || w.Steps == nil {
+	if err != nil || w.Hooks == nil {
 		return raw, err
 	}
 	var all map[string]json.RawMessage
-	if err := errors.Join(json.Unmarshal(w.Steps, &all), json.Unmarshal(raw, &all)); err != nil {
+	if err := errors.Join(json.Unmarshal(w.Hooks, &all), json.Unmarshal(raw, &all)); err != nil {
 		return nil, err
 	}
 	return json.Marshal(all)
@@ -117,7 +117,7 @@ func (w *savedWait) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, (*plain)(w)); err != nil {
 		return err
 	}
-	w.Steps = slices.Clone(raw)
+	w.Hooks = slices.Clone(raw)
 	return nil
 }
 
@@ -380,7 +380,7 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 // forgetRun deletes what's left of run's files, then the saved run. A run that
 // was never picked up has failed.
 func (s *Server) forgetRun(ctx context.Context, run *savedRun) {
-	callAfter(ctx, run.steps, reconcile.End{Result: reconcile.Failed})
+	callAfter(ctx, run.hooks, reconcile.End{Result: reconcile.Failed})
 	log := clog.FromContext(ctx)
 	var errs []error
 	for _, dir := range run.Folders {
@@ -465,7 +465,7 @@ func (s *Server) readRuns() (runs []*savedRun, unreadable []string, err error) {
 		}
 		run, err := readRun(s.savedRunFile(container), container)
 		if err == nil {
-			err = s.readSteps(run)
+			err = s.readHooks(run)
 		}
 		if err != nil {
 			unreadable = append(unreadable, container)
@@ -492,8 +492,8 @@ func readRun(file, container string) (*savedRun, error) {
 	return &run, nil
 }
 
-// readSteps restores the trigger's steps of run, if it has any.
-func (s *Server) readSteps(run *savedRun) error {
+// readHooks restores the trigger's hooks of run, if it has any.
+func (s *Server) readHooks(run *savedRun) error {
 	if run.Wait == nil {
 		return nil
 	}
@@ -502,12 +502,12 @@ func (s *Server) readSteps(run *savedRun) error {
 	if !ok {
 		agent = s.Config.Outdated[run.Agent]
 	}
-	restore := s.restoreSteps
+	restore := s.restoreHooks
 	if restore == nil {
-		restore = s.stepsFrom
+		restore = s.hooksFrom
 	}
 	var err error
-	if run.steps, err = restore(run.Agent, agent, run.Repo, run.Wait.Steps); err != nil {
+	if run.hooks, err = restore(run.Agent, agent, run.Repo, run.Wait.Hooks); err != nil {
 		return fmt.Errorf("parse saved run %s: %w", s.savedRunFile(run.ContainerName), err)
 	}
 	return nil
@@ -635,7 +635,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 		label:       run.Label,
 		keepOpen:    run.KeepOpen,
 		issue:       run.Issue,
-		steps:       run.steps,
+		hooks:       run.hooks,
 		attemptKey:  run.Wait.AttemptKey,
 		attemptDay:  run.Wait.AttemptDay,
 		saved:       run,
@@ -658,7 +658,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	if run.Group != "" {
 		p.group = &runner.Group{Key: run.Group}
 	}
-	run.interrupted, run.steps = false, nil
+	run.interrupted, run.hooks = false, nil
 	s.mu.Lock()
 	run.going = true
 	delete(s.heldRuns, run.ContainerName)

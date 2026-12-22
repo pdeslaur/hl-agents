@@ -2,14 +2,14 @@ package reconcile
 
 import "context"
 
-// Steps are what a trigger does itself before and after the run of a WorkItem.
-type Steps interface {
+// Hooks are what a trigger does itself before and after the run of a WorkItem.
+type Hooks interface {
 	// Before prepares what the microVM needs. It isn't called when the run fails before its microVM can start.
 	Before(ctx context.Context) (Extras, error)
 	// After is called once the run has ended, even if it never started. ctx isn't done yet when the run's is. If
 	// hl-agentd restarts before it has cleaned up after the run, After can be called again, maybe with another Result.
 	After(ctx context.Context, end End)
-	// State returns what encodes to the JSON object that the steps are restored from after a restart. It's saved in
+	// State returns what encodes to the JSON object that the hooks are restored from after a restart. It's saved in
 	// plain text, next to the dispatcher's own keys, so it can't have a secret or one of those keys.
 	State() any
 }

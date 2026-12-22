@@ -19,9 +19,9 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// fakeSteps records how the runs it's part of end. Restored steps are the same
+// fakeHooks records how the runs it's part of end. Restored hooks are the same
 // fake.
-type fakeSteps struct {
+type fakeHooks struct {
 	folder    string
 	beforeErr error
 
@@ -38,7 +38,7 @@ type fakeState struct {
 	Fake string `json:"fakeFolder"`
 }
 
-func (f *fakeSteps) Before(context.Context) (reconcile.Extras, error) {
+func (f *fakeHooks) Before(context.Context) (reconcile.Extras, error) {
 	if f.beforeErr != nil {
 		return reconcile.Extras{}, f.beforeErr
 	}
@@ -48,7 +48,7 @@ func (f *fakeSteps) Before(context.Context) (reconcile.Extras, error) {
 	}, os.MkdirAll(f.folder, 0o700)
 }
 
-func (f *fakeSteps) After(ctx context.Context, end reconcile.End) {
+func (f *fakeHooks) After(ctx context.Context, end reconcile.End) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ends = append(f.ends, end)
@@ -57,9 +57,9 @@ func (f *fakeSteps) After(ctx context.Context, end reconcile.End) {
 	f.folderGone = err != nil
 }
 
-func (f *fakeSteps) State() any { return fakeState{Fake: f.folder} }
+func (f *fakeHooks) State() any { return fakeState{Fake: f.folder} }
 
-func (f *fakeSteps) restore(_ string, _ fleet.Agent, _ string, state json.RawMessage) (reconcile.Steps, error) {
+func (f *fakeHooks) restore(_ string, _ fleet.Agent, _ string, state json.RawMessage) (reconcile.Hooks, error) {
 	var saved fakeState
 	if err := json.Unmarshal(state, &saved); err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func (f *fakeSteps) restore(_ string, _ fleet.Agent, _ string, state json.RawMes
 	return f, nil
 }
 
-func (f *fakeSteps) checkEnds(t *testing.T, want ...reconcile.End) {
+func (f *fakeHooks) checkEnds(t *testing.T, want ...reconcile.End) {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -85,7 +85,7 @@ func (f *fakeSteps) checkEnds(t *testing.T, want ...reconcile.End) {
 	}
 }
 
-func TestStepsAfterRun(t *testing.T) {
+func TestHooksAfterRun(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		result     runner.RunResult
@@ -109,7 +109,7 @@ func TestStepsAfterRun(t *testing.T) {
 			agent.Prompt = "Work"
 			agent.Trigger = &fleet.Trigger{}
 			s := newTestServer(t, t.TempDir(), "dev", agent)
-			steps := &fakeSteps{folder: filepath.Join(t.TempDir(), "fake"), beforeErr: tt.beforeErr}
+			hooks := &fakeHooks{folder: filepath.Join(t.TempDir(), "fake"), beforeErr: tt.beforeErr}
 			s.GitHubAuth = &fakeMinter{token: "tok", err: tt.mintErr}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -119,7 +119,7 @@ func TestStepsAfterRun(t *testing.T) {
 				cancel() // as when the person who started the run stops waiting
 			}}
 			s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
-				return oneItem{Repo: "example/app", Label: "item-1", Steps: steps}, nil
+				return oneItem{Repo: "example/app", Label: "item-1", Hooks: hooks}, nil
 			}
 
 			rec, err := s.Reconcile(ctx, "dev", false)
@@ -133,30 +133,30 @@ func TestStepsAfterRun(t *testing.T) {
 			if tt.mintErr != nil {
 				want.GuestToken = ""
 			}
-			steps.checkEnds(t, want)
+			hooks.checkEnds(t, want)
 			if tt.beforeErr != nil || tt.mintErr != nil {
 				return
 			}
-			if m, ok := mountAt(req, "/fake"); !ok || m.HostPath != steps.folder || m.ReadOnly || req.ExtraEnv["FAKE"] != "yes" {
+			if m, ok := mountAt(req, "/fake"); !ok || m.HostPath != hooks.folder || m.ReadOnly || req.ExtraEnv["FAKE"] != "yes" {
 				t.Errorf("mounts = %+v, env = %v, want the folder and variable from Before", req.Mounts, req.ExtraEnv)
 			}
-			if steps.folderGone {
+			if hooks.folderGone {
 				t.Error("the folder was deleted before After")
 			}
-			if _, err := os.Stat(steps.folder); !os.IsNotExist(err) {
+			if _, err := os.Stat(hooks.folder); !os.IsNotExist(err) {
 				t.Errorf("folder is still there after the run: %v", err)
 			}
 		})
 	}
 }
 
-func newStepsFixture(t *testing.T) *restartFixture {
+func newHooksFixture(t *testing.T) *restartFixture {
 	f := newRestartFixture(t)
-	f.steps = &fakeSteps{folder: filepath.Join(f.dir, "fake")}
+	f.hooks = &fakeHooks{folder: filepath.Join(f.dir, "fake")}
 	return f
 }
 
-func TestStepsAfterRestart(t *testing.T) {
+func TestHooksAfterRestart(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		change func(f *restartFixture)
@@ -169,26 +169,26 @@ func TestStepsAfterRestart(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				f := newStepsFixture(t)
+				f := newHooksFixture(t)
 				s, ctx, stop := f.start()
 				f.run(ctx, s, 7)
 				stop()
 				waitEnded(t, s, "claude")
-				f.steps.checkEnds(t) // hl-agentd is stopping
+				f.hooks.checkEnds(t) // hl-agentd is stopping
 
 				tt.change(f)
 				s, ctx, _ = f.start()
 				if tt.exit {
-					f.steps.checkEnds(t)
+					f.hooks.checkEnds(t)
 					f.host.ended["block:session:1"] <- 0
 					waitEnded(t, s, "claude")
 				}
 				s.checkRuns(ctx)
-				f.steps.checkEnds(t, reconcile.End{Result: tt.want})
-				if f.steps.folderGone {
+				f.hooks.checkEnds(t, reconcile.End{Result: tt.want})
+				if f.hooks.folderGone {
 					t.Error("the folder was deleted before After")
 				}
-				if _, err := os.Stat(f.steps.folder); !os.IsNotExist(err) {
+				if _, err := os.Stat(f.hooks.folder); !os.IsNotExist(err) {
 					t.Errorf("folder is still there after the run: %v", err)
 				}
 			})
@@ -197,40 +197,40 @@ func TestStepsAfterRestart(t *testing.T) {
 }
 
 // A run that can't be cleaned up at first has only ended once it is.
-func TestStepsAfterCleanUpFails(t *testing.T) {
+func TestHooksAfterCleanUpFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newStepsFixture(t)
+		f := newHooksFixture(t)
 		s, ctx, _ := f.start()
 		f.run(ctx, s, 7)
 		f.host.set(func() { f.host.failKill = true })
 		f.host.restartRex()
 		s, ctx, _ = f.start()
-		f.steps.checkEnds(t)
+		f.hooks.checkEnds(t)
 
 		f.host.set(func() { f.host.failKill = false })
 		s.checkRuns(ctx)
 		s.checkRuns(ctx)
-		f.steps.checkEnds(t, reconcile.End{Result: reconcile.Failed})
+		f.hooks.checkEnds(t, reconcile.End{Result: reconcile.Failed})
 	})
 }
 
 // hl-agentd stops while a run is being set up, and only its next start knows
 // that it's over.
-func TestStepsStopDuringSetup(t *testing.T) {
+func TestHooksStopDuringSetup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newStepsFixture(t)
+		f := newHooksFixture(t)
 		s, ctx, stop := f.start()
 		s.GitHubAuth = minterFunc(func() (string, error) {
 			stop()
 			return "", context.Canceled
 		})
-		if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Repo: "example/app", Label: "issue-7", steps: f.steps}); err != nil {
+		if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude", Repo: "example/app", Label: "issue-7", hooks: f.hooks}); err != nil {
 			t.Fatal(err)
 		}
-		f.steps.checkEnds(t)
+		f.hooks.checkEnds(t)
 
 		f.start()
-		f.steps.checkEnds(t, reconcile.End{Result: reconcile.Failed})
+		f.hooks.checkEnds(t, reconcile.End{Result: reconcile.Failed})
 	})
 }
 
@@ -240,7 +240,7 @@ func (f minterFunc) Token(context.Context, string, string) (string, error) { ret
 
 // The saved run is one that hl-agentd wrote before triggers saved their own
 // state. Its agent has another trigger now.
-func TestPickUpAuditSavedBeforeSteps(t *testing.T) {
+func TestPickUpAuditSavedBeforeHooks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)
 		f.paths = true
