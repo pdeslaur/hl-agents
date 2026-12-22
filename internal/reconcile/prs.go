@@ -8,11 +8,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/chainguard-dev/clog"
-	"github.com/pdeslaur/hl-agents/internal/question"
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 // DefaultMaxPRCommits is the default non-merge commit cap for githubPRs.
@@ -479,17 +477,17 @@ func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token str
 			}
 		}
 
-		detailsURL := sanitizeCheckURL(cr.HTMLURL)
+		detailsURL := untrusted.URL(cr.HTMLURL)
 		if detailsURL == "" {
-			detailsURL = sanitizeCheckURL(cr.DetailsURL)
+			detailsURL = untrusted.URL(cr.DetailsURL)
 		}
 
 		findings = append(findings, PRFinding{
 			Kind:       PRFindingCIFailure,
-			Name:       wrapUntrusted(cr.Name, MaxCheckNameBytes),
+			Name:       untrusted.Wrap(cr.Name, MaxCheckNameBytes),
 			Conclusion: conclusion,
-			Summary:    wrapUntrusted(summaryText, MaxCheckSummaryBytes),
-			Output:     wrapUntrusted(cr.Output.Text, MaxCheckOutputBytes),
+			Summary:    untrusted.Wrap(summaryText, MaxCheckSummaryBytes),
+			Output:     untrusted.Wrap(cr.Output.Text, MaxCheckOutputBytes),
 			DetailsURL: detailsURL,
 		})
 	}
@@ -597,7 +595,7 @@ func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string,
 		}
 
 		lastText := formatReviewComment(last)
-		summary := wrapUntrusted(lastText, MaxCheckSummaryBytes)
+		summary := untrusted.Wrap(lastText, MaxCheckSummaryBytes)
 		var output string
 		if len(th.Comments.Nodes) > 1 || len(lastText) > MaxCheckSummaryBytes {
 			parts := make([]string, 0, len(th.Comments.Nodes))
@@ -606,15 +604,15 @@ func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string,
 					parts = append(parts, s)
 				}
 			}
-			output = wrapUntrusted(strings.Join(parts, "\n\n"), MaxCheckOutputBytes)
+			output = untrusted.Wrap(strings.Join(parts, "\n\n"), MaxCheckOutputBytes)
 		}
 
 		findings = append(findings, PRFinding{
 			Kind:       PRFindingReviewThread,
-			Name:       wrapUntrusted(loc, MaxCheckNameBytes),
+			Name:       untrusted.Wrap(loc, MaxCheckNameBytes),
 			Summary:    summary,
 			Output:     output,
-			DetailsURL: sanitizeCheckURL(last.URL),
+			DetailsURL: untrusted.URL(last.URL),
 		})
 	}
 	return findings, nil
@@ -698,22 +696,22 @@ func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number
 		if hasMention(c.Body) {
 			continue
 		}
-		body := question.Sanitize(c.Body)
+		body := untrusted.Sanitize(c.Body)
 		if body == "" {
 			continue
 		}
 		text := author.Login + ": " + body
-		summary := wrapUntrusted(text, MaxCheckSummaryBytes)
+		summary := untrusted.Wrap(text, MaxCheckSummaryBytes)
 		var output string
 		if len(text) > MaxCheckSummaryBytes {
-			output = wrapUntrusted(text, MaxCheckOutputBytes)
+			output = untrusted.Wrap(text, MaxCheckOutputBytes)
 		}
 		findings = append(findings, PRFinding{
 			Kind:       PRFindingComment,
-			Name:       wrapUntrusted(author.Login, MaxCheckNameBytes),
+			Name:       untrusted.Wrap(author.Login, MaxCheckNameBytes),
 			Summary:    summary,
 			Output:     output,
-			DetailsURL: sanitizeCheckURL(c.HTMLURL),
+			DetailsURL: untrusted.URL(c.HTMLURL),
 		})
 	}
 	return findings, nil
@@ -724,68 +722,9 @@ func formatReviewComment(c reviewComment) string {
 	if c.Author != nil && c.Author.Login != "" {
 		author = c.Author.Login
 	}
-	body := question.Sanitize(c.Body)
+	body := untrusted.Sanitize(c.Body)
 	if body == "" {
 		return author + ":"
 	}
 	return author + ": " + body
-}
-
-var untrustedTagRe = regexp.MustCompile(`(?i)<(/?)untrusted-content>`)
-
-// wrapUntrusted strips control characters, escapes embedded untrusted-content
-// tags, bounds text to maxBytes on a UTF-8 rune boundary, and wraps non-empty
-// text in <untrusted-content>...</untrusted-content>.
-func wrapUntrusted(text string, maxBytes int) string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-			return -1
-		}
-		return r
-	}, text)
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	text = untrustedTagRe.ReplaceAllString(text, "&lt;${1}untrusted-content&gt;")
-	if maxBytes > 0 && len(text) > maxBytes {
-		const suffix = "… [truncated]"
-		limit := maxBytes - len(suffix)
-		if limit < 0 {
-			limit = 0
-		}
-		text = truncateUTF8(text, limit) + suffix
-	}
-	return "<untrusted-content>" + text + "</untrusted-content>"
-}
-
-func truncateUTF8(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	n := maxBytes
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return strings.TrimRightFunc(s[:n], unicode.IsSpace)
-}
-
-func sanitizeCheckURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" || len(raw) > 1024 {
-		return ""
-	}
-	if !strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "http://") {
-		return ""
-	}
-	for _, r := range raw {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return ""
-		}
-	}
-	return raw
 }

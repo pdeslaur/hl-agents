@@ -8,6 +8,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 // JSONFileName is the file the agent writes a question with options to, in
@@ -101,12 +103,12 @@ func (d Draft) Contains(s string) bool {
 // Sanitize returns d with every field sanitized, and an error when the
 // question or one of its options is left empty.
 func (d Draft) Sanitize() (Draft, error) {
-	out := Draft{Question: Sanitize(d.Question), Recommendation: d.Recommendation}
+	out := Draft{Question: untrusted.Sanitize(d.Question), Recommendation: d.Recommendation}
 	if out.Question == "" {
 		return Draft{}, errors.New("the question is empty")
 	}
 	for i, o := range d.Options {
-		o = Sanitize(o)
+		o = untrusted.Sanitize(o)
 		if o == "" {
 			return Draft{}, fmt.Errorf("option %d is empty", i+1)
 		}

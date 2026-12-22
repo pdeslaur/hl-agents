@@ -18,7 +18,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
@@ -132,7 +131,7 @@ func ReadFile(dir string) ([]Finding, error) {
 		}
 		seen[f.ID] = struct{}{}
 
-		title := question.Sanitize(f.Title)
+		title := untrusted.Sanitize(f.Title)
 		switch {
 		case title == "":
 			return nil, fmt.Errorf("finding %q has an empty title", f.ID)
@@ -142,7 +141,7 @@ func ReadFile(dir string) ([]Finding, error) {
 			return nil, fmt.Errorf("finding %q title is longer than %d bytes", f.ID, MaxTitleSize)
 		}
 
-		body := question.Sanitize(f.Body)
+		body := untrusted.Sanitize(f.Body)
 		switch {
 		case body == "":
 			return nil, fmt.Errorf("finding %q has an empty body", f.ID)
@@ -150,7 +149,7 @@ func ReadFile(dir string) ([]Finding, error) {
 			return nil, fmt.Errorf("finding %q body is longer than %d bytes", f.ID, MaxBodySize)
 		}
 
-		path := question.Sanitize(f.Path)
+		path := untrusted.Sanitize(f.Path)
 		switch {
 		case strings.Contains(path, "\n"):
 			return nil, fmt.Errorf("finding %q has a multi-line path", f.ID)

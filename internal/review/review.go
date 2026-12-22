@@ -20,7 +20,6 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
@@ -189,14 +188,14 @@ func ReadFile(dir, secret string) (*Result, error) {
 		return nil, fmt.Errorf("review file has %d findings, want at most %d", len(doc.Findings), MaxFindings)
 	}
 
-	summary := question.Sanitize(doc.Summary)
+	summary := untrusted.Sanitize(doc.Summary)
 	if len(summary) > MaxSummarySize {
 		return nil, fmt.Errorf("review summary is longer than %d bytes", MaxSummarySize)
 	}
 
 	out := make([]Finding, 0, len(doc.Findings))
 	for i, f := range doc.Findings {
-		title := question.Sanitize(f.Title)
+		title := untrusted.Sanitize(f.Title)
 		switch {
 		case title == "":
 			return nil, fmt.Errorf("finding %d has an empty title", i+1)
@@ -206,7 +205,7 @@ func ReadFile(dir, secret string) (*Result, error) {
 			return nil, fmt.Errorf("finding %d title is longer than %d bytes", i+1, MaxTitleSize)
 		}
 
-		body := question.Sanitize(f.Body)
+		body := untrusted.Sanitize(f.Body)
 		switch {
 		case body == "":
 			return nil, fmt.Errorf("finding %d has an empty body", i+1)
@@ -214,7 +213,7 @@ func ReadFile(dir, secret string) (*Result, error) {
 			return nil, fmt.Errorf("finding %d body is longer than %d bytes", i+1, MaxBodySize)
 		}
 
-		path := question.Sanitize(f.Path)
+		path := untrusted.Sanitize(f.Path)
 		for strings.HasPrefix(path, "./") {
 			path = strings.TrimPrefix(path, "./")
 		}

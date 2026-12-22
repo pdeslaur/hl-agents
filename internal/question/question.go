@@ -13,9 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
@@ -74,38 +72,6 @@ func readUntrusted(path string) ([]byte, error) {
 	return raw, err
 }
 
-var (
-	// mentionRe matches an @ that GitHub could turn into a mention of a user
-	// or a team.
-	mentionRe = regexp.MustCompile(`@([A-Za-z0-9])`)
-	// atEntityRe matches HTML character references to @, which GitHub decodes
-	// before it looks for mentions.
-	atEntityRe = regexp.MustCompile(`(?i)&(#0*64|#x0*40|commat);?`)
-	// commentRe matches the start of an HTML comment, which hides text.
-	commentRe = regexp.MustCompile(`<!--`)
-)
-
-// Sanitize neutralizes @mentions and HTML comments in text written by an
-// agent or copied from a comment, and drops control characters. The result
-// shows the same text on GitHub.
-func Sanitize(text string) string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-			return -1
-		}
-		return r
-	}, text)
-	text = atEntityRe.ReplaceAllString(text, "&amp;$1;")
-	// A zero-width space after @ keeps the text and breaks the mention.
-	text = mentionRe.ReplaceAllString(text, "@\u200b$1")
-	text = commentRe.ReplaceAllString(text, "&lt;!--")
-	return strings.TrimSpace(text)
-}
-
 // NewNonce returns a random token that marks one question's comment.
 func NewNonce() (string, error) {
 	var b [12]byte
@@ -116,7 +82,7 @@ func NewNonce() (string, error) {
 }
 
 // marker is the hidden line that identifies a question's comment. Questions
-// can't contain it, because Sanitize escapes every HTML comment.
+// can't contain it, because untrusted.Sanitize escapes every HTML comment.
 func marker(nonce string) string {
 	return "<!-- hl-agents question " + nonce + " -->"
 }
@@ -169,5 +135,5 @@ func TextOf(agent, nonce, body string) string {
 	body = strings.TrimPrefix(strings.TrimSpace(body), header(agent))
 	body = strings.TrimSuffix(strings.TrimSpace(body), answerHint)
 	body = strings.TrimPrefix(strings.TrimSpace(body), questionLabel)
-	return Sanitize(body)
+	return untrusted.Sanitize(body)
 }
