@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -130,7 +130,7 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 	if err != nil || rec == nil || rec.Status != "failed" {
 		t.Fatalf("poll 1: rec=%+v err=%v", rec, err)
 	}
-	st, err := reconcile.OpenPathStore(PathsFile(stateDir, "auditor"))
+	st, err := githubpaths.OpenStore(PathsFile(stateDir, "auditor"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +145,8 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 		t.Fatalf("poll 2: rec=%+v err=%v", rec, err)
 	}
 
-	if len(seenLabels) != 2 || seenLabels[0] != reconcile.PathLabel("internal/a") || seenLabels[1] != reconcile.PathLabel("internal/b") {
-		t.Fatalf("seenLabels = %v, want [%s %s]", seenLabels, reconcile.PathLabel("internal/a"), reconcile.PathLabel("internal/b"))
+	if len(seenLabels) != 2 || seenLabels[0] != githubpaths.RunLabel("internal/a") || seenLabels[1] != githubpaths.RunLabel("internal/b") {
+		t.Fatalf("seenLabels = %v, want [%s %s]", seenLabels, githubpaths.RunLabel("internal/a"), githubpaths.RunLabel("internal/b"))
 	}
 }
 

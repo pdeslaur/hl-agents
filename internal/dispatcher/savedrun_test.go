@@ -20,12 +20,12 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/question"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
@@ -344,7 +344,7 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	label := githubissues.RunLabel(issue)
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
 	if f.paths {
-		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc", Commit: "commit-1"}
+		req.pathWork = &githubpaths.Work{Path: "internal", TreeSHA: "abc", Commit: "commit-1"}
 	}
 	if _, err := s.DispatchAsync(ctx, req); err != nil {
 		f.t.Fatal(err)
@@ -1301,7 +1301,7 @@ func TestPickUpAudit(t *testing.T) {
 	f.run(ctx, s, 7)
 	stop()
 	waitEnded(t, s, "claude")
-	f.write("findings", findings.FileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
+	f.write("findings", githubpaths.FindingsFileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
 	f.host.ended["block:session:1"] <- 0
 
 	s, _, _ = f.start()

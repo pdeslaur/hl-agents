@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -32,7 +33,7 @@ func TestReconcileGroupsRuns(t *testing.T) {
 			runner.Group{Key: "example/app #118", Name: "app #118", Title: "Retry", TitleIsFallback: true, Tab: "dev"}},
 		{"other pull request", pr("fix-login"), other},
 		{"pull request from a branch like an issue's", pr("agent/issue-118-retry-2"), other},
-		{"path audit", oneItem{Label: "path-internal", Data: &reconcile.PathWork{Path: "internal"}},
+		{"path audit", oneItem{Label: "path-internal", Data: &githubpaths.Work{Path: "internal"}},
 			runner.Group{Key: "example/app audits", Name: "app audits", Tab: "dev"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

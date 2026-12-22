@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubprs"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -61,7 +61,7 @@ func TestSourceForGitHubPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sourceFor(githubPaths) error = %v", err)
 	}
-	ps, ok := src.(*reconcile.GitHubPathsSource)
+	ps, ok := src.(*githubpaths.Source)
 	if !ok || !slices.Equal(ps.Paths, []string{"internal/*"}) {
 		t.Fatalf("sourceFor(githubPaths) = %#v", src)
 	}

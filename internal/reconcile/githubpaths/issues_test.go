@@ -1,4 +1,4 @@
-package findings
+package githubpaths
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 )
 
-func newReconciler(gh *githubtest.GitHub) *Reconciler {
-	return &Reconciler{API: &github.Client{APIURL: "https://api.github.test", HTTPClient: gh.HTTPClient()}}
+func newReconciler(gh *githubtest.GitHub) *FindingsReconciler {
+	return &FindingsReconciler{API: &github.Client{APIURL: "https://api.github.test", HTTPClient: gh.HTTPClient()}}
 }
 
 func mustRender(t *testing.T, f Finding) (string, string) {
@@ -126,7 +126,7 @@ func TestReconcileCreateAndLabels(t *testing.T) {
 		if !slices.Equal(iss.Labels, wantLabels) {
 			t.Errorf("issue #%d labels = %v, want %v", num, iss.Labels, wantLabels)
 		}
-		decoded, ok, err := Decode(iss.Body)
+		decoded, ok, err := DecodeFinding(iss.Body)
 		if err != nil || !ok {
 			t.Errorf("issue #%d body missing finding JSON: ok=%v err=%v", num, ok, err)
 		}

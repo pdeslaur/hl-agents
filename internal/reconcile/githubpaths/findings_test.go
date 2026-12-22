@@ -1,4 +1,4 @@
-package findings
+package githubpaths
 
 import (
 	"encoding/json"
@@ -12,27 +12,27 @@ import (
 	"testing"
 )
 
-func TestReadFile(t *testing.T) {
+func TestReadFindings(t *testing.T) {
 	write := func(t *testing.T, content []byte) string {
 		t.Helper()
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, FileName), content, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, FindingsFileName), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return dir
 	}
 
 	t.Run("missing file", func(t *testing.T) {
-		got, err := ReadFile(t.TempDir())
+		got, err := ReadFindings(t.TempDir())
 		if err != nil || got != nil {
-			t.Fatalf("ReadFile() = %+v, %v, want nil, nil", got, err)
+			t.Fatalf("ReadFindings() = %+v, %v, want nil, nil", got, err)
 		}
 	})
 
 	t.Run("empty findings list", func(t *testing.T) {
-		got, err := ReadFile(write(t, []byte(`{"findings": []}`)))
+		got, err := ReadFindings(write(t, []byte(`{"findings": []}`)))
 		if err != nil || len(got) != 0 {
-			t.Fatalf("ReadFile() = %+v, %v, want empty slice", got, err)
+			t.Fatalf("ReadFindings() = %+v, %v, want empty slice", got, err)
 		}
 	})
 
@@ -52,9 +52,9 @@ func TestReadFile(t *testing.T) {
 				}
 			]
 		}`
-		got, err := ReadFile(write(t, []byte(raw)))
+		got, err := ReadFindings(write(t, []byte(raw)))
 		if err != nil {
-			t.Fatalf("ReadFile() err = %v", err)
+			t.Fatalf("ReadFindings() err = %v", err)
 		}
 		want := []Finding{
 			{
@@ -70,7 +70,7 @@ func TestReadFile(t *testing.T) {
 			},
 		}
 		if !slices.Equal(got, want) {
-			t.Fatalf("ReadFile() =\n%+v\nwant\n%+v", got, want)
+			t.Fatalf("ReadFindings() =\n%+v\nwant\n%+v", got, want)
 		}
 	})
 
@@ -85,9 +85,9 @@ func TestReadFile(t *testing.T) {
 				}
 			]
 		}`
-		got, err := ReadFile(write(t, []byte(raw)))
+		got, err := ReadFindings(write(t, []byte(raw)))
 		if err != nil {
-			t.Fatalf("ReadFile() err = %v", err)
+			t.Fatalf("ReadFindings() err = %v", err)
 		}
 		want := []Finding{
 			{
@@ -98,7 +98,7 @@ func TestReadFile(t *testing.T) {
 			},
 		}
 		if !slices.Equal(got, want) {
-			t.Fatalf("ReadFile() =\n%+v\nwant\n%+v", got, want)
+			t.Fatalf("ReadFindings() =\n%+v\nwant\n%+v", got, want)
 		}
 	})
 
@@ -108,47 +108,47 @@ func TestReadFile(t *testing.T) {
 		if err := os.WriteFile(secret, []byte(`{"findings": []}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(secret, filepath.Join(dir, FileName)); err != nil {
+		if err := os.Symlink(secret, filepath.Join(dir, FindingsFileName)); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := ReadFile(dir); err == nil {
-			t.Fatalf("ReadFile() followed a symlink: %+v", got)
+		if got, err := ReadFindings(dir); err == nil {
+			t.Fatalf("ReadFindings() followed a symlink: %+v", got)
 		}
 	})
 
 	t.Run("fifo", func(t *testing.T) {
 		dir := t.TempDir()
-		if err := syscall.Mkfifo(filepath.Join(dir, FileName), 0o600); err != nil {
+		if err := syscall.Mkfifo(filepath.Join(dir, FindingsFileName), 0o600); err != nil {
 			t.Skip(err)
 		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() read a fifo")
+		if _, err := ReadFindings(dir); err == nil {
+			t.Fatal("ReadFindings() read a fifo")
 		}
 	})
 
 	t.Run("directory", func(t *testing.T) {
 		dir := t.TempDir()
-		if err := os.Mkdir(filepath.Join(dir, FileName), 0o700); err != nil {
+		if err := os.Mkdir(filepath.Join(dir, FindingsFileName), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadFile(dir); err == nil {
-			t.Fatal("ReadFile() read a directory")
+		if _, err := ReadFindings(dir); err == nil {
+			t.Fatal("ReadFindings() read a directory")
 		}
 	})
 
 	t.Run("oversized", func(t *testing.T) {
-		buf := make([]byte, MaxSize+1)
+		buf := make([]byte, MaxFindingsSize+1)
 		for i := range buf {
 			buf[i] = ' '
 		}
-		if _, err := ReadFile(write(t, buf)); !errors.Is(err, ErrTooLarge) {
-			t.Fatalf("ReadFile() err = %v, want ErrTooLarge", err)
+		if _, err := ReadFindings(write(t, buf)); !errors.Is(err, ErrFindingsTooLarge) {
+			t.Fatalf("ReadFindings() err = %v, want ErrFindingsTooLarge", err)
 		}
 	})
 
 	t.Run("invalid utf-8", func(t *testing.T) {
-		if _, err := ReadFile(write(t, []byte{0xff, 0xfe})); err == nil {
-			t.Fatal("ReadFile() accepted invalid UTF-8")
+		if _, err := ReadFindings(write(t, []byte{0xff, 0xfe})); err == nil {
+			t.Fatal("ReadFindings() accepted invalid UTF-8")
 		}
 	})
 
@@ -167,8 +167,8 @@ func TestReadFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadFile(write(t, raw)); err == nil {
-			t.Fatalf("ReadFile() accepted %d findings, want error", len(list))
+		if _, err := ReadFindings(write(t, raw)); err == nil {
+			t.Fatalf("ReadFindings() accepted %d findings, want error", len(list))
 		}
 	})
 
@@ -191,22 +191,22 @@ func TestReadFile(t *testing.T) {
 		"empty title":      `{"findings": [{"id": "a", "title": "   ", "body": "b"}]}`,
 		"control title":    `{"findings": [{"id": "a", "title": "\u0000", "body": "b"}]}`,
 		"multiline title":  `{"findings": [{"id": "a", "title": "line1\nline2", "body": "b"}]}`,
-		"oversized title":  `{"findings": [{"id": "a", "title": "` + strings.Repeat("t", MaxTitleSize+1) + `", "body": "b"}]}`,
+		"oversized title":  `{"findings": [{"id": "a", "title": "` + strings.Repeat("t", MaxFindingTitleSize+1) + `", "body": "b"}]}`,
 		"empty body":       `{"findings": [{"id": "a", "title": "t", "body": "  \n "}]}`,
-		"oversized body":   `{"findings": [{"id": "a", "title": "t", "body": "` + strings.Repeat("b", MaxBodySize+1) + `"}]}`,
+		"oversized body":   `{"findings": [{"id": "a", "title": "t", "body": "` + strings.Repeat("b", MaxFindingBodySize+1) + `"}]}`,
 		"multiline path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "a\nb"}]}`,
-		"oversized path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "` + strings.Repeat("p", MaxPathSize+1) + `"}]}`,
+		"oversized path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "` + strings.Repeat("p", MaxFindingPathSize+1) + `"}]}`,
 	}
 	for name, content := range invalidCases {
 		t.Run(name, func(t *testing.T) {
-			if got, err := ReadFile(write(t, []byte(content))); err == nil {
-				t.Fatalf("ReadFile() = %+v, want error", got)
+			if got, err := ReadFindings(write(t, []byte(content))); err == nil {
+				t.Fatalf("ReadFindings() = %+v, want error", got)
 			}
 		})
 	}
 }
 
-func TestEncodeDecode(t *testing.T) {
+func TestEncodeDecodeFinding(t *testing.T) {
 	cases := []struct {
 		name    string
 		finding Finding
@@ -248,12 +248,12 @@ func TestEncodeDecode(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			comment, err := Encode(tc.finding)
+			comment, err := EncodeFinding(tc.finding)
 			if err != nil {
-				t.Fatalf("Encode() err = %v", err)
+				t.Fatalf("EncodeFinding() err = %v", err)
 			}
 			if !strings.HasPrefix(comment, commentPrefix) || !strings.HasSuffix(comment, commentSuffix) {
-				t.Fatalf("Encode() = %q, missing comment wrapper", comment)
+				t.Fatalf("EncodeFinding() = %q, missing comment wrapper", comment)
 			}
 			inner := strings.TrimSuffix(strings.TrimPrefix(comment, commentPrefix), commentSuffix)
 			if strings.Contains(inner, "--") {
@@ -264,58 +264,58 @@ func TestEncodeDecode(t *testing.T) {
 			}
 
 			issueBody := tc.prefix + comment + tc.suffix
-			got, ok, err := Decode(issueBody)
+			got, ok, err := DecodeFinding(issueBody)
 			if err != nil {
-				t.Fatalf("Decode() err = %v", err)
+				t.Fatalf("DecodeFinding() err = %v", err)
 			}
 			if !ok {
-				t.Fatal("Decode() ok = false, want true")
+				t.Fatal("DecodeFinding() ok = false, want true")
 			}
 			if got != tc.finding {
-				t.Fatalf("Decode() =\n%+v\nwant\n%+v", got, tc.finding)
+				t.Fatalf("DecodeFinding() =\n%+v\nwant\n%+v", got, tc.finding)
 			}
 		})
 	}
 
 	t.Run("no comment", func(t *testing.T) {
-		got, ok, err := Decode("Just a regular issue body.")
+		got, ok, err := DecodeFinding("Just a regular issue body.")
 		if err != nil || ok || got != (Finding{}) {
-			t.Fatalf("Decode() = %+v, %v, %v, want zero, false, nil", got, ok, err)
+			t.Fatalf("DecodeFinding() = %+v, %v, %v, want zero, false, nil", got, ok, err)
 		}
 	})
 
 	t.Run("unterminated comment", func(t *testing.T) {
-		if _, _, err := Decode(commentPrefix + `{"id":"a"}`); err == nil {
-			t.Fatal("Decode() accepted unterminated comment")
+		if _, _, err := DecodeFinding(commentPrefix + `{"id":"a"}`); err == nil {
+			t.Fatal("DecodeFinding() accepted unterminated comment")
 		}
 	})
 
 	t.Run("invalid json", func(t *testing.T) {
-		if _, _, err := Decode(commentPrefix + `{bad}` + commentSuffix); err == nil {
-			t.Fatal("Decode() accepted invalid JSON")
+		if _, _, err := DecodeFinding(commentPrefix + `{bad}` + commentSuffix); err == nil {
+			t.Fatal("DecodeFinding() accepted invalid JSON")
 		}
 	})
 
 	t.Run("unknown field", func(t *testing.T) {
-		if _, _, err := Decode(commentPrefix + `{"id":"a","extra":1}` + commentSuffix); err == nil {
-			t.Fatal("Decode() accepted unknown field")
+		if _, _, err := DecodeFinding(commentPrefix + `{"id":"a","extra":1}` + commentSuffix); err == nil {
+			t.Fatal("DecodeFinding() accepted unknown field")
 		}
 	})
 
 	t.Run("trailing data", func(t *testing.T) {
-		if _, _, err := Decode(commentPrefix + `{"id":"a"} {}` + commentSuffix); err == nil {
-			t.Fatal("Decode() accepted trailing data")
+		if _, _, err := DecodeFinding(commentPrefix + `{"id":"a"} {}` + commentSuffix); err == nil {
+			t.Fatal("DecodeFinding() accepted trailing data")
 		}
 	})
 }
 
-func TestWritePrior(t *testing.T) {
+func TestWritePriorFindings(t *testing.T) {
 	t.Run("nil writes empty array", func(t *testing.T) {
 		dir := t.TempDir()
-		if err := WritePrior(dir, nil); err != nil {
-			t.Fatalf("WritePrior() err = %v", err)
+		if err := WritePriorFindings(dir, nil); err != nil {
+			t.Fatalf("WritePriorFindings() err = %v", err)
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, PriorFileName))
+		raw, err := os.ReadFile(filepath.Join(dir, PriorFindingsFileName))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -335,10 +335,10 @@ func TestWritePrior(t *testing.T) {
 		want := []Finding{
 			{ID: "f-1", Title: "First", Body: "Details", Path: "internal/a"},
 		}
-		if err := WritePrior(dir, want); err != nil {
-			t.Fatalf("WritePrior() err = %v", err)
+		if err := WritePriorFindings(dir, want); err != nil {
+			t.Fatalf("WritePriorFindings() err = %v", err)
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, PriorFileName))
+		raw, err := os.ReadFile(filepath.Join(dir, PriorFindingsFileName))
 		if err != nil {
 			t.Fatal(err)
 		}

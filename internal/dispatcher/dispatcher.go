@@ -17,7 +17,6 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
@@ -26,6 +25,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -55,7 +55,7 @@ type DispatchRequest struct {
 	issue int
 	// pathWork is the work from a githubPaths trigger, recorded once the run
 	// succeeds.
-	pathWork *reconcile.PathWork
+	pathWork *githubpaths.Work
 	// branch is the existing remote branch to check out when checkoutExisting
 	// is set.
 	branch           string
@@ -130,7 +130,7 @@ type Server struct {
 	IssueAPI question.API
 	// FindingsAPI lists and reconciles audit findings issues on GitHub. It
 	// defaults to GitHub.
-	FindingsAPI findings.IssuesAPI
+	FindingsAPI githubpaths.IssuesAPI
 	// SessionOpen reports whether a Rex session is open. Interactive runs left
 	// by an earlier hl-agentd can't be found without it.
 	SessionOpen func(ctx context.Context, id string) (bool, error)
@@ -171,7 +171,7 @@ type Server struct {
 	// pauses holds the agents whose last run failed before they started.
 	pauses map[string]Pause
 	// pathStores caches each agent's githubPaths audit state store.
-	pathStores map[string]*reconcile.PathStore
+	pathStores map[string]*githubpaths.Store
 	// now is the clock pauses and path audits use, time.Now when nil.
 	now func() time.Time
 }
@@ -489,7 +489,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	if err != nil {
 		return nil, fmt.Errorf("resolve trigger for %q: %w", agentName, err)
 	}
-	if ps, ok := src.(*reconcile.GitHubPathsSource); ok && ps.Lookup == nil {
+	if ps, ok := src.(*githubpaths.Source); ok && ps.Lookup == nil {
 		st, err := s.pathStore(agentName)
 		if err != nil {
 			return nil, fmt.Errorf("open path state for %q: %w", agentName, err)
@@ -541,8 +541,8 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		return nil, nil
 	}
 
-	var pathWork *reconcile.PathWork
-	if pw, ok := item.Data.(*reconcile.PathWork); ok {
+	var pathWork *githubpaths.Work
+	if pw, ok := item.Data.(*githubpaths.Work); ok {
 		pathWork = pw
 	}
 	if pathWork != nil && agent.IssuesIdentity != "" {
@@ -608,7 +608,7 @@ func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	if issue > 0 {
 		suffix = fmt.Sprintf(" #%d", issue)
 	}
-	if _, ok := item.Data.(*reconcile.PathWork); ok {
+	if _, ok := item.Data.(*githubpaths.Work); ok {
 		suffix = " audits"
 	}
 	if suffix == "" {
@@ -655,7 +655,7 @@ type preparedRun struct {
 	keepOpen         time.Duration
 	issue            int
 	group            *runner.Group
-	pathWork         *reconcile.PathWork
+	pathWork         *githubpaths.Work
 	branch           string
 	checkoutExisting bool
 	// attemptKey counted the run on attemptDay, empty when it counts no
@@ -1089,13 +1089,13 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		mounts = append(mounts, runner.Mount{
 			Name:      "findings folder",
 			HostPath:  findingsDir,
-			GuestPath: findings.GuestDir,
+			GuestPath: githubpaths.FindingsGuestDir,
 			Relabel:   runner.RelabelPrivate,
 		})
 		if extraEnv == nil {
 			extraEnv = map[string]string{}
 		}
-		extraEnv[findings.EnvVar] = findings.GuestFile
+		extraEnv[githubpaths.FindingsEnvVar] = githubpaths.FindingsGuestFile
 	}
 	if len(tools) > 0 {
 		// Not relabeled: it's hl-agentd's own binary, and other runs mount it

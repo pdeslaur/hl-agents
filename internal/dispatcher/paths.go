@@ -9,7 +9,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 )
 
 // PathsFile returns the state file keeping agent's last completed path audits.
@@ -17,9 +17,9 @@ func PathsFile(stateDir, agent string) string {
 	return filepath.Join(stateDir, "paths", agent+".json")
 }
 
-// pathStore returns agent's PathStore, opening it lazily under StateDir, or
+// pathStore returns agent's Store, opening it lazily under StateDir, or
 // (nil, nil) when the fleet has no StateDir.
-func (s *Server) pathStore(agent string) (*reconcile.PathStore, error) {
+func (s *Server) pathStore(agent string) (*githubpaths.Store, error) {
 	if s.Config.StateDir == "" {
 		return nil, nil
 	}
@@ -33,7 +33,7 @@ func (s *Server) pathStore(agent string) (*reconcile.PathStore, error) {
 	}
 	s.mu.Unlock()
 
-	st, err := reconcile.OpenPathStore(PathsFile(s.Config.StateDir, agent))
+	st, err := githubpaths.OpenStore(PathsFile(s.Config.StateDir, agent))
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func (s *Server) pathStore(agent string) (*reconcile.PathStore, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pathStores == nil {
-		s.pathStores = map[string]*reconcile.PathStore{}
+		s.pathStores = map[string]*githubpaths.Store{}
 	}
 	if existing, ok := s.pathStores[agent]; ok {
 		return existing, nil

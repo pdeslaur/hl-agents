@@ -12,7 +12,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/findings"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -24,8 +24,8 @@ const defaultMaxOpenIssues = 5
 // has exited, which can be after the run's context is done.
 const findingsTimeout = time.Minute
 
-func (s *Server) findingsReconciler() *findings.Reconciler {
-	return &findings.Reconciler{API: s.FindingsAPI}
+func (s *Server) findingsReconciler() *githubpaths.FindingsReconciler {
+	return &githubpaths.FindingsReconciler{API: s.FindingsAPI}
 }
 
 func (s *Server) checkIssuesReady(agentName string, agent fleet.Agent) error {
@@ -51,7 +51,7 @@ func (s *Server) issuesToken(ctx context.Context, agent fleet.Agent, repo string
 
 // listPriorFindings lists the currently open managed issues for repo and
 // auditPath using the agent's host-only issuesIdentity.
-func (s *Server) listPriorFindings(ctx context.Context, agentName string, agent fleet.Agent, repo, auditPath string) ([]findings.Finding, error) {
+func (s *Server) listPriorFindings(ctx context.Context, agentName string, agent fleet.Agent, repo, auditPath string) ([]githubpaths.Finding, error) {
 	if err := s.checkIssuesReady(agentName, agent); err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func (s *Server) listPriorFindings(ctx context.Context, agentName string, agent 
 	if err != nil {
 		return nil, err
 	}
-	prior := make([]findings.Finding, 0, len(open))
+	prior := make([]githubpaths.Finding, 0, len(open))
 	for _, of := range open {
 		prior = append(prior, of.Finding)
 	}
@@ -87,7 +87,7 @@ func (s *Server) openFindings(p *preparedRun) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := findings.WritePrior(dir, p.pathWork.Prior); err != nil {
+	if err := githubpaths.WritePriorFindings(dir, p.pathWork.Prior); err != nil {
 		_ = os.RemoveAll(dir)
 		return "", err
 	}
@@ -111,12 +111,12 @@ func (s *Server) finishPathAudit(ctx context.Context, p *preparedRun, findingsDi
 }
 
 func (s *Server) reconcileFindings(ctx context.Context, p *preparedRun, dir, guestToken string) error {
-	latest, err := findings.ReadFile(dir)
+	latest, err := githubpaths.ReadFindings(dir)
 	if err != nil {
 		return err
 	}
 	if latest == nil {
-		return fmt.Errorf("%s was not written", findings.FileName)
+		return fmt.Errorf("%s was not written", githubpaths.FindingsFileName)
 	}
 	if findingsContainSecret(latest, guestToken) {
 		return errors.New("findings contain the run's GitHub token")
@@ -139,7 +139,7 @@ func (s *Server) reconcileFindings(ctx context.Context, p *preparedRun, dir, gue
 		labels = p.agent.Issues.Labels
 	}
 
-	res, err := s.findingsReconciler().Reconcile(rctx, findings.ReconcileOptions{
+	res, err := s.findingsReconciler().Reconcile(rctx, githubpaths.ReconcileOptions{
 		Token:         tok,
 		Repo:          p.repo,
 		Identity:      p.record.Agent,
@@ -170,7 +170,7 @@ func hasGuestToken(text, token string) bool {
 	return strings.Contains(text, token)
 }
 
-func findingsContainSecret(list []findings.Finding, secret string) bool {
+func findingsContainSecret(list []githubpaths.Finding, secret string) bool {
 	for _, f := range list {
 		if hasGuestToken(f.Title, secret) || hasGuestToken(f.Body, secret) || hasGuestToken(f.Path, secret) {
 			return true

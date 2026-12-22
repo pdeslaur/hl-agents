@@ -7,13 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/question"
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -109,7 +108,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		Label:    "issue-1",
 		prompt:   "Do the work.",
 		issue:    1,
-		pathWork: &reconcile.PathWork{Path: "internal/a", TreeSHA: "sha-a"},
+		pathWork: &githubpaths.Work{Path: "internal/a", TreeSHA: "sha-a"},
 	})
 	if err != nil {
 		t.Fatalf("prepare: %v", err)
@@ -131,7 +130,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		"/var/lib/hl-agents/oauth/claude.json:/root/.claude/.credentials.json:ro,z",
 		":" + usage.GuestDir + ":z",
 		":" + askquestion.GuestDir + ":Z",
-		":" + findings.GuestDir + ":Z",
+		":" + githubpaths.FindingsGuestDir + ":Z",
 		"/opt/hl-agents/bin/hl-agentd:" + tool.Binary + ":ro",
 		":" + runner.FinishGuestDir + ":Z",
 		":/root/.claude/projects:Z",
@@ -146,7 +145,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 			t.Errorf("mount[%d] = %q, want suffix %q", i, volumes[i], want)
 		}
 	}
-	envVar := findings.EnvVar + "=" + findings.GuestFile
+	envVar := githubpaths.FindingsEnvVar + "=" + githubpaths.FindingsGuestFile
 	if slices.Contains(newArgs, envVar) {
 		t.Errorf("expected %q in --env-file rather than argv: %v", envVar, newArgs)
 	}
