@@ -86,7 +86,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}).
 
    This gives the agent every skill in `skills/`. To give it only one, narrow the glob, such as `skills/issue-format/*`.
 
-   For `agy`, set `cli: "agy"` and `command: ["agy", "-p"]`, and change `image` and `oauth` as in [Run the agent with `agy`]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). `skills` stays the same.
+   For `agy`, set `cli: "agy"` and `command: ["agy", "-p"]`, and change `image` and `oauth` as in [Use agy]({{< relref "/guides/use-agy" >}}). `skills` stays the same.
 
 3. Check the spec and apply the host:
 

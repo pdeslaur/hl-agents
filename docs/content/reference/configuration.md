@@ -132,7 +132,7 @@ A CLI that an agent can run, and the settings that depend on it. Only `image` is
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image](#images) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
-| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/github-issues#run-the-agent-with-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, its `command` must not pass `--settings` when `questionIdentity` is set, and its `usageLimit` must use plan `"google"`. |
+| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/use-agy" >}}). It sets how `hl-agentd` passes it the prompt, `model`, the usage report and the question instructions, and the default `transcriptPath`. `hl check` fails if you set something that `cli` can't do. `"agy"` needs a `command` that ends with `-p`, its `command` must not pass `--settings` when `questionIdentity` is set, and its `usageLimit` must use plan `"google"`. |
 | `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run with this CLI. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop using this CLI for new runs once its model subscription is used beyond a percentage. Required for every entry of `clis` but the last. |
@@ -217,12 +217,29 @@ To load skills from files, see [Add skills]({{< relref "/guides/add-skills" >}})
 
 ## `#UsageLimit`
 
-How much of a model subscription can be used before the agent stops starting runs on it. See [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) for how the limit works, and [Schedules and Quotas]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) for how each plan is measured.
+How much of a model subscription can be used before the agent stops starting runs on it. See [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) for how the limit works, and [Keep part of your subscription]({{< relref "/guides/keep-part-of-your-subscription" >}}) to set one up.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `plan` | `"claude"` or `"google"` | *required* | The subscription the CLI runs on. `"claude"` needs `cli: "claude"`, and each run reports the plan's usage. `"google"` needs `cli: "agy"`, and `hl-agentd` checks the plan's usage in a short microVM before each run that gets to this entry of `clis`. |
 | `maxPercent` | int, 1 to 100 | *required* | No run starts on the plan once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
+
+### How usage is measured
+
+| Plan | Limits | How `hl-agentd` gets the usage |
+|---|---|---|
+| `"claude"` | 5-hour and 7-day | Each interactive run saves it from Claude Code's status line, after the first response |
+| `"google"` | 5-hour and weekly, for the quota group of `model` | A check before each run, in a microVM of its own |
+
+**Agents with the same plan share its usage.** Each can have its own `maxPercent`. The two plans are separate, so a full Google plan never holds back a Claude agent, or the other way round.
+
+**A Claude agent must run without `-p`.** `hl-agentd` sets the status line with a `--settings` argument at the end of the command, and Claude Code doesn't run it with `-p`. `hl check` doesn't report this.
+
+**The Google check runs `agy usage --json`.** Its microVM gets the agent's `image`, its `oauth` file and the proxy, but no clone, prompt or GitHub token. It needs `sh` in the image, and runs the first word of `command` as `agy`.
+
+**Each `agy` agent is checked against its model's quota group.** One group is for Gemini models and one is for Claude and GPT models, so a full Gemini group doesn't hold back a Claude model on `agy`. Without `model`, every group applies and the fullest one decides.
+
+**Without a usage report, runs aren't limited.** If the Google check fails or takes more than two minutes, `hl-agentd` logs it and starts the run.
 
 ## `#OAuthMount`
 
