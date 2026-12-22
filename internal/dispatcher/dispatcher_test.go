@@ -38,6 +38,27 @@ func (f *fakeRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRe
 	return f.result, f.err
 }
 
+// mountAt returns the mount targeting guestPath in req, if any.
+func mountAt(req runner.RunRequest, guestPath string) (runner.Mount, bool) {
+	for _, m := range req.Mounts {
+		if m.GuestPath == guestPath {
+			return m, true
+		}
+	}
+	return runner.Mount{}, false
+}
+
+// mountsNamed returns all mounts in req with the given name.
+func mountsNamed(req runner.RunRequest, name string) []runner.Mount {
+	var out []runner.Mount
+	for _, m := range req.Mounts {
+		if m.Name == name {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func TestDispatchQuotaAndValidation(t *testing.T) {
 	dir := t.TempDir()
 	qs, err := quota.Open(filepath.Join(dir, "quota.json"))
@@ -420,6 +441,9 @@ func TestDispatchCloseAfter(t *testing.T) {
 	var finishDir string
 	fr.run = func(req runner.RunRequest) {
 		finishDir = req.FinishDir
+		if m, ok := mountAt(req, runner.FinishGuestDir); !ok || m.HostPath != req.FinishDir || m.ReadOnly || m.Relabel != runner.RelabelPrivate {
+			t.Errorf("finish mount = %+v (ok=%v), want %q private rw", m, ok, req.FinishDir)
+		}
 		if st, err := os.Stat(req.FinishDir); err != nil || !st.IsDir() || st.Mode().Perm() != 0o700 {
 			t.Errorf("finish folder %q: %v", req.FinishDir, err)
 		}
@@ -451,6 +475,9 @@ func TestDispatchCloseAfter(t *testing.T) {
 	if fr.lastReq.CloseAfter != 5*time.Minute || fr.lastReq.FinishDir == "" {
 		t.Errorf("request = %+v", fr.lastReq)
 	}
+	if _, ok := mountAt(fr.lastReq, runner.FinishGuestDir); !ok {
+		t.Errorf("custom closeAfter missing finish mount: %+v", fr.lastReq.Mounts)
+	}
 
 	// Closing turned off: nothing to report to, and the command is left alone.
 	fr.result = runner.RunResult{ExitCode: 1}
@@ -458,7 +485,7 @@ func TestDispatchCloseAfter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fr.lastReq.FinishDir != "" || fr.lastReq.CloseAfter != 0 || !slices.Equal(fr.lastReq.Command, []string{"claude"}) {
+	if _, ok := mountAt(fr.lastReq, runner.FinishGuestDir); ok || fr.lastReq.FinishDir != "" || fr.lastReq.CloseAfter != 0 || !slices.Equal(fr.lastReq.Command, []string{"claude"}) {
 		t.Errorf("request with closing off = %+v", fr.lastReq)
 	}
 	if rec.Status != "failed" {

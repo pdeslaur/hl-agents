@@ -15,7 +15,7 @@ import (
 type runFiles struct {
 	// dir holds the files written for the run. The run removes it once it's over.
 	dir    string
-	mounts []runner.FileMount
+	mounts []runner.Mount
 }
 
 // openGuestFiles writes the files p's CLI asks for to a folder of their own,
@@ -42,7 +42,7 @@ func (s *Server) openGuestFiles(p *preparedRun, opts harness.Options) (*runFiles
 		return nil, err
 	}
 	guestPaths := slices.Sorted(maps.Keys(files))
-	mounts := make([]runner.FileMount, 0, len(guestPaths))
+	mounts := make([]runner.Mount, 0, len(guestPaths))
 	for i, guestPath := range guestPaths {
 		hostPath := filepath.Join(dir, fmt.Sprintf("%d", i))
 		// Readable by any user in the guest; dir itself stays private.
@@ -50,15 +50,18 @@ func (s *Server) openGuestFiles(p *preparedRun, opts harness.Options) (*runFiles
 			os.RemoveAll(dir)
 			return nil, err
 		}
-		mounts = append(mounts, runner.FileMount{
+		mounts = append(mounts, runner.Mount{
+			Name:      "file",
 			HostPath:  hostPath,
 			GuestPath: guestPath,
+			ReadOnly:  true,
+			Relabel:   runner.RelabelPrivate,
 		})
 	}
 	return &runFiles{dir: dir, mounts: mounts}, nil
 }
 
-func (r *runFiles) fileMounts() []runner.FileMount {
+func (r *runFiles) fileMounts() []runner.Mount {
 	if r == nil {
 		return nil
 	}

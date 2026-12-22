@@ -38,15 +38,18 @@ func (s *Server) openSkills(p *preparedRun) (*runSkills, error) {
 
 // mounts mounts each skill's folder at its own folder in the guest, so skills
 // already in the image keep working.
-func (r *runSkills) mounts() []runner.SkillMount {
+func (r *runSkills) mounts() []runner.Mount {
 	if r == nil {
 		return nil
 	}
-	out := make([]runner.SkillMount, 0, len(r.names))
+	out := make([]runner.Mount, 0, len(r.names))
 	for _, name := range r.names {
-		out = append(out, runner.SkillMount{
-			HostDir:   filepath.Join(r.dir, name),
+		out = append(out, runner.Mount{
+			Name:      "skill folder",
+			HostPath:  filepath.Join(r.dir, name),
 			GuestPath: path.Join(r.guestPath, name),
+			ReadOnly:  true,
+			Relabel:   runner.RelabelPrivate,
 		})
 	}
 	return out

@@ -145,7 +145,11 @@ func TestInteractiveResume(t *testing.T) {
 	if err := os.WriteFile(draft, []byte("wip"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	chat := filepath.Join(first.Transcripts.HostDir, "-work")
+	firstTr, ok := mountAt(first, "/root/.claude/projects")
+	if !ok {
+		t.Fatalf("first run missing transcript mount: %+v", first.Mounts)
+	}
+	chat := filepath.Join(firstTr.HostPath, "-work")
 	if err := os.Mkdir(chat, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -165,8 +169,9 @@ func TestInteractiveResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := r.last()
-	if back.SessionID != "session:2" || second.WorkDir != first.WorkDir || second.Transcripts.HostDir != first.Transcripts.HostDir {
-		t.Errorf("resumed %+v in %s with %s", back, second.WorkDir, second.Transcripts.HostDir)
+	secondTr, ok := mountAt(second, "/root/.claude/projects")
+	if !ok || back.SessionID != "session:2" || second.WorkDir != first.WorkDir || secondTr.HostPath != firstTr.HostPath {
+		t.Errorf("resumed %+v in %s with %+v", back, second.WorkDir, secondTr)
 	}
 	if second.ContainerName == first.ContainerName {
 		t.Errorf("both runs have container %s", first.ContainerName)

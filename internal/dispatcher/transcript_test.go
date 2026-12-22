@@ -23,14 +23,15 @@ type statRunner struct {
 
 func (r *statRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunResult, error) {
 	r.reqs = append(r.reqs, req)
-	if req.Transcripts != nil {
-		st, err := os.Lstat(req.Transcripts.HostDir)
+	if ms := mountsNamed(req, "transcript folder"); len(ms) == 1 {
+		m := ms[0]
+		st, err := os.Lstat(m.HostPath)
 		if err != nil || !st.IsDir() || st.Mode().Perm() != 0o700 {
 			r.t.Errorf("transcript folder during run: %v, %v", st, err)
 		}
 		// What a guest can do to the folder mounted in it.
-		_ = os.Chmod(req.Transcripts.HostDir, 0o777)
-		_ = os.WriteFile(filepath.Join(req.Transcripts.HostDir, "session.jsonl"), []byte("{}\n"), 0o644)
+		_ = os.Chmod(m.HostPath, 0o777)
+		_ = os.WriteFile(filepath.Join(m.HostPath, "session.jsonl"), []byte("{}\n"), 0o644)
 	}
 	return runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: r.exit}, nil
 }
@@ -74,9 +75,9 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 			t.Errorf("run %d transcriptDir = %q, want under %s", i, rec.TranscriptDir, agentDir)
 		}
 		req := fr.reqs[i]
-		want := runner.TranscriptMount{HostDir: rec.TranscriptDir, GuestPath: "/root/.claude/projects"}
-		if req.Transcripts == nil || *req.Transcripts != want {
-			t.Errorf("run %d transcripts = %+v, want %+v", i, req.Transcripts, want)
+		want := runner.Mount{Name: "transcript folder", HostPath: rec.TranscriptDir, GuestPath: "/root/.claude/projects", Relabel: runner.RelabelPrivate}
+		if got, ok := mountAt(req, "/root/.claude/projects"); !ok || got != want {
+			t.Errorf("run %d transcripts = %+v (ok=%v), want %+v", i, got, ok, want)
 		}
 		if rec.ContainerName == "" || req.ContainerName != rec.ContainerName {
 			t.Errorf("run %d container name = %q, record has %q", i, req.ContainerName, rec.ContainerName)
@@ -104,8 +105,8 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := fr.reqs[len(fr.reqs)-1]
-	if last.Transcripts.GuestPath != "/home/agent/.sessions" || last.Transcripts.HostDir != rec.TranscriptDir {
-		t.Errorf("transcripts = %+v", last.Transcripts)
+	if got, ok := mountAt(last, "/home/agent/.sessions"); !ok || got.HostPath != rec.TranscriptDir {
+		t.Errorf("transcripts = %+v (ok=%v)", got, ok)
 	}
 }
 
@@ -168,7 +169,7 @@ func TestNoTranscriptsWithoutStateDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.TranscriptDir != "" || fr.reqs[0].Transcripts != nil {
+	if rec.TranscriptDir != "" || len(mountsNamed(fr.reqs[0], "transcript folder")) != 0 {
 		t.Errorf("transcripts without a state dir: %+v, %+v", rec, fr.reqs[0])
 	}
 }

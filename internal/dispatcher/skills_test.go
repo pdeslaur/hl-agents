@@ -35,15 +35,18 @@ func TestDispatchSkills(t *testing.T) {
 	var seen map[string]map[string]string
 	fr := &fakeRunner{run: func(req runner.RunRequest) {
 		seen = map[string]map[string]string{}
-		for _, m := range req.Skills {
-			entries, err := os.ReadDir(m.HostDir)
+		for _, m := range mountsNamed(req, "skill folder") {
+			if !m.ReadOnly || m.Relabel != runner.RelabelPrivate {
+				t.Errorf("skill mount %+v, want read-only private", m)
+			}
+			entries, err := os.ReadDir(m.HostPath)
 			if err != nil {
-				t.Errorf("read skill folder %s: %v", m.HostDir, err)
+				t.Errorf("read skill folder %s: %v", m.HostPath, err)
 				continue
 			}
 			files := map[string]string{}
 			for _, e := range entries {
-				raw, _ := os.ReadFile(filepath.Join(m.HostDir, e.Name()))
+				raw, _ := os.ReadFile(filepath.Join(m.HostPath, e.Name()))
 				files[e.Name()] = string(raw)
 			}
 			seen[m.GuestPath] = files
@@ -61,9 +64,9 @@ func TestDispatchSkills(t *testing.T) {
 		t.Errorf("skills seen by the run = %v, want only triage's issue and pr", seen)
 	}
 	// The run's copy is removed once it's over.
-	for _, m := range fr.lastReq.Skills {
-		if _, err := os.Stat(m.HostDir); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("skill folder %s left after the run: %v", m.HostDir, err)
+	for _, m := range mountsNamed(fr.lastReq, "skill folder") {
+		if _, err := os.Stat(m.HostPath); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("skill folder %s left after the run: %v", m.HostPath, err)
 		}
 	}
 
@@ -81,8 +84,8 @@ func TestDispatchSkills(t *testing.T) {
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "plain"}); err != nil {
 		t.Fatal(err)
 	}
-	if fr.lastReq.Skills != nil {
-		t.Errorf("skills of an agent without any = %v, want none", fr.lastReq.Skills)
+	if skills := mountsNamed(fr.lastReq, "skill folder"); len(skills) != 0 {
+		t.Errorf("skills of an agent without any = %v, want none", skills)
 	}
 
 	// A skill without SKILL.md is refused before the run.

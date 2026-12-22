@@ -229,9 +229,9 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		run: func(req runner.RunRequest) {
 			gotPrompt = req.Command[2]
 			gotExtraEnv = req.ExtraEnv
-			gotFindingsDir = req.FindingsDir
-			if req.FindingsDir != "" {
-				gotPriorJSON, _ = os.ReadFile(filepath.Join(req.FindingsDir, findings.PriorFileName))
+			if m, ok := mountAt(req, findings.GuestDir); ok {
+				gotFindingsDir = m.HostPath
+				gotPriorJSON, _ = os.ReadFile(filepath.Join(m.HostPath, findings.PriorFileName))
 				// Agent writes updated + new finding (omitting stale-finding).
 				out := `{
 					"findings": [
@@ -239,7 +239,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 						{"id": "new-finding", "title": "New leak", "body": "Details here.", "path": "internal/dispatcher"}
 					]
 				}`
-				_ = os.WriteFile(filepath.Join(req.FindingsDir, findings.FileName), []byte(out), 0o644)
+				_ = os.WriteFile(filepath.Join(m.HostPath, findings.FileName), []byte(out), 0o644)
 			}
 		},
 	}
@@ -436,8 +436,8 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 			fr := &fakeRunner{
 				result: runner.RunResult{SessionID: "s1", BlockID: "b1", ExitCode: tc.exitCode},
 				run: func(req runner.RunRequest) {
-					if req.FindingsDir != "" {
-						tc.write(req.FindingsDir)
+					if m, ok := mountAt(req, findings.GuestDir); ok {
+						tc.write(m.HostPath)
 					}
 				},
 			}
@@ -519,7 +519,9 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 		result: runner.RunResult{SessionID: "s1", BlockID: "b1", ExitCode: 0},
 		run: func(req runner.RunRequest) {
 			gotExtraEnv = req.ExtraEnv
-			_ = os.WriteFile(filepath.Join(req.FindingsDir, findings.FileName), []byte(`{"findings":[]}`), 0o644)
+			if m, ok := mountAt(req, findings.GuestDir); ok {
+				_ = os.WriteFile(filepath.Join(m.HostPath, findings.FileName), []byte(`{"findings":[]}`), 0o644)
+			}
 		},
 	}
 
@@ -568,8 +570,8 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 	if err != nil || rec == nil || rec.Status != "succeeded" {
 		t.Fatalf("Reconcile: rec=%+v err=%v", rec, err)
 	}
-	if len(gotExtraEnv) != 0 {
-		t.Fatalf("expected empty guest ExtraEnv when stsIdentity is unset, got %v", gotExtraEnv)
+	if len(gotExtraEnv) != 1 || gotExtraEnv[findings.EnvVar] != findings.GuestFile {
+		t.Fatalf("expected only %s in guest ExtraEnv when stsIdentity is unset, got %v", findings.EnvVar, gotExtraEnv)
 	}
 	st, err := reconcile.OpenPathStore(PathsFile(stateDir, "auditor"))
 	if err != nil {

@@ -44,7 +44,10 @@ func TestDispatchGuestFiles(t *testing.T) {
 	fr := &fakeRunner{run: func(req runner.RunRequest) {
 		seen = map[string]string{}
 		hostPaths = nil
-		for _, m := range req.Files {
+		for _, m := range mountsNamed(req, "file") {
+			if !m.ReadOnly || m.Relabel != runner.RelabelPrivate {
+				t.Errorf("guest file mount %+v, want read-only private", m)
+			}
 			if strings.HasPrefix(m.HostPath, workDir) {
 				t.Errorf("guest file %s lives inside WorkDir %s", m.HostPath, workDir)
 			}
@@ -126,7 +129,7 @@ func TestDispatchGuestFiles(t *testing.T) {
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "worker", Label: "run-plain"}); err != nil {
 		t.Fatal(err)
 	}
-	if fr.lastReq.Files != nil {
-		t.Errorf("Files for standard CLI = %v, want nil", fr.lastReq.Files)
+	if files := mountsNamed(fr.lastReq, "file"); len(files) != 0 {
+		t.Errorf("Files for standard CLI = %v, want none", files)
 	}
 }

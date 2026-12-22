@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -17,7 +18,6 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
-	"github.com/pdeslaur/hl-agents/internal/finish"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/question"
@@ -730,14 +730,14 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 }
 
 // closeAfter parses an agent's closeAfter: zero for "off", and
-// finish.DefaultWait when it's empty or not a positive duration.
+// runner.DefaultCloseAfter when it's empty or not a positive duration.
 func closeAfter(v string) time.Duration {
 	if v == "off" {
 		return 0
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil || d <= 0 {
-		return finish.DefaultWait
+		return runner.DefaultCloseAfter
 	}
 	return d
 }
@@ -755,13 +755,18 @@ func (s *Server) proxyURL(agent string) string {
 }
 
 // oauthMount is agent's sign-in token mount, nil when it has none.
-func oauthMount(agent fleet.Agent) *runner.OAuthMount {
-	if agent.OAuth == nil {
+func oauthMount(agent fleet.Agent) *runner.Mount {
+	if agent.OAuth == nil || agent.OAuth.HostPath == "" || agent.OAuth.GuestPath == "" {
 		return nil
 	}
-	return &runner.OAuthMount{
-		HostPath:  agent.OAuth.HostPath,
-		GuestPath: agent.OAuth.GuestPath,
+	// Shared label: microVMs of the same agent mount the file at the same
+	// time, so a private one would be taken from under the others.
+	return &runner.Mount{
+		Name:      "sign-in file",
+		HostPath:  path.Clean(agent.OAuth.HostPath),
+		GuestPath: path.Clean(agent.OAuth.GuestPath),
+		ReadOnly:  true,
+		Relabel:   runner.RelabelShared,
 	}
 }
 
@@ -945,7 +950,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	}
 	if finishDir != "" {
 		defer os.RemoveAll(finishDir)
-		opts.FinishFile = finish.GuestFile
+		opts.FinishFile = runner.FinishGuestFile
 	}
 
 	skills, err := s.openSkills(p)
@@ -1001,29 +1006,81 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		}()
 	}
 
+	var mounts []runner.Mount
+	if oauth != nil {
+		mounts = append(mounts, *oauth)
+	}
+	if usageDir != "" {
+		mounts = append(mounts, runner.Mount{
+			Name:      "usage folder",
+			HostPath:  usageDir,
+			GuestPath: usage.GuestDir,
+			Relabel:   runner.RelabelShared,
+		})
+	}
+	if questionDir != "" {
+		mounts = append(mounts, runner.Mount{
+			Name:      "question folder",
+			HostPath:  questionDir,
+			GuestPath: question.GuestDir,
+			Relabel:   runner.RelabelPrivate,
+		})
+		if extraEnv == nil {
+			extraEnv = map[string]string{}
+		}
+		extraEnv[question.EnvVar] = question.GuestFile
+	}
+	if findingsDir != "" {
+		mounts = append(mounts, runner.Mount{
+			Name:      "findings folder",
+			HostPath:  findingsDir,
+			GuestPath: findings.GuestDir,
+			Relabel:   runner.RelabelPrivate,
+		})
+		if extraEnv == nil {
+			extraEnv = map[string]string{}
+		}
+		extraEnv[findings.EnvVar] = findings.GuestFile
+	}
+	if toolBinary != "" {
+		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
+		// at the same time.
+		mounts = append(mounts, runner.Mount{
+			Name:      "question tool",
+			HostPath:  toolBinary,
+			GuestPath: question.ToolBinary,
+			ReadOnly:  true,
+			Relabel:   runner.RelabelNone,
+		})
+	}
+	if finishDir != "" {
+		mounts = append(mounts, runner.Mount{
+			Name:      "finish folder",
+			HostPath:  finishDir,
+			GuestPath: runner.FinishGuestDir,
+			Relabel:   runner.RelabelPrivate,
+		})
+	}
+	if transcripts != nil {
+		mounts = append(mounts, *transcripts)
+	}
+	mounts = append(mounts, skills.mounts()...)
+	mounts = append(mounts, guestFiles.fileMounts()...)
+
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
-		Label:    p.label,
-		Image:    p.agent.Image,
-		Command:  command,
-		WorkDir:  workDir,
-		Network:  s.Config.Network,
-		ProxyURL: proxyURL,
-		TTL:      p.ttl,
-		KeepOpen: p.agent.KeepOpen,
-		OAuth:    oauth,
-		UsageDir: usageDir,
-		ExtraEnv: extraEnv,
-
-		QuestionDir: questionDir,
-		FindingsDir: findingsDir,
-		ToolBinary:  toolBinary,
-		FinishDir:   finishDir,
-		CloseAfter:  p.closeAfter,
-		Close:       asked,
-
-		Transcripts:   transcripts,
-		Skills:        skills.mounts(),
-		Files:         guestFiles.fileMounts(),
+		Label:         p.label,
+		Image:         p.agent.Image,
+		Command:       command,
+		WorkDir:       workDir,
+		Network:       s.Config.Network,
+		ProxyURL:      proxyURL,
+		TTL:           p.ttl,
+		KeepOpen:      p.agent.KeepOpen,
+		Mounts:        mounts,
+		ExtraEnv:      extraEnv,
+		FinishDir:     finishDir,
+		CloseAfter:    p.closeAfter,
+		Close:         asked,
 		ContainerName: p.record.ContainerName,
 		OnStart:       func(sessionID, blockID string) { s.sessionOpened(ctx, p, sessionID, blockID) },
 	})

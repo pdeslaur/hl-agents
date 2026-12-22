@@ -209,14 +209,14 @@ func (r *askRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRes
 	if onRun != nil {
 		onRun(req)
 	}
-	if req.QuestionDir != "" {
+	if m, ok := mountAt(req, question.GuestDir); ok {
 		switch {
 		case write != nil:
-			if err := write(req.QuestionDir); err != nil {
+			if err := write(m.HostPath); err != nil {
 				return runner.RunResult{}, err
 			}
 		case ask != "":
-			if err := os.WriteFile(filepath.Join(req.QuestionDir, question.FileName), []byte(ask), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(m.HostPath, question.FileName), []byte(ask), 0o644); err != nil {
 				return runner.RunResult{}, err
 			}
 		}
@@ -336,13 +336,17 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if strings.Contains(fmt.Sprint(req), "tok-asker") {
 		t.Error("the run request carries the questionIdentity token")
 	}
-	if req.QuestionDir == "" {
+	qMount, ok := mountAt(req, question.GuestDir)
+	if !ok {
 		t.Fatal("no question folder mounted")
+	}
+	if req.ExtraEnv[question.EnvVar] != question.GuestFile {
+		t.Errorf("%s = %q, want %q", question.EnvVar, req.ExtraEnv[question.EnvVar], question.GuestFile)
 	}
 	// The agent asks with the tool hl-agentd's binary serves in the guest,
 	// and learns when to ask from its system prompt, not its prompt.
-	if req.ToolBinary != "/opt/hl-agents/bin/hl-agentd" {
-		t.Errorf("tool binary = %q", req.ToolBinary)
+	if tool, ok := mountAt(req, question.ToolBinary); !ok || tool.HostPath != "/opt/hl-agents/bin/hl-agentd" || !tool.ReadOnly || tool.Relabel != runner.RelabelNone {
+		t.Errorf("tool binary mount = %+v (ok=%v)", tool, ok)
 	}
 	if n := len(req.Command); n < 3 || !strings.HasPrefix(req.Command[n-3], "--mcp-config=") ||
 		req.Command[n-2] != "--append-system-prompt" || req.Command[n-1] != question.Instructions {
@@ -351,7 +355,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if !strings.HasPrefix(req.Command[0], "Work on #42.") {
 		t.Errorf("prompt isn't first: %q", req.Command)
 	}
-	if _, err := os.Lstat(req.QuestionDir); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(qMount.HostPath); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("question folder kept after the run: %v", err)
 	}
 
@@ -691,7 +695,10 @@ func TestQuestionsOff(t *testing.T) {
 				srv.ToolBinary = ""
 			}
 			reconcileOnce(t, srv)
-			if runs := r.runs(); len(runs) != 1 || runs[0].QuestionDir != "" || runs[0].ToolBinary != "" ||
+			runs := r.runs()
+			_, hasQ := mountAt(runs[0], question.GuestDir)
+			_, hasTool := mountAt(runs[0], question.ToolBinary)
+			if len(runs) != 1 || hasQ || hasTool ||
 				slices.Contains(runs[0].Command, "--append-system-prompt") || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
 				t.Fatalf("runs = %+v, want one without a question folder, tool or instructions", runs)
 			}
@@ -708,7 +715,10 @@ func TestQuestionsOff(t *testing.T) {
 		if _, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "worker", Label: "issue-42"}); err != nil {
 			t.Fatal(err)
 		}
-		if runs := r.runs(); runs[0].QuestionDir != "" || runs[0].ToolBinary != "" || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
+		runs := r.runs()
+		_, hasQ := mountAt(runs[0], question.GuestDir)
+		_, hasTool := mountAt(runs[0], question.ToolBinary)
+		if hasQ || hasTool || slices.ContainsFunc(runs[0].Command, isMCPConfig) {
 			t.Fatal("a run without an issue got a question folder or tool")
 		}
 	})
@@ -878,15 +888,13 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	r := &askRunner{
 		write: writeJSON(optionsJSON, ""),
 		onRun: func(req runner.RunRequest) {
-			for _, m := range req.Files {
-				if m.GuestPath == "/root/.gemini/config/mcp_config.json" {
-					raw, err := os.ReadFile(m.HostPath)
-					if err != nil {
-						t.Errorf("read mounted mcp_config.json: %v", err)
-						return
-					}
-					seenMCP = string(raw)
+			if m, ok := mountAt(req, "/root/.gemini/config/mcp_config.json"); ok {
+				raw, err := os.ReadFile(m.HostPath)
+				if err != nil {
+					t.Errorf("read mounted mcp_config.json: %v", err)
+					return
 				}
+				seenMCP = string(raw)
 			}
 		},
 	}
@@ -897,8 +905,8 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 	}
 
 	req := r.runs()[0]
-	if req.ToolBinary != "/opt/hl-agents/bin/hl-agentd" {
-		t.Errorf("tool binary = %q", req.ToolBinary)
+	if tool, ok := mountAt(req, question.ToolBinary); !ok || tool.HostPath != "/opt/hl-agents/bin/hl-agentd" {
+		t.Errorf("tool binary mount = %+v (ok=%v)", tool, ok)
 	}
 	if req.Close == nil {
 		t.Error("Close channel is nil, want host-side close on question")

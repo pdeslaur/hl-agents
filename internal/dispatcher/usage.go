@@ -81,6 +81,17 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 		program = command[0]
 	}
 
+	var mounts []runner.Mount
+	if oauth := oauthMount(agent); oauth != nil {
+		mounts = append(mounts, *oauth)
+	}
+	mounts = append(mounts, runner.Mount{
+		Name:      "usage folder",
+		HostPath:  dir,
+		GuestPath: usage.GuestDir,
+		Relabel:   runner.RelabelShared,
+	})
+
 	ctx, cancel := context.WithTimeout(ctx, usageCheckTimeout)
 	defer cancel()
 	res, err := s.Runner.Run(ctx, runner.RunRequest{
@@ -91,8 +102,7 @@ func (s *Server) checkGoogleUsage(ctx context.Context, name string, agent fleet.
 		Network:         s.Config.Network,
 		ProxyURL:        s.proxyURL(name),
 		TTL:             usageCheckTimeout,
-		OAuth:           oauthMount(agent),
-		UsageDir:        dir,
+		Mounts:          mounts,
 		ContainerName:   transcript.ContainerName(name, transcript.NewRun("", name, "usage", time.Now())),
 	})
 	if err != nil {
