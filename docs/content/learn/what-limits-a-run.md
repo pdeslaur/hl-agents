@@ -52,7 +52,7 @@ By default, there is no [`usageLimit`]({{< relref "/reference/configuration#usag
 
 **The limit rises as each reset gets closer.** What you keep (`100 - maxPercent`) shrinks evenly across each window, because anything left at the reset is lost. With `maxPercent: 60`, agents can use 60% of a 5-hour limit right after it resets, 80% halfway through and up to 95% near the end (unless `maxPercent` is higher). A run already in progress isn't stopped.
 
-See [Schedules and Quotas]({{< relref "/guides/schedules-and-quotas#usage-limit" >}}) to set up a Claude or Google usage limit.
+See [Keep part of your subscription]({{< relref "/guides/keep-part-of-your-subscription" >}}) to set up a Claude or Google usage limit.
 
 ## Time limit
 

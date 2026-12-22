@@ -17,6 +17,7 @@
 /guides/github-tokens/
 /guides/install-hl-agents/
 /guides/interactive-runs/
+/guides/keep-part-of-your-subscription/
 /guides/let-an-agent-push/
 /guides/limit-network-access/
 /guides/questions/
@@ -27,6 +28,7 @@
 /guides/start-a-run-by-hand/
 /guides/stop-a-stuck-agent/
 /guides/transcripts/
+/guides/use-agy/
 /guides/watch-runs-in-rex/
 /guides/why-didnt-my-agent-run/
 /learn/
