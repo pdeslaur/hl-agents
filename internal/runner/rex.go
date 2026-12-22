@@ -16,17 +16,42 @@ import (
 	"time"
 
 	"github.com/chainguard-dev/clog"
-
-	"github.com/pdeslaur/hl-agents/internal/findings"
-	"github.com/pdeslaur/hl-agents/internal/finish"
-	"github.com/pdeslaur/hl-agents/internal/question"
-	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
-// OAuthMount specifies a host credential file mounted read-only into the guest.
-type OAuthMount struct {
+// Relabel chooses the SELinux mount label option Podman applies to a bind mount.
+type Relabel string
+
+const (
+	// RelabelNone leaves the host path's SELinux label unchanged.
+	RelabelNone Relabel = ""
+	// RelabelPrivate applies :Z, giving the mount a label private to this container.
+	RelabelPrivate Relabel = "Z"
+	// RelabelShared applies :z, allowing multiple containers to share the mount.
+	RelabelShared Relabel = "z"
+)
+
+// Mount is one host path bound into the microVM.
+type Mount struct {
+	// Name identifies the mount in validation errors (e.g. "question folder").
+	Name      string
 	HostPath  string
 	GuestPath string
+	ReadOnly  bool
+	Relabel   Relabel
+}
+
+func (m Mount) volumeArg() string {
+	var opts []string
+	if m.ReadOnly {
+		opts = append(opts, "ro")
+	}
+	if m.Relabel != RelabelNone {
+		opts = append(opts, string(m.Relabel))
+	}
+	if len(opts) == 0 {
+		return m.HostPath + ":" + m.GuestPath
+	}
+	return m.HostPath + ":" + m.GuestPath + ":" + strings.Join(opts, ",")
 }
 
 // RunRequest describes one ephemeral microVM execution.
@@ -42,34 +67,18 @@ type RunRequest struct {
 	ProxyURL        string
 	TTL             time.Duration
 	KeepOpen        bool
-	OAuth           *OAuthMount
-	// UsageDir is mounted at usage.GuestDir for the agent to report its usage.
-	UsageDir string
-	// QuestionDir is mounted at question.GuestDir for the agent to write its
-	// question to, and its path in the guest is set as question.EnvVar.
-	QuestionDir string
-	// FindingsDir is mounted at findings.GuestDir for an audit agent to read
-	// prior.json and write its findings to, and its path in the guest is set
-	// as findings.EnvVar.
-	FindingsDir string
-	// ToolBinary is mounted read-only at question.ToolBinary, to serve the
-	// question tool in the guest.
-	ToolBinary string
-	// FinishDir is mounted at finish.GuestDir for the agent's CLI to report
-	// that it's finished. The session is closed once it has stayed finished
-	// for CloseAfter. Neither closes anything when unset.
+	// Mounts are bound into the microVM in order, after WorkDir.
+	Mounts []Mount
+	// FinishDir is watched for FinishFileName to tell when the agent has
+	// finished. The session is closed once it has stayed finished for
+	// CloseAfter. Neither closes anything when unset. The caller also adds
+	// FinishDir's mount to Mounts.
 	FinishDir  string
 	CloseAfter time.Duration
 	// Close, when closed, closes the session at the next check, without
 	// waiting for CloseAfter: the run has nothing left to do, such as once
 	// its agent has asked its question. It's the host's, never the guest's.
 	Close <-chan struct{}
-	// Transcripts mounts the run's own transcript folder read-write.
-	Transcripts *TranscriptMount
-	// Skills mounts each skill's folder read-only.
-	Skills []SkillMount
-	// Files mounts each host file read-only at its guest path.
-	Files []FileMount
 	// ContainerName names the container, so its logs can be found after it's
 	// removed, and so Run can remove it once the session is gone. Podman picks
 	// a random name when it's empty, and Run then doesn't remove it.
@@ -77,25 +86,6 @@ type RunRequest struct {
 	ExtraEnv      map[string]string
 	// OnStart, when set, is called once the run's Rex session is open.
 	OnStart func(sessionID, blockID string)
-}
-
-// TranscriptMount mounts a host folder at the path the agent writes its
-// session transcripts to.
-type TranscriptMount struct {
-	HostDir   string
-	GuestPath string
-}
-
-// SkillMount mounts the host folder of one skill read-only at GuestPath.
-type SkillMount struct {
-	HostDir   string
-	GuestPath string
-}
-
-// FileMount mounts a host file read-only at GuestPath.
-type FileMount struct {
-	HostPath  string
-	GuestPath string
 }
 
 // RunResult is the outcome of a completed microVM run.
@@ -178,49 +168,25 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	if req.Image == "" {
 		return RunResult{}, notStarted(errors.New("run image is required"))
 	}
-	if req.QuestionDir != "" {
-		if err := checkMountPath(req.QuestionDir); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("question folder: %w", err))
+	if req.WorkDir != "" {
+		req.WorkDir = path.Clean(req.WorkDir)
+		if err := checkMountPath(req.WorkDir); err != nil {
+			return RunResult{}, notStarted(fmt.Errorf("work folder: %w", err))
 		}
 	}
-	if req.FindingsDir != "" {
-		if err := checkMountPath(req.FindingsDir); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("findings folder: %w", err))
+	for _, m := range req.Mounts {
+		name := m.Name
+		if name == "" {
+			name = "mount"
 		}
-	}
-	if req.ToolBinary != "" {
-		if err := checkMountPath(req.ToolBinary); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("question tool: %w", err))
+		if err := checkMountPath(m.HostPath); err != nil {
+			return RunResult{}, notStarted(fmt.Errorf("%s: %w", name, err))
 		}
-	}
-	if req.FinishDir != "" {
-		if err := checkMountPath(req.FinishDir); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("finish folder: %w", err))
+		if err := checkMountPath(m.GuestPath); err != nil {
+			return RunResult{}, notStarted(fmt.Errorf("%s guest path: %w", name, err))
 		}
-	}
-	if t := req.Transcripts; t != nil {
-		if err := checkMountPath(t.HostDir); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("transcript folder: %w", err))
-		}
-		if err := checkMountPath(t.GuestPath); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("transcript guest path: %w", err))
-		}
-	}
-
-	for _, s := range req.Skills {
-		if err := checkMountPath(s.HostDir); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("skill folder: %w", err))
-		}
-		if err := checkMountPath(s.GuestPath); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("skill guest path: %w", err))
-		}
-	}
-	for _, f := range req.Files {
-		if err := checkMountPath(f.HostPath); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("file host path: %w", err))
-		}
-		if err := checkMountPath(f.GuestPath); err != nil {
-			return RunResult{}, notStarted(fmt.Errorf("file guest path: %w", err))
+		if m.Relabel != RelabelNone && m.Relabel != RelabelPrivate && m.Relabel != RelabelShared {
+			return RunResult{}, notStarted(fmt.Errorf("%s: invalid relabel %q", name, m.Relabel))
 		}
 	}
 
@@ -382,9 +348,9 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 	if poll <= 0 {
 		poll = defaultPoll
 	}
-	var watch *finish.Watch
+	var watch *finishWatch
 	if req.FinishDir != "" && req.CloseAfter > 0 {
-		watch = &finish.Watch{Dir: req.FinishDir, Wait: req.CloseAfter}
+		watch = &finishWatch{dir: req.FinishDir, wait: req.CloseAfter}
 	}
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
@@ -394,7 +360,7 @@ func (r *RexKrunRunner) waitOrClose(ctx context.Context, execFn ExecFunc, waitAr
 			return w.code, false, w.err
 		case <-ticker.C:
 		}
-		if !closeNow(req.Close) && (watch == nil || !watch.Due(now())) {
+		if !closeNow(req.Close) && (watch == nil || !watch.due(now())) {
 			continue
 		}
 		if _, code, err := execFn(ctx, r.rexBin(), "kill", sessionID); err != nil {
@@ -453,39 +419,8 @@ func (r *RexKrunRunner) buildNewArgs(req RunRequest, envFile string) []string {
 	if req.WorkDir != "" {
 		args = append(args, "-v", req.WorkDir+":/work:Z")
 	}
-	if req.OAuth != nil && req.OAuth.HostPath != "" && req.OAuth.GuestPath != "" {
-		// Shared label: microVMs of the same agent mount the file at the
-		// same time, so a private one would be taken from under the others.
-		args = append(args, "-v", fmt.Sprintf("%s:%s:ro,z", req.OAuth.HostPath, req.OAuth.GuestPath))
-	}
-	if req.UsageDir != "" {
-		args = append(args, "-v", req.UsageDir+":"+usage.GuestDir+":z")
-	}
-	if req.QuestionDir != "" {
-		args = append(args, "-v", req.QuestionDir+":"+question.GuestDir+":Z", "-e", question.EnvVar+"="+question.GuestFile)
-	}
-	if req.FindingsDir != "" {
-		args = append(args, "-v", req.FindingsDir+":"+findings.GuestDir+":Z", "-e", findings.EnvVar+"="+findings.GuestFile)
-	}
-	if req.ToolBinary != "" {
-		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
-		// at the same time.
-		args = append(args, "-v", req.ToolBinary+":"+question.ToolBinary+":ro")
-	}
-	if req.FinishDir != "" {
-		args = append(args, "-v", req.FinishDir+":"+finish.GuestDir+":Z")
-	}
-	if t := req.Transcripts; t != nil {
-		// Z gives the folder a label private to this container.
-		args = append(args, "-v", t.HostDir+":"+t.GuestPath+":Z")
-	}
-	for _, s := range req.Skills {
-		// Read-only, so the agent can't change its own skills.
-		args = append(args, "-v", s.HostDir+":"+s.GuestPath+":ro,Z")
-	}
-	for _, f := range req.Files {
-		// Read-only, private to this container.
-		args = append(args, "-v", f.HostPath+":"+f.GuestPath+":ro,Z")
+	for _, m := range req.Mounts {
+		args = append(args, "-v", m.volumeArg())
 	}
 	if envFile != "" {
 		args = append(args, "--env-file", envFile)

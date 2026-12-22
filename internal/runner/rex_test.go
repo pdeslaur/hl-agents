@@ -11,16 +11,22 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/pdeslaur/hl-agents/internal/finish"
 )
 
 func TestRexKrunRunner(t *testing.T) {
 	var calls [][]string
+	var envContent string
 	r := &RexKrunRunner{
 		Exec: func(_ context.Context, name string, args ...string) ([]byte, int, error) {
 			calls = append(calls, append([]string{name}, args...))
 			if len(calls) == 1 {
+				if i := slices.Index(args, "--env-file"); i >= 0 {
+					b, err := os.ReadFile(args[i+1])
+					if err != nil {
+						t.Fatalf("read env file: %v", err)
+					}
+					envContent = string(b)
+				}
 				return []byte(`{"session_id":"session:abc","initial_windows":[{"window_id":"window:1","block_ids":["block:xyz"]}]}`), 0, nil
 			}
 			return []byte(`{"exit_code":42}`), 42, errors.New("exit status 42")
@@ -28,21 +34,51 @@ func TestRexKrunRunner(t *testing.T) {
 	}
 
 	res, err := r.Run(context.Background(), RunRequest{
-		Label:       "homelab-fix",
-		Image:       "ghcr.io/pdeslaur/agent-claude:latest",
-		Command:     []string{"claude"},
-		WorkDir:     "/var/lib/hl-agents/worktrees/run-1",
-		Network:     "hl-agents",
-		ProxyURL:    "http://hl-agentd-proxy:3128",
-		TTL:         15 * time.Minute,
-		KeepOpen:    true,
-		UsageDir:    "/var/lib/hl-agents/state/usage/claude",
-		QuestionDir: "/var/lib/hl-agents/state/questions/runs/issue-1-123",
-		FindingsDir: "/var/lib/hl-agents/state/findings/path-internal-123",
-		ToolBinary:  "/var/lib/hl-agents/bin/hl-agentd",
-		OAuth: &OAuthMount{
-			HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
-			GuestPath: "/root/.claude/.credentials.json",
+		Label:    "homelab-fix",
+		Image:    "ghcr.io/pdeslaur/agent-claude:latest",
+		Command:  []string{"claude"},
+		WorkDir:  "/var/lib/hl-agents/worktrees/run-1",
+		Network:  "hl-agents",
+		ProxyURL: "http://hl-agentd-proxy:3128",
+		TTL:      15 * time.Minute,
+		KeepOpen: true,
+		Mounts: []Mount{
+			{
+				Name:      "sign-in file",
+				HostPath:  "/var/lib/hl-agents/oauth/claude/.credentials.json",
+				GuestPath: "/root/.claude/.credentials.json",
+				ReadOnly:  true,
+				Relabel:   RelabelShared,
+			},
+			{
+				Name:      "usage folder",
+				HostPath:  "/var/lib/hl-agents/state/usage/claude",
+				GuestPath: "/run/hl-agents/usage",
+				Relabel:   RelabelShared,
+			},
+			{
+				Name:      "question folder",
+				HostPath:  "/var/lib/hl-agents/state/questions/runs/issue-1-123",
+				GuestPath: "/run/hl-agents/question",
+				Relabel:   RelabelPrivate,
+			},
+			{
+				Name:      "findings folder",
+				HostPath:  "/var/lib/hl-agents/state/findings/path-internal-123",
+				GuestPath: "/run/hl-agents/findings",
+				Relabel:   RelabelPrivate,
+			},
+			{
+				Name:      "question tool",
+				HostPath:  "/var/lib/hl-agents/bin/hl-agentd",
+				GuestPath: "/run/hl-agents/bin/hl-agentd",
+				ReadOnly:  true,
+				Relabel:   RelabelNone,
+			},
+		},
+		ExtraEnv: map[string]string{
+			"HL_AGENTS_QUESTION_FILE": "/run/hl-agents/question/question.md",
+			"HL_AGENTS_FINDINGS_FILE": "/run/hl-agents/findings/findings.json",
 		},
 	})
 	if err != nil {
@@ -71,9 +107,7 @@ func TestRexKrunRunner(t *testing.T) {
 		"/var/lib/hl-agents/worktrees/run-1:/work:Z",
 		"/var/lib/hl-agents/state/usage/claude:/run/hl-agents/usage:z",
 		"/var/lib/hl-agents/state/questions/runs/issue-1-123:/run/hl-agents/question:Z",
-		"HL_AGENTS_QUESTION_FILE=/run/hl-agents/question/question.md",
 		"/var/lib/hl-agents/state/findings/path-internal-123:/run/hl-agents/findings:Z",
-		"HL_AGENTS_FINDINGS_FILE=/run/hl-agents/findings/findings.json",
 		// Read-only and not relabeled, since every run shares the binary.
 		"/var/lib/hl-agents/bin/hl-agentd:/run/hl-agents/bin/hl-agentd:ro",
 		"ghcr.io/pdeslaur/agent-claude:latest",
@@ -81,6 +115,14 @@ func TestRexKrunRunner(t *testing.T) {
 	} {
 		if !slices.Contains(newCall, want) {
 			t.Errorf("rex new args missing %q: %v", want, newCall)
+		}
+	}
+	for _, want := range []string{
+		"HL_AGENTS_QUESTION_FILE=/run/hl-agents/question/question.md\n",
+		"HL_AGENTS_FINDINGS_FILE=/run/hl-agents/findings/findings.json\n",
+	} {
+		if !strings.Contains(envContent, want) {
+			t.Errorf("env file missing %q: %q", want, envContent)
 		}
 	}
 
@@ -260,10 +302,12 @@ func TestRexKrunRunnerTranscriptsAndName(t *testing.T) {
 		Label:         "issue-18",
 		Image:         "img",
 		ContainerName: "hl-agents_issue-worker_issue-18_20261220T100000Z-00ab",
-		Transcripts: &TranscriptMount{
-			HostDir:   "/var/lib/hl-agents/state/transcripts/issue-worker/issue-18_20261220T100000Z-00ab",
+		Mounts: []Mount{{
+			Name:      "transcript folder",
+			HostPath:  "/var/lib/hl-agents/state/transcripts/issue-worker/issue-18_20261220T100000Z-00ab",
 			GuestPath: "/root/.claude/projects",
-		},
+			Relabel:   RelabelPrivate,
+		}},
 	}, "")
 	i := slices.Index(args, "--name")
 	if i < 0 || args[i+1] != "hl-agents_issue-worker_issue-18_20261220T100000Z-00ab" {
@@ -278,44 +322,70 @@ func TestRexKrunRunnerTranscriptsAndName(t *testing.T) {
 	}
 }
 
-func TestRexKrunRunnerNoNameOrTranscriptsByDefault(t *testing.T) {
+func TestRexKrunRunnerNoNameOrMountsByDefault(t *testing.T) {
 	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "")
 	if slices.Contains(args, "--name") {
 		t.Errorf("unexpected --name: %v", args)
 	}
-	for _, a := range args {
-		if strings.Contains(a, ".claude/projects") {
-			t.Errorf("unexpected transcript mount: %v", args)
-		}
+	if slices.Contains(args, "-v") {
+		t.Errorf("unexpected mount: %v", args)
 	}
 }
 
-func TestRexKrunRunnerRejectsBadTranscriptPaths(t *testing.T) {
-	for _, m := range []TranscriptMount{
-		{HostDir: "relative", GuestPath: "/root/.claude/projects"},
-		{HostDir: "/a:/etc", GuestPath: "/root/.claude/projects"},
-		{HostDir: "/a", GuestPath: "/root/x,ro"},
-		{HostDir: "/a", GuestPath: "/"},
-		{HostDir: "/a", GuestPath: "/root/../etc"},
+func TestRexKrunRunnerRejectsBadMountPaths(t *testing.T) {
+	for _, m := range []Mount{
+		{Name: "transcript folder", HostPath: "relative", GuestPath: "/root/.claude/projects", Relabel: RelabelPrivate},
+		{Name: "transcript folder", HostPath: "/a:/etc", GuestPath: "/root/.claude/projects", Relabel: RelabelPrivate},
+		{Name: "transcript folder", HostPath: "/a", GuestPath: "/root/x,ro", Relabel: RelabelPrivate},
+		{Name: "transcript folder", HostPath: "/a", GuestPath: "/", Relabel: RelabelPrivate},
+		{Name: "transcript folder", HostPath: "/a", GuestPath: "/root/../etc", Relabel: RelabelPrivate},
+		{Name: "question tool", HostPath: "hl-agentd", GuestPath: "/run/hl-agents/bin/hl-agentd", ReadOnly: true},
+		{Name: "question tool", HostPath: "/opt/a:b/hl-agentd", GuestPath: "/run/hl-agents/bin/hl-agentd", ReadOnly: true},
+		{Name: "question tool", HostPath: "/opt/hl-agentd,rw", GuestPath: "/run/hl-agents/bin/hl-agentd", ReadOnly: true},
+		{Name: "skill folder", HostPath: "/state/skills/a", GuestPath: "/root/.claude/skills/../a", ReadOnly: true, Relabel: RelabelPrivate},
+		{Name: "skill folder", HostPath: "/state/skills/a,b", GuestPath: "/root/.claude/skills/a", ReadOnly: true, Relabel: RelabelPrivate},
+		{Name: "file", HostPath: "/state/files/0", GuestPath: "relative/a.json", ReadOnly: true, Relabel: RelabelPrivate},
+		{Name: "file", HostPath: "/state/files/0", GuestPath: "/root/.config/a,rw", ReadOnly: true, Relabel: RelabelPrivate},
+		{Name: "bad relabel", HostPath: "/a", GuestPath: "/b", Relabel: Relabel("rw")},
 	} {
 		r := &RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
 			t.Fatalf("ran with %+v", m)
 			return nil, 0, nil
 		}}
-		if _, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", Transcripts: &m}); err == nil {
-			t.Errorf("accepted %+v", m)
+		_, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", Mounts: []Mount{m}})
+		if !errors.Is(err, ErrNotStarted) {
+			t.Errorf("Run(%+v) = %v, want ErrNotStarted", m, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), m.Name) {
+			t.Errorf("error %q doesn't name mount %q", err, m.Name)
 		}
 	}
 }
 
-func TestRexKrunRunnerRejectsBadToolBinary(t *testing.T) {
-	for _, p := range []string{"hl-agentd", "/opt/a:b/hl-agentd", "/opt/hl-agentd,rw"} {
-		r := &RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
-			t.Fatalf("ran with %q", p)
+func TestRexKrunRunnerWorkDirValidation(t *testing.T) {
+	// A trailing slash is cleaned rather than rejected.
+	var newCall []string
+	r := &RexKrunRunner{Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+		if args[0] == "new" {
+			newCall = args
+			return []byte(`{"session_id":"s","initial_windows":[{"window_id":"w","block_ids":["b"]}]}`), 0, nil
+		}
+		return nil, 0, nil
+	}}
+	if _, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", WorkDir: "/tmp/work/"}); err != nil {
+		t.Fatalf("Run with trailing slash: %v", err)
+	}
+	if !slices.Contains(newCall, "/tmp/work:/work:Z") {
+		t.Errorf("cleaned WorkDir missing from %v", newCall)
+	}
+
+	for _, bad := range []string{"relative", "/", "/tmp/a:b", "/tmp/a,ro"} {
+		_, err := (&RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
+			t.Fatalf("ran with bad WorkDir %q", bad)
 			return nil, 0, nil
-		}}
-		if _, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", ToolBinary: p}); !errors.Is(err, ErrNotStarted) {
-			t.Errorf("Run(%q) = %v, want ErrNotStarted", p, err)
+		}}).Run(context.Background(), RunRequest{Label: "x", Image: "img", WorkDir: bad})
+		if !errors.Is(err, ErrNotStarted) {
+			t.Errorf("Run(WorkDir=%q) = %v, want ErrNotStarted", bad, err)
 		}
 	}
 }
@@ -391,12 +461,23 @@ func finishRun(t *testing.T, f *fakeRex, dir string) (RunResult, error) {
 	t.Helper()
 	clock := &fakeClock{t: time.Unix(1_700_000_000, 0), step: 10 * time.Second}
 	r := &RexKrunRunner{Exec: f.exec, Poll: time.Millisecond, Now: clock.now}
-	return r.Run(context.Background(), RunRequest{Label: "x", Image: "img", FinishDir: dir, CloseAfter: 2 * time.Minute})
+	return r.Run(context.Background(), RunRequest{
+		Label:      "x",
+		Image:      "img",
+		FinishDir:  dir,
+		CloseAfter: 2 * time.Minute,
+		Mounts: []Mount{{
+			Name:      "finish folder",
+			HostPath:  dir,
+			GuestPath: FinishGuestDir,
+			Relabel:   RelabelPrivate,
+		}},
+	})
 }
 
 func writeFinished(t *testing.T, dir string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, finish.FileName), []byte("1"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, FinishFileName), []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -416,7 +497,7 @@ func TestRexKrunRunnerClosesFinishedSession(t *testing.T) {
 		t.Errorf("kills = %d, want 1", n)
 	}
 	args := f.calls[0]
-	want := dir + ":" + finish.GuestDir + ":Z"
+	want := dir + ":" + FinishGuestDir + ":Z"
 	if i := slices.Index(args, want); i < 1 || args[i-1] != "-v" {
 		t.Errorf("missing finish mount %q: %v", want, args)
 	}
@@ -534,89 +615,30 @@ func TestRexKrunRunnerCanceledRexNewMayHaveStarted(t *testing.T) {
 	}
 }
 
-func TestRexKrunRunnerSkills(t *testing.T) {
+func TestRexKrunRunnerMounts(t *testing.T) {
 	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{
 		Label: "x",
 		Image: "img",
-		Skills: []SkillMount{
-			{HostDir: "/var/lib/hl-agents/state/skills/x-1/issue", GuestPath: "/root/.claude/skills/issue"},
-			{HostDir: "/var/lib/hl-agents/state/skills/x-1/pr", GuestPath: "/root/.claude/skills/pr"},
+		Mounts: []Mount{
+			{HostPath: "/host/rw", GuestPath: "/guest/rw"},
+			{HostPath: "/host/ro", GuestPath: "/guest/ro", ReadOnly: true},
+			{HostPath: "/host/priv", GuestPath: "/guest/priv", Relabel: RelabelPrivate},
+			{HostPath: "/host/shared", GuestPath: "/guest/shared", Relabel: RelabelShared},
+			{HostPath: "/host/ro-priv", GuestPath: "/guest/ro-priv", ReadOnly: true, Relabel: RelabelPrivate},
+			{HostPath: "/host/ro-shared", GuestPath: "/guest/ro-shared", ReadOnly: true, Relabel: RelabelShared},
 		},
 	}, "")
 	img := slices.Index(args, "img")
 	for _, want := range []string{
-		"/var/lib/hl-agents/state/skills/x-1/issue:/root/.claude/skills/issue:ro,Z",
-		"/var/lib/hl-agents/state/skills/x-1/pr:/root/.claude/skills/pr:ro,Z",
+		"/host/rw:/guest/rw",
+		"/host/ro:/guest/ro:ro",
+		"/host/priv:/guest/priv:Z",
+		"/host/shared:/guest/shared:z",
+		"/host/ro-priv:/guest/ro-priv:ro,Z",
+		"/host/ro-shared:/guest/ro-shared:ro,z",
 	} {
 		if j := slices.Index(args, want); j < 1 || args[j-1] != "-v" || j > img {
-			t.Errorf("missing read-only skill mount %q before the image: %v", want, args)
-		}
-	}
-
-	for _, a := range (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "") {
-		if strings.Contains(a, "skills") {
-			t.Errorf("unexpected skill mount without skills: %q", a)
-		}
-	}
-}
-
-func TestRexKrunRunnerRejectsBadSkillPaths(t *testing.T) {
-	for _, m := range []SkillMount{
-		{HostDir: "relative", GuestPath: "/root/.claude/skills/a"},
-		{HostDir: "/state/skills/a", GuestPath: "/root/.claude/skills/../a"},
-		{HostDir: "/state/skills/a,b", GuestPath: "/root/.claude/skills/a"},
-	} {
-		_, err := (&RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
-			t.Fatal("rex called with a bad skill mount")
-			return nil, 0, nil
-		}}).Run(context.Background(), RunRequest{Label: "x", Image: "img", Skills: []SkillMount{m}})
-		if !errors.Is(err, ErrNotStarted) {
-			t.Errorf("Run(%+v) = %v, want ErrNotStarted", m, err)
-		}
-	}
-}
-
-func TestRexKrunRunnerFiles(t *testing.T) {
-	args := (&RexKrunRunner{}).buildNewArgs(RunRequest{
-		Label: "x",
-		Image: "img",
-		Files: []FileMount{
-			{HostPath: "/var/lib/hl-agents/state/files/x-1/0", GuestPath: "/root/.gemini/antigravity-cli/mcp_config.json"},
-			{HostPath: "/var/lib/hl-agents/state/files/x-1/1", GuestPath: "/etc/agent/extra.json"},
-		},
-	}, "")
-	img := slices.Index(args, "img")
-	for _, want := range []string{
-		"/var/lib/hl-agents/state/files/x-1/0:/root/.gemini/antigravity-cli/mcp_config.json:ro,Z",
-		"/var/lib/hl-agents/state/files/x-1/1:/etc/agent/extra.json:ro,Z",
-	} {
-		if j := slices.Index(args, want); j < 1 || args[j-1] != "-v" || j > img {
-			t.Errorf("missing read-only file mount %q before the image: %v", want, args)
-		}
-	}
-
-	for _, a := range (&RexKrunRunner{}).buildNewArgs(RunRequest{Label: "x", Image: "img"}, "") {
-		if strings.Contains(a, "files") {
-			t.Errorf("unexpected file mount without files: %q", a)
-		}
-	}
-}
-
-func TestRexKrunRunnerRejectsBadFilePaths(t *testing.T) {
-	for _, m := range []FileMount{
-		{HostPath: "relative", GuestPath: "/root/.config/a.json"},
-		{HostPath: "/state/files/0", GuestPath: "relative/a.json"},
-		{HostPath: "/state/files/0", GuestPath: "/root/.config/../a.json"},
-		{HostPath: "/state/files/0", GuestPath: "/"},
-		{HostPath: "/state/files/0:1", GuestPath: "/root/.config/a.json"},
-		{HostPath: "/state/files/0", GuestPath: "/root/.config/a,rw"},
-	} {
-		_, err := (&RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
-			t.Fatal("rex called with a bad file mount")
-			return nil, 0, nil
-		}}).Run(context.Background(), RunRequest{Label: "x", Image: "img", Files: []FileMount{m}})
-		if !errors.Is(err, ErrNotStarted) {
-			t.Errorf("Run(%+v) = %v, want ErrNotStarted", m, err)
+			t.Errorf("missing mount %q before the image: %v", want, args)
 		}
 	}
 }

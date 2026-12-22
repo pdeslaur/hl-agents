@@ -24,7 +24,7 @@ type Options struct {
 	// FinishFile is where the CLI reports that it's finished, in the guest:
 	// it creates the file when it has nothing left to do, and removes it when
 	// it starts working again. It reports nothing when it's empty. See
-	// package finish.
+	// runner.FinishGuestFile.
 	FinishFile string
 }
 

@@ -13,7 +13,7 @@ import (
 // openTranscripts creates p's transcript folder and returns its mount, or nil
 // when p has none. Call done once the run is over: it sets the folder's mode
 // back to 0700 and lets PruneTranscripts delete it.
-func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner.TranscriptMount, done func(), _ error) {
+func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner.Mount, done func(), _ error) {
 	if p.transcripts == nil {
 		return nil, func() {}, nil
 	}
@@ -48,7 +48,12 @@ func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner
 			clog.FromContext(ctx).Warn("seal transcript folder failed", "label", p.label, "err", err)
 		}
 	}
-	return &runner.TranscriptMount{HostDir: dir, GuestPath: guestPath}, done, nil
+	return &runner.Mount{
+		Name:      "transcript folder",
+		HostPath:  dir,
+		GuestPath: guestPath,
+		Relabel:   runner.RelabelPrivate,
+	}, done, nil
 }
 
 // transcriptPruneInterval is how often old transcripts are looked for.

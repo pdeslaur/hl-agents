@@ -13,6 +13,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -56,7 +57,7 @@ func TestDispatchUsageLimit(t *testing.T) {
 	if err := dispatch(); err != nil {
 		t.Fatalf("Dispatch() without a report: %v", err)
 	}
-	if fr.lastReq.UsageDir != usageDir || !slices.Contains(fr.lastReq.Command, "--settings") {
+	if m, ok := mountAt(fr.lastReq, usage.GuestDir); !ok || m.HostPath != usageDir || m.ReadOnly || m.Relabel != runner.RelabelShared || !slices.Contains(fr.lastReq.Command, "--settings") {
 		t.Errorf("run request = %+v, want a usage report", fr.lastReq)
 	}
 
@@ -120,7 +121,11 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			checks = append(checks, req)
 			fr.result.ExitCode = code
 			if report != "" {
-				if err := os.WriteFile(filepath.Join(req.UsageDir, "usage.json"), []byte(report), 0o600); err != nil {
+				m, ok := mountAt(req, usage.GuestDir)
+				if !ok {
+					t.Fatal("usage check missing usage mount")
+				}
+				if err := os.WriteFile(filepath.Join(m.HostPath, "usage.json"), []byte(report), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -175,7 +180,9 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		t.Fatalf("checks = %d, runs = %d, want 1 each", len(checks), len(runs))
 	}
 	check := checks[0]
-	if check.Image != "ghcr.io/example/agent-agy:latest" || check.OAuth == nil || check.OAuth.HostPath != "/var/lib/hl-agents/oauth/agy.json" ||
+	oauth, hasOAuth := mountAt(check, "/root/.gemini/token")
+	if check.Image != "ghcr.io/example/agent-agy:latest" || !hasOAuth || oauth.HostPath != "/var/lib/hl-agents/oauth/agy.json" ||
+		!oauth.ReadOnly || oauth.Relabel != runner.RelabelShared ||
 		check.ProxyURL != "http://gemini:x@hl-agents-proxy:3128" || check.Network != "hl-agents" {
 		t.Errorf("check request = %+v", check)
 	}
@@ -185,14 +192,15 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 	if !strings.HasPrefix(check.ContainerName, "hl-agents_gemini_usage_") {
 		t.Errorf("check container name = %q", check.ContainerName)
 	}
-	if !strings.HasPrefix(check.UsageDir, filepath.Join(stateDir, "usage", "google")+"/") {
-		t.Errorf("check usage folder = %q", check.UsageDir)
+	usageMount, hasUsage := mountAt(check, usage.GuestDir)
+	if !hasUsage || !strings.HasPrefix(usageMount.HostPath, filepath.Join(stateDir, "usage", "google")+"/") || usageMount.ReadOnly || usageMount.Relabel != runner.RelabelShared {
+		t.Errorf("check usage mount = %+v (ok=%v)", usageMount, hasUsage)
 	}
-	if _, err := os.Stat(check.UsageDir); !os.IsNotExist(err) {
+	if _, err := os.Stat(usageMount.HostPath); !os.IsNotExist(err) {
 		t.Errorf("check usage folder still there: %v", err)
 	}
-	if runs[0].UsageDir != "" {
-		t.Errorf("agy run mounts usage folder %q", runs[0].UsageDir)
+	if m, ok := mountAt(runs[0], usage.GuestDir); ok {
+		t.Errorf("agy run mounts usage folder %+v", m)
 	}
 
 	// Over the limit for its model, the run doesn't start.
