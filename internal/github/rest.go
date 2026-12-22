@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"net/http"
 	"strings"
 
@@ -82,19 +81,22 @@ func statusError(resp *http.Response) *StatusError {
 // that was asked for, which go-github doesn't treat as an error.
 var errEmptyResponse = errors.New("github api: empty response")
 
-// readPages returns the items of a paged list, up to maxPages full pages. more
-// is set when the list goes on after them.
-func readPages[T any](items iter.Seq2[T, error], maxPages int) (out []T, more bool, err error) {
-	for item, err := range items {
-		if len(out) == maxPages*perPage {
-			return out, true, nil
-		}
+// readPages returns the items of a paged list, up to maxPages pages. more is
+// set when the list goes on after them.
+func readPages[T any](maxPages int, list func(gogithub.ListOptions) ([]T, *gogithub.Response, error)) (out []T, more bool, err error) {
+	opts := gogithub.ListOptions{PerPage: perPage}
+	for range maxPages {
+		items, resp, err := list(opts)
 		if err != nil {
 			return nil, false, apiError(err)
 		}
-		out = append(out, item)
+		out = append(out, items...)
+		if resp.NextPage == 0 {
+			return out, false, nil
+		}
+		opts.Page = resp.NextPage
 	}
-	return out, false, nil
+	return out, true, nil
 }
 
 // issueRef names an issue in errors, such as o/r#7.

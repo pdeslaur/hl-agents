@@ -18,7 +18,13 @@ type Issue struct {
 	Title   string
 	Body    string
 	HTMLURL string
+	Author  string
 	Labels  []string
+	// SubIssues counts all sub-issues, and CompletedSubIssues the closed ones.
+	SubIssues          int
+	CompletedSubIssues int
+	// OpenBlockers counts the open issues that block this one.
+	OpenBlockers int
 }
 
 func newIssue(i *gogithub.Issue) Issue {
@@ -32,7 +38,12 @@ func newIssue(i *gogithub.Issue) Issue {
 		Title:   i.GetTitle(),
 		Body:    i.GetBody(),
 		HTMLURL: i.GetHTMLURL(),
+		Author:  i.GetUser().GetLogin(),
 		Labels:  labels,
+
+		SubIssues:          i.GetSubIssuesSummary().GetTotal(),
+		CompletedSubIssues: i.GetSubIssuesSummary().GetCompleted(),
+		OpenBlockers:       i.GetIssueDependenciesSummary().GetBlockedBy(),
 	}
 }
 
@@ -52,18 +63,32 @@ func (c *Client) GetIssue(ctx context.Context, token, repo string, number int) (
 	return newIssue(got), nil
 }
 
-// ListOpenIssues returns repo's open issues with label, without pull requests.
-// It reads up to maxIssuePages pages, and logs a warning when there are more.
+// ListOpenIssues returns repo's open issues with label, newest first and
+// without pull requests. It reads up to maxIssuePages pages, and logs a warning
+// when there are more.
 func (c *Client) ListOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error) {
+	return c.listOpenIssues(ctx, token, repo, label, "desc")
+}
+
+// ListOldestOpenIssues is ListOpenIssues with the oldest issues first. An empty
+// label lists all open issues.
+func (c *Client) ListOldestOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error) {
+	return c.listOpenIssues(ctx, token, repo, label, "asc")
+}
+
+func (c *Client) listOpenIssues(ctx context.Context, token, repo, label, direction string) ([]Issue, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
 		return nil, fmt.Errorf("list open issues on %s: %w", repo, err)
 	}
-	items, more, err := readPages(gh.Issues.ListByRepoIter(ctx, owner, name, &gogithub.IssueListByRepoOptions{
-		State:       "open",
-		Labels:      []string{label},
-		ListOptions: gogithub.ListOptions{PerPage: perPage},
-	}), maxIssuePages)
+	opts := &gogithub.IssueListByRepoOptions{State: "open", Sort: "created", Direction: direction}
+	if label != "" {
+		opts.Labels = []string{label}
+	}
+	items, more, err := readPages(maxIssuePages, func(page gogithub.ListOptions) ([]*gogithub.Issue, *gogithub.Response, error) {
+		opts.ListOptions = page
+		return gh.Issues.ListByRepo(ctx, owner, name, opts)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list open issues on %s: %w", repo, err)
 	}

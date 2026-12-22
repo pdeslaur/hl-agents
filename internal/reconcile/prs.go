@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
@@ -150,40 +151,6 @@ func (s *GitHubPRsSource) Next(ctx context.Context, repos []string, tokenFor Tok
 	return nil, nil
 }
 
-type prListItem struct {
-	Number  int    `json:"number"`
-	Title   string `json:"title"`
-	Body    string `json:"body"`
-	HTMLURL string `json:"html_url"`
-	Draft   bool   `json:"draft"`
-	User    struct {
-		Login string `json:"login"`
-	} `json:"user"`
-	Labels []struct {
-		Name string `json:"name"`
-	} `json:"labels"`
-	Assignees []struct {
-		Login string `json:"login"`
-	} `json:"assignees"`
-	Head prRef `json:"head"`
-	Base prRef `json:"base"`
-}
-
-type prRef struct {
-	Ref  string `json:"ref"`
-	SHA  string `json:"sha"`
-	Repo *struct {
-		FullName string `json:"full_name"`
-	} `json:"repo"`
-}
-
-type prDetail struct {
-	Mergeable      *bool  `json:"mergeable"`
-	MergeableState string `json:"mergeable_state"`
-	Head           prRef  `json:"head"`
-	Base           prRef  `json:"base"`
-}
-
 // NextPR returns the oldest open non-fork pull request in repo that matches filter and has findings, or nil.
 // It passes over one whose mergeability is unknown or whose CI checks are pending.
 func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter, token string, skip SkipFunc) (*PullRequest, []PRFinding, error) {
@@ -195,7 +162,7 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 		maxCommits = DefaultMaxPRCommits
 	}
 
-	rawPRs, err := p.listOpenPRs(ctx, repo, token)
+	rawPRs, err := p.client().ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "open", OldestFirst: true})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -223,33 +190,31 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 		if filter.BranchPrefix != "" && !strings.HasPrefix(item.Head.Ref, filter.BranchPrefix) {
 			continue
 		}
-		if filter.SkipAssigned && len(item.Assignees) > 0 {
+		if filter.SkipAssigned && item.Assignees > 0 {
 			continue
 		}
 
-		labels := make([]string, 0, len(item.Labels))
 		hasRequired := filter.Label == ""
 		excluded := false
 		for _, l := range item.Labels {
-			labels = append(labels, l.Name)
-			if exclude[strings.ToLower(l.Name)] {
+			if exclude[strings.ToLower(l)] {
 				excluded = true
 			}
-			if !hasRequired && strings.EqualFold(l.Name, filter.Label) {
+			if !hasRequired && strings.EqualFold(l, filter.Label) {
 				hasRequired = true
 			}
 		}
 		if excluded || !hasRequired {
 			continue
 		}
-		if len(authors) > 0 && !authors[strings.ToLower(item.User.Login)] {
+		if len(authors) > 0 && !authors[strings.ToLower(item.Author)] {
 			continue
 		}
 		if skip != nil && skip(repo, PRRunLabel(item.Number)) {
 			continue
 		}
 
-		detail, err := p.getPR(ctx, repo, item.Number, token)
+		detail, err := p.client().GetPullRequest(ctx, token, repo, item.Number)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -341,8 +306,8 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 			Title:   item.Title,
 			Body:    item.Body,
 			HTMLURL: item.HTMLURL,
-			Author:  item.User.Login,
-			Labels:  labels,
+			Author:  item.Author,
+			Labels:  item.Labels,
 			HeadRef: headRef,
 			HeadSHA: headSHA,
 			BaseRef: baseRef,
@@ -354,107 +319,45 @@ func (p *GitHubPoller) NextPR(ctx context.Context, repo string, filter PRFilter,
 	return nil, nil, nil
 }
 
-func isSameRepoPR(repo string, head, base prRef) bool {
-	if head.Repo == nil || head.Repo.FullName == "" {
+func isSameRepoPR(repo string, head, base github.BranchRef) bool {
+	if !strings.EqualFold(head.Repo, repo) {
 		return false
 	}
-	if !strings.EqualFold(head.Repo.FullName, repo) {
-		return false
-	}
-	if base.Repo != nil && base.Repo.FullName != "" && !strings.EqualFold(head.Repo.FullName, base.Repo.FullName) {
-		return false
-	}
-	return true
-}
-
-func (p *GitHubPoller) listOpenPRs(ctx context.Context, repo, token string) ([]prListItem, error) {
-	path := "/repos/" + repo + "/pulls?" + url.Values{
-		"state":     {"open"},
-		"sort":      {"created"},
-		"direction": {"asc"},
-		"per_page":  {"100"},
-	}.Encode()
-
-	var raw []prListItem
-	if err := p.getJSON(ctx, path, token, &raw); err != nil {
-		return nil, fmt.Errorf("list open PRs %s: %w", repo, err)
-	}
-	return raw, nil
-}
-
-func (p *GitHubPoller) getPR(ctx context.Context, repo string, number int, token string) (*prDetail, error) {
-	path := fmt.Sprintf("/repos/%s/pulls/%d", repo, number)
-	var detail prDetail
-	if err := p.getJSON(ctx, path, token, &detail); err != nil {
-		return nil, fmt.Errorf("get PR %s#%d: %w", repo, number, err)
-	}
-	return &detail, nil
+	return base.Repo == "" || strings.EqualFold(head.Repo, base.Repo)
 }
 
 func (p *GitHubPoller) inspectPRCommits(ctx context.Context, repo string, number int, token string) (int, time.Time, error) {
-	path := fmt.Sprintf("/repos/%s/pulls/%d/commits?per_page=100", repo, number)
-	var commits []struct {
-		Commit struct {
-			Committer struct {
-				Date string `json:"date"`
-			} `json:"committer"`
-		} `json:"commit"`
-		Parents []struct {
-			SHA string `json:"sha"`
-		} `json:"parents"`
-	}
-	if err := p.getJSON(ctx, path, token, &commits); err != nil {
-		return 0, time.Time{}, fmt.Errorf("list PR commits %s#%d: %w", repo, number, err)
+	commits, err := p.client().ListPullRequestCommits(ctx, token, repo, number)
+	if err != nil {
+		return 0, time.Time{}, err
 	}
 	count := 0
 	for _, c := range commits {
-		if len(c.Parents) <= 1 {
+		if c.Parents <= 1 {
 			count++
 		}
 	}
 	var lastCommit time.Time
 	if len(commits) > 0 {
-		if raw := strings.TrimSpace(commits[len(commits)-1].Commit.Committer.Date); raw != "" {
-			if t, err := time.Parse(time.RFC3339, raw); err == nil {
-				lastCommit = t
-			}
-		}
+		lastCommit = commits[len(commits)-1].CommittedAt
 	}
 	return count, lastCommit, nil
 }
 
 func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token string) ([]PRFinding, bool, error) {
-	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?%s", repo, url.PathEscape(sha), url.Values{
-		"filter":   {"latest"},
-		"per_page": {"100"},
-	}.Encode())
-
-	var resp struct {
-		CheckRuns []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			HTMLURL    string `json:"html_url"`
-			DetailsURL string `json:"details_url"`
-			Output     struct {
-				Title   string `json:"title"`
-				Summary string `json:"summary"`
-				Text    string `json:"text"`
-			} `json:"output"`
-		} `json:"check_runs"`
-	}
-	if err := p.getJSON(ctx, path, token, &resp); err != nil {
-		return nil, false, fmt.Errorf("list check runs %s@%s: %w", repo, sha, err)
+	runs, err := p.client().ListCheckRuns(ctx, token, repo, sha)
+	if err != nil {
+		return nil, false, err
 	}
 
-	for _, cr := range resp.CheckRuns {
+	for _, cr := range runs {
 		if !strings.EqualFold(cr.Status, "completed") {
 			return nil, true, nil
 		}
 	}
 
 	var findings []PRFinding
-	for _, cr := range resp.CheckRuns {
+	for _, cr := range runs {
 		conclusion := strings.ToLower(cr.Conclusion)
 		switch conclusion {
 		case "failure", "timed_out", "cancelled", "action_required":
@@ -465,8 +368,8 @@ func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token str
 			break
 		}
 
-		summaryText := strings.TrimSpace(cr.Output.Title)
-		if s := strings.TrimSpace(cr.Output.Summary); s != "" {
+		summaryText := strings.TrimSpace(cr.Title)
+		if s := strings.TrimSpace(cr.Summary); s != "" {
 			if summaryText != "" {
 				summaryText += "\n\n" + s
 			} else {
@@ -484,85 +387,20 @@ func (p *GitHubPoller) failedCheckRuns(ctx context.Context, repo, sha, token str
 			Name:       untrusted.Wrap(cr.Name, MaxCheckNameBytes),
 			Conclusion: conclusion,
 			Summary:    untrusted.Wrap(summaryText, MaxCheckSummaryBytes),
-			Output:     untrusted.Wrap(cr.Output.Text, MaxCheckOutputBytes),
+			Output:     untrusted.Wrap(cr.Text, MaxCheckOutputBytes),
 			DetailsURL: detailsURL,
 		})
 	}
 	return findings, false, nil
 }
 
-const reviewThreadsQuery = `query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 50) {
-        nodes {
-          isResolved
-          path
-          line
-          comments(last: 20) {
-            nodes {
-              author {
-                __typename
-                login
-              }
-              authorAssociation
-              body
-              url
-            }
-          }
-        }
-      }
-    }
-  }
-}`
-
-type reviewAuthor struct {
-	TypeName string `json:"__typename"`
-	Login    string `json:"login"`
-}
-
-type reviewComment struct {
-	Author            *reviewAuthor `json:"author"`
-	AuthorAssociation string        `json:"authorAssociation"`
-	Body              string        `json:"body"`
-	URL               string        `json:"url"`
-}
-
 func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string, number int, reviewers []string, limit int, token string) ([]PRFinding, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	owner, name, ok := strings.Cut(repo, "/")
-	if !ok || owner == "" || name == "" {
-		return nil, fmt.Errorf("invalid repo %q", repo)
-	}
-
-	var resp struct {
-		Repository *struct {
-			PullRequest *struct {
-				ReviewThreads struct {
-					Nodes []struct {
-						IsResolved bool   `json:"isResolved"`
-						Path       string `json:"path"`
-						Line       *int   `json:"line"`
-						Comments   struct {
-							Nodes []reviewComment `json:"nodes"`
-						} `json:"comments"`
-					} `json:"nodes"`
-				} `json:"reviewThreads"`
-			} `json:"pullRequest"`
-		} `json:"repository"`
-	}
-	err := p.client().GraphQL(ctx, token, reviewThreadsQuery, map[string]any{
-		"owner":  owner,
-		"name":   name,
-		"number": number,
-	}, &resp)
+	threads, err := p.client().ListReviewThreads(ctx, token, repo, number)
 	if err != nil {
-		return nil, fmt.Errorf("list review threads %s#%d: %w", repo, number, err)
-	}
-	if resp.Repository == nil || resp.Repository.PullRequest == nil {
-		return nil, nil
+		return nil, err
 	}
 
 	reviewerSet := make(map[string]bool, len(reviewers))
@@ -571,21 +409,21 @@ func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string,
 	}
 
 	var findings []PRFinding
-	for _, th := range resp.Repository.PullRequest.ReviewThreads.Nodes {
+	for _, th := range threads {
 		if len(findings) >= limit {
 			break
 		}
-		if th.IsResolved || len(th.Comments.Nodes) == 0 {
+		if th.Resolved || len(th.Comments) == 0 {
 			continue
 		}
-		last := th.Comments.Nodes[len(th.Comments.Nodes)-1]
-		if !isTrustedReviewer(last.Author, last.AuthorAssociation, reviewerSet) {
+		last := th.Comments[len(th.Comments)-1]
+		if !isTrustedReviewer(last.Author, last.AuthorType, last.AuthorAssociation, reviewerSet) {
 			continue
 		}
 
 		loc := strings.TrimSpace(th.Path)
-		if loc != "" && th.Line != nil && *th.Line > 0 {
-			loc = fmt.Sprintf("%s:%d", loc, *th.Line)
+		if loc != "" && th.Line > 0 {
+			loc = fmt.Sprintf("%s:%d", loc, th.Line)
 		}
 		if loc == "" {
 			loc = "review-thread"
@@ -594,9 +432,9 @@ func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string,
 		lastText := formatReviewComment(last)
 		summary := untrusted.Wrap(lastText, MaxCheckSummaryBytes)
 		var output string
-		if len(th.Comments.Nodes) > 1 || len(lastText) > MaxCheckSummaryBytes {
-			parts := make([]string, 0, len(th.Comments.Nodes))
-			for _, c := range th.Comments.Nodes {
+		if len(th.Comments) > 1 || len(lastText) > MaxCheckSummaryBytes {
+			parts := make([]string, 0, len(th.Comments))
+			for _, c := range th.Comments {
 				if s := formatReviewComment(c); s != "" {
 					parts = append(parts, s)
 				}
@@ -609,21 +447,21 @@ func (p *GitHubPoller) unresolvedReviewThreads(ctx context.Context, repo string,
 			Name:       untrusted.Wrap(loc, MaxCheckNameBytes),
 			Summary:    summary,
 			Output:     output,
-			DetailsURL: untrusted.URL(last.URL),
+			DetailsURL: untrusted.URL(last.HTMLURL),
 		})
 	}
 	return findings, nil
 }
 
-func isTrustedReviewer(author *reviewAuthor, association string, reviewers map[string]bool) bool {
-	if author == nil || author.Login == "" {
+func isTrustedReviewer(login, authorType, association string, reviewers map[string]bool) bool {
+	if login == "" {
 		return false
 	}
-	if strings.EqualFold(author.TypeName, "Bot") {
+	if strings.EqualFold(authorType, "Bot") {
 		return false
 	}
 	if len(reviewers) > 0 {
-		return reviewers[strings.ToLower(author.Login)]
+		return reviewers[strings.ToLower(login)]
 	}
 	switch strings.ToUpper(association) {
 	case "OWNER", "MEMBER", "COLLABORATOR":
@@ -631,17 +469,6 @@ func isTrustedReviewer(author *reviewAuthor, association string, reviewers map[s
 	default:
 		return false
 	}
-}
-
-type issueComment struct {
-	User *struct {
-		Login string `json:"login"`
-		Type  string `json:"type"`
-	} `json:"user"`
-	AuthorAssociation string `json:"author_association"`
-	CreatedAt         string `json:"created_at"`
-	Body              string `json:"body"`
-	HTMLURL           string `json:"html_url"`
 }
 
 // prMentionRe matches an @mention of a user or team, but not foo@example.com or pkg@v1.
@@ -655,14 +482,9 @@ func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number
 	if limit <= 0 || since.IsZero() {
 		return nil, nil
 	}
-	path := fmt.Sprintf("/repos/%s/issues/%d/comments?%s", repo, number, url.Values{
-		"since":    {since.UTC().Format(time.RFC3339)},
-		"per_page": {"100"},
-	}.Encode())
-
-	var comments []issueComment
-	if err := p.getJSON(ctx, path, token, &comments); err != nil {
-		return nil, fmt.Errorf("list PR comments %s#%d: %w", repo, number, err)
+	comments, err := p.client().ListComments(ctx, token, repo, number, since)
+	if err != nil {
+		return nil, err
 	}
 
 	reviewerSet := make(map[string]bool, len(reviewers))
@@ -675,18 +497,10 @@ func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number
 		if len(findings) >= limit {
 			break
 		}
-		createdAt, err := time.Parse(time.RFC3339, strings.TrimSpace(c.CreatedAt))
-		if err != nil || !createdAt.After(since) {
+		if !c.CreatedAt.After(since) {
 			continue
 		}
-		var author *reviewAuthor
-		if c.User != nil {
-			author = &reviewAuthor{
-				TypeName: c.User.Type,
-				Login:    c.User.Login,
-			}
-		}
-		if !isTrustedReviewer(author, c.AuthorAssociation, reviewerSet) {
+		if !isTrustedReviewer(c.Author, c.AuthorType, c.AuthorAssociation, reviewerSet) {
 			continue
 		}
 		if hasMention(c.Body) {
@@ -696,7 +510,7 @@ func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number
 		if body == "" {
 			continue
 		}
-		text := author.Login + ": " + body
+		text := c.Author + ": " + body
 		summary := untrusted.Wrap(text, MaxCheckSummaryBytes)
 		var output string
 		if len(text) > MaxCheckSummaryBytes {
@@ -704,7 +518,7 @@ func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number
 		}
 		findings = append(findings, PRFinding{
 			Kind:       PRFindingComment,
-			Name:       untrusted.Wrap(author.Login, MaxCheckNameBytes),
+			Name:       untrusted.Wrap(c.Author, MaxCheckNameBytes),
 			Summary:    summary,
 			Output:     output,
 			DetailsURL: untrusted.URL(c.HTMLURL),
@@ -713,10 +527,10 @@ func (p *GitHubPoller) recentPRComments(ctx context.Context, repo string, number
 	return findings, nil
 }
 
-func formatReviewComment(c reviewComment) string {
-	author := "unknown"
-	if c.Author != nil && c.Author.Login != "" {
-		author = c.Author.Login
+func formatReviewComment(c github.ReviewComment) string {
+	author := c.Author
+	if author == "" {
+		author = "unknown"
 	}
 	body := untrusted.Sanitize(c.Body)
 	if body == "" {

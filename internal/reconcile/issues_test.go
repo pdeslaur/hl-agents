@@ -30,6 +30,28 @@ func jsonResp(status int, body string) *http.Response {
 	}
 }
 
+// nextPageLink is the Link header that GitHub sends when r's list has another page.
+func nextPageLink(r *http.Request) string {
+	next := *r.URL
+	q := next.Query()
+	q.Set("page", strconv.Itoa(pageOf(r)+1))
+	next.RawQuery = q.Encode()
+	return fmt.Sprintf(`<%s>; rel="next"`, next.String())
+}
+
+func withNextPage(r *http.Request, resp *http.Response) *http.Response {
+	resp.Header.Set("Link", nextPageLink(r))
+	return resp
+}
+
+func pageOf(r *http.Request) int {
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil {
+		return 1
+	}
+	return page
+}
+
 func TestGitHubPollerNextIssue(t *testing.T) {
 	var gotAuth string
 	p := &GitHubPoller{
@@ -147,7 +169,7 @@ func TestGitHubPollerNotFoundErrorFormat(t *testing.T) {
 				},
 			}
 			_, err := p.NextIssue(context.Background(), "pdeslaur/missing", IssueFilter{Label: "agent"}, "", nil)
-			want := fmt.Sprintf("github api %s: %s", http.StatusText(status), `{"message":"Not Found"}`)
+			want := "not found on github: " + http.StatusText(status)
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("NextIssue() error = %v, want substring %q", err, want)
 			}
@@ -422,16 +444,16 @@ func TestGitHubPollerPaginationMatchOnSecondPage(t *testing.T) {
 						if q.Get("sort") != "created" || q.Get("direction") != "asc" {
 							t.Errorf("sort=%q direction=%q, want created/asc", q.Get("sort"), q.Get("direction"))
 						}
-						if q.Get("per_page") != strconv.Itoa(githubPerPage) {
-							t.Errorf("per_page=%q, want %d", q.Get("per_page"), githubPerPage)
+						if q.Get("per_page") != "100" {
+							t.Errorf("per_page=%q, want 100", q.Get("per_page"))
 						}
-						page := q.Get("page")
+						page := strconv.Itoa(pageOf(r))
 						issuePages = append(issuePages, page)
 						switch page {
 						case "1":
 							// Full page of 100 items, all filtered out (excluded label, blocked, PR).
-							items := make([]map[string]any, githubPerPage)
-							for i := range githubPerPage {
+							items := make([]map[string]any, 100)
+							for i := range 100 {
 								switch i % 3 {
 								case 0:
 									items[i] = map[string]any{
@@ -454,7 +476,7 @@ func TestGitHubPollerPaginationMatchOnSecondPage(t *testing.T) {
 								}
 							}
 							b, _ := json.Marshal(items)
-							return jsonResp(http.StatusOK, string(b)), nil
+							return withNextPage(r, jsonResp(http.StatusOK, string(b))), nil
 						case "2":
 							return jsonResp(http.StatusOK, `[
 								{"number": 101, "title": "First ready on page 2"},
@@ -489,8 +511,8 @@ func TestGitHubPollerPaginationMatchOnSecondPage(t *testing.T) {
 }
 
 func TestGitHubPollerIssuePageLimit(t *testing.T) {
-	fullPage := make([]map[string]any, githubPerPage)
-	for i := range githubPerPage {
+	fullPage := make([]map[string]any, 100)
+	for i := range 100 {
 		fullPage[i] = map[string]any{
 			"number": i + 1,
 			"title":  "Excluded",
@@ -508,7 +530,7 @@ func TestGitHubPollerIssuePageLimit(t *testing.T) {
 				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 					if r.URL.Path == "/repos/pdeslaur/hl-agents/issues" {
 						pagesFetched++
-						return jsonResp(http.StatusOK, fullPageJSON), nil
+						return withNextPage(r, jsonResp(http.StatusOK, fullPageJSON)), nil
 					}
 					return jsonResp(http.StatusNotFound, ``), nil
 				}),
@@ -526,8 +548,8 @@ func TestGitHubPollerIssuePageLimit(t *testing.T) {
 	if iss != nil {
 		t.Fatalf("NextIssue() = %+v, want nil", iss)
 	}
-	if pagesFetched != maxIssuePages {
-		t.Errorf("pagesFetched = %d, want %d", pagesFetched, maxIssuePages)
+	if pagesFetched != 20 {
+		t.Errorf("pagesFetched = %d, want 20", pagesFetched)
 	}
 	if !strings.Contains(logBuf.String(), "reached issue page limit") {
 		t.Errorf("expected warning in logs, got %q", logBuf.String())
@@ -535,8 +557,8 @@ func TestGitHubPollerIssuePageLimit(t *testing.T) {
 }
 
 func TestGitHubPollerOpenPRPagination(t *testing.T) {
-	page1PRs := make([]map[string]any, githubPerPage)
-	for i := range githubPerPage {
+	page1PRs := make([]map[string]any, 100)
+	for i := range 100 {
 		page1PRs[i] = map[string]any{
 			"head": map[string]string{"ref": fmt.Sprintf("other/branch-%d", i)},
 		}
@@ -561,11 +583,11 @@ func TestGitHubPollerOpenPRPagination(t *testing.T) {
 						if q.Get("state") == "closed" {
 							return jsonResp(http.StatusOK, `[]`), nil
 						}
-						page := q.Get("page")
+						page := strconv.Itoa(pageOf(r))
 						prPages = append(prPages, page)
 						switch page {
 						case "1":
-							return jsonResp(http.StatusOK, page1PRsJSON), nil
+							return withNextPage(r, jsonResp(http.StatusOK, page1PRsJSON)), nil
 						case "2":
 							return jsonResp(http.StatusOK, `[{"head": {"ref": "agent/issue-1"}}]`), nil
 						default:

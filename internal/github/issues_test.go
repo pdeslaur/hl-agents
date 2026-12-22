@@ -66,7 +66,7 @@ func TestQuestionCalls(t *testing.T) {
 	}
 }
 
-// operations are the calls that act on one issue, comment or list.
+// operations are the REST calls that act on a repository.
 var operations = map[string]func(context.Context, *Client, string) error{
 	"GetIssue": func(ctx context.Context, c *Client, token string) error {
 		_, err := c.GetIssue(ctx, token, "o/r", 7)
@@ -99,6 +99,34 @@ var operations = map[string]func(context.Context, *Client, string) error{
 	},
 	"ListComments": func(ctx context.Context, c *Client, token string) error {
 		_, err := c.ListComments(ctx, token, "o/r", 7, time.Time{})
+		return err
+	},
+	"ListOldestOpenIssues": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListOldestOpenIssues(ctx, token, "o/r", "")
+		return err
+	},
+	"ListPullRequests": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListPullRequests(ctx, token, "o/r", PullRequestQuery{State: "open"})
+		return err
+	},
+	"GetPullRequest": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.GetPullRequest(ctx, token, "o/r", 7)
+		return err
+	},
+	"ListPullRequestCommits": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListPullRequestCommits(ctx, token, "o/r", 7)
+		return err
+	},
+	"ListCheckRuns": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListCheckRuns(ctx, token, "o/r", "abc")
+		return err
+	},
+	"GetDefaultBranch": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.GetDefaultBranch(ctx, token, "o/r")
+		return err
+	},
+	"GetTree": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.GetTree(ctx, token, "o/r", "main")
 		return err
 	},
 }
@@ -179,7 +207,7 @@ func TestOperationRequests(t *testing.T) {
 					w.WriteHeader(http.StatusBadGateway)
 				})
 				_ = call(context.Background(), c, token)
-				if !strings.HasPrefix(gotPath, "/v3/repos/o/r/") {
+				if !strings.HasPrefix(gotPath+"/", "/v3/repos/o/r/") {
 					t.Errorf("path = %q, want it under APIURL", gotPath)
 				}
 				if got.Get("User-Agent") != "hl-agents" {
@@ -209,7 +237,7 @@ func TestDefaultTimeout(t *testing.T) {
 
 // An empty response isn't an issue that is closed, or a comment with no text.
 func TestEmptyResponse(t *testing.T) {
-	for _, op := range []string{"GetIssue", "GetComment", "CreateIssue", "CreateComment"} {
+	for _, op := range []string{"GetIssue", "GetComment", "CreateIssue", "CreateComment", "GetPullRequest", "ListCheckRuns", "GetDefaultBranch", "GetTree"} {
 		t.Run(op, func(t *testing.T) {
 			c := newTestClient("https://api.example", func(http.ResponseWriter, *http.Request) {})
 			if err := operations[op](context.Background(), c, "tok"); err == nil {

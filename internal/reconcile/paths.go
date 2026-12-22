@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path"
 	"sort"
@@ -167,10 +166,10 @@ func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor T
 				continue
 			}
 		}
-		branch, err := poller.defaultBranch(ctx, repo, tok)
+		branch, err := poller.client().GetDefaultBranch(ctx, tok, repo)
 		if err != nil {
 			log.Warn("githubPaths trigger: get repo failed", "repo", repo, "err", err)
-			errs = append(errs, fmt.Errorf("get repo %s: %w", repo, err))
+			errs = append(errs, err)
 			continue
 		}
 		rootSHA, trees, err := poller.listTree(ctx, repo, branch, tok)
@@ -179,7 +178,7 @@ func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor T
 				return nil, err
 			}
 			log.Warn("githubPaths trigger: list tree failed", "repo", repo, "branch", branch, "err", err)
-			errs = append(errs, fmt.Errorf("list tree %s: %w", repo, err))
+			errs = append(errs, err)
 			continue
 		}
 		polled = true
@@ -235,46 +234,21 @@ func (s *GitHubPathsSource) Next(ctx context.Context, repos []string, tokenFor T
 	}, nil
 }
 
-func (p *GitHubPoller) defaultBranch(ctx context.Context, repo, token string) (string, error) {
-	if repo == "" {
-		return "", errors.New("repo is required")
-	}
-	var raw struct {
-		DefaultBranch string `json:"default_branch"`
-	}
-	if err := p.getJSON(ctx, "/repos/"+repo, token, &raw); err != nil {
-		return "", err
-	}
-	if raw.DefaultBranch == "" {
-		return "", fmt.Errorf("repo %s has no default_branch", repo)
-	}
-	return raw.DefaultBranch, nil
-}
-
 func (p *GitHubPoller) listTree(ctx context.Context, repo, branch, token string) (string, []TreeEntry, error) {
-	reqPath := "/repos/" + repo + "/git/trees/" + url.PathEscape(branch) + "?recursive=1"
-	var raw struct {
-		SHA       string `json:"sha"`
-		Truncated bool   `json:"truncated"`
-		Tree      []struct {
-			Path string `json:"path"`
-			Type string `json:"type"`
-			SHA  string `json:"sha"`
-		} `json:"tree"`
-	}
-	if err := p.getJSON(ctx, reqPath, token, &raw); err != nil {
+	tree, err := p.client().GetTree(ctx, token, repo, branch)
+	if err != nil {
 		return "", nil, err
 	}
-	if raw.Truncated {
+	if tree.Truncated {
 		return "", nil, fmt.Errorf("git tree for %s (%s): %w", repo, branch, ErrTreeTruncated)
 	}
-	out := make([]TreeEntry, 0, len(raw.Tree))
-	for _, e := range raw.Tree {
+	var out []TreeEntry
+	for _, e := range tree.Entries {
 		if e.Type == "tree" {
 			out = append(out, TreeEntry{Path: e.Path, SHA: e.SHA})
 		}
 	}
-	return raw.SHA, out, nil
+	return tree.SHA, out, nil
 }
 
 // PathStore persists the last completed audit of each repository path in a JSON file.
