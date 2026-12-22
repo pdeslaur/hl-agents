@@ -16,7 +16,7 @@ hosts: mini01: {
 			agents: {
 				"homelab-claude": {
 					image:    "ghcr.io/pdeslaur/agent-claude:latest"
-					model:    "opus"
+					model:    "claude-opus"
 					command:  ["claude"]
 					repos:    ["pdeslaur/homelab", "pdeslaur/hl"]
 					ttl:      "30m"

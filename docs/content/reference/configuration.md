@@ -135,8 +135,8 @@ An agent and the limits on its runs. Only `image` is always required.
 
 ```cue
 // Claude Code
-agents: "issue-triage": model: "sonnet"
-agents: "issue-worker": model: "opus"
+agents: "issue-triage": model: "claude-sonnet"
+agents: "issue-worker": model: "claude-opus"
 
 // Antigravity CLI (Google AI plan)
 agents: "gemini-worker": {
@@ -149,7 +149,7 @@ agents: "claude-on-agy": {
 }
 ```
 
-**An alias follows the latest model, while a full name stays fixed.** For Claude Code, `"opus"` moves to each new Opus model when Claude Code does, and `"claude-opus-5-5"` always uses that one. Bigger models use up a subscription faster.
+**A family name or alias follows the latest model, while a full name stays fixed.** For Claude Code, `claude-opus`, `claude-sonnet`, `claude-haiku` and `claude-fable` map to Claude Code's `opus`, `sonnet`, `haiku` and `fable` aliases, so they follow the latest model that Claude Code in the agent's image knows. Full names such as `claude-opus-5-5` stay fixed. Other `claude-` names without a version fail with an error. Bigger models use up a subscription faster.
 
 **For `agy`, run `agy models` to list available model names.** `agy` accepts both model IDs (such as `gemini-4-neon-medium`, `claude-opus-5-5-medium`) and display names (such as `Orchestrator (Neon)`). On a Google AI plan, Gemini models and Claude/GPT models have independent quota groups, and Claude models on `agy` still only need `*.googleapis.com` in `allowHosts`.
 
