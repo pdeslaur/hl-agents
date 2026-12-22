@@ -1,0 +1,253 @@
+package githubissues
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+// maxFailedPosts is how many times posting a question can fail before it's
+// dropped, so the issue isn't paused for good.
+const maxFailedPosts = 3
+
+// Questions makes the Sources of all agents, and posts the questions of their runs. Share one, because Store keeps
+// the questions of every agent in one file.
+type Questions struct {
+	Store *QuestionStore
+	// Auth mints the questionIdentity tokens. They never leave the host.
+	Auth   githubauth.Minter
+	Client *github.Client
+	// StateDir is the fleet's state directory.
+	StateDir string
+	// ToolBinary serves the question tool in the microVM.
+	ToolBinary string
+	// ResetAttempts gives a work item a fresh set of dailyAttempts.
+	ResetAttempts func(agentName, repo, label string) error
+}
+
+// Source returns the Source for an agent with a githubIssues trigger.
+func (qs *Questions) Source(agentName string, agent fleet.Agent) *Source {
+	src := New(agent.Trigger.GitHubIssues, qs.Client)
+	if qs.OffReason(agent) == "" {
+		src.questions, src.agentName, src.agent = qs, agentName, agent
+	}
+	return src
+}
+
+// OffReason says why agent can't ask questions, or returns "" when it can.
+func (qs *Questions) OffReason(agent fleet.Agent) string {
+	if agent.QuestionIdentity == "" {
+		return "the agent has no questionIdentity"
+	}
+	if err := agent.CheckQuestionIdentity(); err != nil {
+		return err.Error()
+	}
+	switch {
+	case qs.Auth == nil:
+		return "SPIRE GitHub auth is not configured"
+	case qs.ToolBinary == "":
+		return "the hl-agentd binary to serve the question tool is unknown"
+	case qs.StateDir == "" || qs.Store == nil:
+		return "the fleet has no state directory"
+	}
+	return ""
+}
+
+func (qs *Questions) token(ctx context.Context, agent fleet.Agent, repo string) (string, error) {
+	tok, err := qs.Auth.Token(ctx, repo, agent.QuestionIdentity)
+	if err != nil {
+		return "", fmt.Errorf("mint questionIdentity token: %w", err)
+	}
+	return tok, nil
+}
+
+// Ask saves the question on repo's issue and posts it. The issue is the one
+// the run was started for: nothing the agent writes chooses it.
+func (qs *Questions) Ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw askquestion.Draft, guestToken string) error {
+	if raw.ContainsFunc(func(text string) bool { return untrusted.HasGuestToken(text, guestToken) }) {
+		return errors.New("the question contains the run's GitHub token")
+	}
+	d, err := raw.Sanitize()
+	if err != nil {
+		return err
+	}
+	nonce, err := NewNonce()
+	if err != nil {
+		return err
+	}
+	q := Question{
+		Agent:          agentName,
+		Repo:           repo,
+		Issue:          issue,
+		Nonce:          nonce,
+		Text:           d.Question,
+		Options:        d.Options,
+		Recommendation: d.Recommendation,
+		CreatedAt:      time.Now().UTC(),
+	}
+	added, err := qs.Store.Add(q)
+	if err != nil {
+		return err
+	}
+	if !added {
+		return errors.New("the issue already has an open question")
+	}
+	return qs.post(ctx, agent, q)
+}
+
+// post posts q's comment, unless an earlier attempt that hl-agentd didn't
+// see the end of already did. A failure is kept for the next sweep to retry,
+// until maxFailedPosts.
+func (qs *Questions) post(ctx context.Context, agent fleet.Agent, q Question) error {
+	log := clog.FromContext(ctx)
+	err := qs.tryPost(ctx, agent, &q)
+	if err == nil {
+		log.Info("posted question", "agent", q.Agent, "repo", q.Repo, "issue", q.Issue, "comment", q.CommentURL)
+		return qs.Store.Update(q)
+	}
+	q.FailedPosts++
+	if q.FailedPosts >= maxFailedPosts {
+		log.Error("dropping question after failed posts", "agent", q.Agent, "repo", q.Repo, "issue", q.Issue, "attempts", q.FailedPosts)
+		return errors.Join(err, qs.Store.Delete(q.Repo, q.Issue))
+	}
+	return errors.Join(err, qs.Store.Update(q))
+}
+
+func (qs *Questions) tryPost(ctx context.Context, agent fleet.Agent, q *Question) error {
+	tok, err := qs.token(ctx, agent, q.Repo)
+	if err != nil {
+		return err
+	}
+	var c *github.Comment
+	if q.FailedPosts > 0 {
+		// The last attempt may have posted the comment and failed after.
+		comments, err := qs.Client.ListComments(ctx, tok, q.Repo, q.Issue, q.CreatedAt)
+		if err != nil {
+			return err
+		}
+		for i := range comments {
+			if HasMarker(comments[i].Body, q.Nonce) {
+				c = &comments[i]
+				break
+			}
+		}
+	}
+	if c == nil {
+		created, err := qs.Client.CreateComment(ctx, tok, q.Repo, q.Issue, CommentBody(*q))
+		if err != nil {
+			return err
+		}
+		c = &created
+	}
+	q.CommentID = c.ID
+	q.CommentURL = c.HTMLURL
+	q.PostedAt = c.CreatedAt
+	if q.PostedAt.IsZero() {
+		q.PostedAt = time.Now().UTC()
+	}
+	q.Text = ""
+	return nil
+}
+
+// sweep looks at agentName's open questions. It retries posts that
+// failed, drops the questions whose issue is closed or whose comment is
+// deleted, and records answers. It returns the labels of the issues answered,
+// by repository.
+func (qs *Questions) sweep(ctx context.Context, agentName string, agent fleet.Agent) map[string]bool {
+	answered := map[string]bool{}
+	for _, q := range qs.Store.List(agentName) {
+		ok, err := qs.sweepOne(ctx, agentName, agent, q)
+		if err != nil {
+			clog.FromContext(ctx).Warn("check question failed", "agent", agentName, "repo", q.Repo, "issue", q.Issue, "err", err)
+		}
+		if ok {
+			answered[q.Repo+" "+RunLabel(q.Issue)] = true
+		}
+	}
+	return answered
+}
+
+func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet.Agent, q Question) (answered bool, _ error) {
+	log := clog.FromContext(ctx)
+	tok, err := qs.token(ctx, agent, q.Repo)
+	if err != nil {
+		return false, err
+	}
+	iss, err := qs.Client.GetIssue(ctx, tok, q.Repo, q.Issue)
+	if errors.Is(err, github.ErrNotFound) || err == nil && iss.State != "open" {
+		log.Info("dropping question: issue closed or gone", "agent", agentName, "repo", q.Repo, "issue", q.Issue)
+		return false, qs.Store.Delete(q.Repo, q.Issue)
+	}
+	if err != nil {
+		return false, err
+	}
+	if !q.Posted() {
+		return false, qs.post(ctx, agent, q)
+	}
+
+	asked, err := qs.Client.GetComment(ctx, tok, q.Repo, q.CommentID)
+	if errors.Is(err, github.ErrNotFound) {
+		log.Info("dropping question: its comment was deleted", "agent", agentName, "repo", q.Repo, "issue", q.Issue)
+		return false, qs.Store.Delete(q.Repo, q.Issue)
+	}
+	if err != nil {
+		return false, err
+	}
+
+	comments, err := qs.Client.ListComments(ctx, tok, q.Repo, q.Issue, q.PostedAt)
+	if err != nil {
+		return false, err
+	}
+	c := FindAnswer(comments, q.CommentID, q.PostedAt)
+	if c == nil {
+		return false, nil
+	}
+	answer, _ := ParseAnswer(c.Body)
+
+	// A body that has the answer already was updated by a sweep that stopped
+	// before it saw the end.
+	if !HasDecision(iss.Body, c.HTMLURL) {
+		body := AddDecision(iss.Body, Decision{
+			// The comment as it reads now, in case someone edited it.
+			Question:    QuestionText(q.Agent, q.Nonce, asked.Body),
+			QuestionURL: q.CommentURL,
+			Answer:      Chosen(answer, q.Options),
+			AnswerURL:   c.HTMLURL,
+			Author:      c.Author,
+		})
+		if err := qs.Client.UpdateIssueBody(ctx, tok, q.Repo, q.Issue, body); err != nil {
+			return false, err
+		}
+	}
+	// The issue gets a fresh set of dailyAttempts for the run that follows
+	// the answer. dailyCap and usageLimit still apply to it.
+	if err := qs.ResetAttempts(agentName, q.Repo, RunLabel(q.Issue)); err != nil {
+		return false, err
+	}
+	if err := qs.Store.Delete(q.Repo, q.Issue); err != nil {
+		return false, err
+	}
+	log.Info("recorded answer", "agent", agentName, "repo", q.Repo, "issue", q.Issue, "comment", c.HTMLURL)
+	return true, nil
+}
+
+// isOpen reports whether agentName has an open question on repo's
+// issue with this label.
+func (qs *Questions) isOpen(ctx context.Context, agentName, repo, label string) bool {
+	for _, q := range qs.Store.List(agentName) {
+		if q.Repo == repo && RunLabel(q.Issue) == label {
+			clog.FromContext(ctx).Info("skipping work item: question open", "agent", agentName, "repo", repo, "label", label)
+			return true
+		}
+	}
+	return false
+}
