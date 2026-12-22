@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,14 @@ import (
 
 // DefaultGitHubAPI is the GitHub REST API base URL.
 const DefaultGitHubAPI = "https://api.github.com"
+
+const (
+	// githubPerPage is the page size requested from the GitHub REST API.
+	githubPerPage = 100
+	// maxIssuePages bounds how many pages of open issues or pull requests one
+	// poll reads.
+	maxIssuePages = 20
+)
 
 // Issue is a GitHub issue eligible for agent reconciliation.
 type Issue struct {
@@ -163,41 +172,6 @@ func (p *GitHubPoller) NextIssue(ctx context.Context, repo string, filter IssueF
 }
 
 func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter IssueFilter, token string) ([]Issue, error) {
-	q := url.Values{
-		"state":     {"open"},
-		"sort":      {"created"},
-		"direction": {"asc"},
-		"per_page":  {"30"},
-	}
-	if filter.Label != "" {
-		q.Set("labels", filter.Label)
-	}
-	u := p.apiURL() + "/repos/" + repo + "/issues?" + q.Encode()
-
-	var raw []struct {
-		Number      int             `json:"number"`
-		Title       string          `json:"title"`
-		Body        string          `json:"body"`
-		HTMLURL     string          `json:"html_url"`
-		PullRequest json.RawMessage `json:"pull_request"`
-		User        struct {
-			Login string `json:"login"`
-		} `json:"user"`
-		Labels []struct {
-			Name string `json:"name"`
-		} `json:"labels"`
-		SubIssuesSummary struct {
-			Total     int `json:"total"`
-			Completed int `json:"completed"`
-		} `json:"sub_issues_summary"`
-		IssueDependenciesSummary struct {
-			BlockedBy int `json:"blocked_by"`
-		} `json:"issue_dependencies_summary"`
-	}
-	if err := p.getJSON(ctx, u, token, &raw); err != nil {
-		return nil, fmt.Errorf("list issues %s: %w", repo, err)
-	}
-
 	exclude := make(map[string]bool, len(filter.ExcludeLabels))
 	for _, l := range filter.ExcludeLabels {
 		exclude[strings.ToLower(l)] = true
@@ -207,45 +181,91 @@ func (p *GitHubPoller) listIssues(ctx context.Context, repo string, filter Issue
 		authors[strings.ToLower(a)] = true
 	}
 
-	out := make([]Issue, 0, len(raw))
-	for _, item := range raw {
-		if len(item.PullRequest) > 0 && string(item.PullRequest) != "null" {
-			continue
+	var out []Issue
+	for page := 1; page <= maxIssuePages; page++ {
+		q := url.Values{
+			"state":     {"open"},
+			"sort":      {"created"},
+			"direction": {"asc"},
+			"per_page":  {strconv.Itoa(githubPerPage)},
+			"page":      {strconv.Itoa(page)},
 		}
-		if !filter.IncludeBlocked {
-			if item.SubIssuesSummary.Total > item.SubIssuesSummary.Completed {
+		if filter.Label != "" {
+			q.Set("labels", filter.Label)
+		}
+		u := p.apiURL() + "/repos/" + repo + "/issues?" + q.Encode()
+
+		var raw []struct {
+			Number      int             `json:"number"`
+			Title       string          `json:"title"`
+			Body        string          `json:"body"`
+			HTMLURL     string          `json:"html_url"`
+			PullRequest json.RawMessage `json:"pull_request"`
+			User        struct {
+				Login string `json:"login"`
+			} `json:"user"`
+			Labels []struct {
+				Name string `json:"name"`
+			} `json:"labels"`
+			SubIssuesSummary struct {
+				Total     int `json:"total"`
+				Completed int `json:"completed"`
+			} `json:"sub_issues_summary"`
+			IssueDependenciesSummary struct {
+				BlockedBy int `json:"blocked_by"`
+			} `json:"issue_dependencies_summary"`
+		}
+		if err := p.getJSON(ctx, u, token, &raw); err != nil {
+			return nil, fmt.Errorf("list issues %s: %w", repo, err)
+		}
+
+		for _, item := range raw {
+			if len(item.PullRequest) > 0 && string(item.PullRequest) != "null" {
 				continue
 			}
-			if item.IssueDependenciesSummary.BlockedBy > 0 {
+			if !filter.IncludeBlocked {
+				if item.SubIssuesSummary.Total > item.SubIssuesSummary.Completed {
+					continue
+				}
+				if item.IssueDependenciesSummary.BlockedBy > 0 {
+					continue
+				}
+			}
+			labels := make([]string, 0, len(item.Labels))
+			excluded := false
+			for _, l := range item.Labels {
+				labels = append(labels, l.Name)
+				if exclude[strings.ToLower(l.Name)] {
+					excluded = true
+				}
+			}
+			if excluded {
 				continue
 			}
-		}
-		labels := make([]string, 0, len(item.Labels))
-		excluded := false
-		for _, l := range item.Labels {
-			labels = append(labels, l.Name)
-			if exclude[strings.ToLower(l.Name)] {
-				excluded = true
+			if len(authors) > 0 && !authors[strings.ToLower(item.User.Login)] {
+				continue
 			}
+			iss := Issue{
+				Number:  item.Number,
+				Title:   item.Title,
+				Body:    item.Body,
+				HTMLURL: item.HTMLURL,
+				Author:  item.User.Login,
+				Labels:  labels,
+			}
+			if len(filter.Any) > 0 && !matchesAnyRule(iss, filter.Any) {
+				continue
+			}
+			out = append(out, iss)
 		}
-		if excluded {
-			continue
+
+		if len(raw) < githubPerPage {
+			break
 		}
-		if len(authors) > 0 && !authors[strings.ToLower(item.User.Login)] {
-			continue
+		if page == maxIssuePages {
+			clog.FromContext(ctx).Warn("githubIssues trigger: reached issue page limit, newer issues may not be checked",
+				"repo", repo, "pages", maxIssuePages, "per_page", githubPerPage)
 		}
-		iss := Issue{
-			Number:  item.Number,
-			Title:   item.Title,
-			Body:    item.Body,
-			HTMLURL: item.HTMLURL,
-			Author:  item.User.Login,
-			Labels:  labels,
-		}
-		if len(filter.Any) > 0 && !matchesAnyRule(iss, filter.Any) {
-			continue
-		}
-		out = append(out, iss)
 	}
 	return out, nil
 }
@@ -288,24 +308,34 @@ func matchesRule(iss Issue, r IssueRule) bool {
 }
 
 func (p *GitHubPoller) listOpenPRBranches(ctx context.Context, repo, token string) (map[string]bool, error) {
-	u := p.apiURL() + "/repos/" + repo + "/pulls?" + url.Values{
-		"state":    {"open"},
-		"per_page": {"100"},
-	}.Encode()
+	branches := make(map[string]bool)
+	for page := 1; page <= maxIssuePages; page++ {
+		u := p.apiURL() + "/repos/" + repo + "/pulls?" + url.Values{
+			"state":    {"open"},
+			"per_page": {strconv.Itoa(githubPerPage)},
+			"page":     {strconv.Itoa(page)},
+		}.Encode()
 
-	var raw []struct {
-		Head struct {
-			Ref string `json:"ref"`
-		} `json:"head"`
-	}
-	if err := p.getJSON(ctx, u, token, &raw); err != nil {
-		return nil, fmt.Errorf("list open PRs %s: %w", repo, err)
-	}
+		var raw []struct {
+			Head struct {
+				Ref string `json:"ref"`
+			} `json:"head"`
+		}
+		if err := p.getJSON(ctx, u, token, &raw); err != nil {
+			return nil, fmt.Errorf("list open PRs %s: %w", repo, err)
+		}
 
-	branches := make(map[string]bool, len(raw))
-	for _, pr := range raw {
-		if pr.Head.Ref != "" {
-			branches[pr.Head.Ref] = true
+		for _, pr := range raw {
+			if pr.Head.Ref != "" {
+				branches[pr.Head.Ref] = true
+			}
+		}
+		if len(raw) < githubPerPage {
+			break
+		}
+		if page == maxIssuePages {
+			clog.FromContext(ctx).Warn("githubIssues trigger: reached open PR page limit, older open PRs may not be checked",
+				"repo", repo, "pages", maxIssuePages, "per_page", githubPerPage)
 		}
 	}
 	return branches, nil

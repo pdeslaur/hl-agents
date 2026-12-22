@@ -247,7 +247,7 @@ Which open issues in the agent's `repos` to work on. An issue must match every f
 > [!WARNING]
 > Without `label`, `authors` or `any`, the agent works on every open issue. On a public repository, anyone can open one and so give your agent instructions.
 
-**Each sweep only reads the oldest 30 open issues and pull requests.** `label` applies before that limit. The other fields apply after it, so issues that they skip still count, and can keep newer ones from being seen.
+**Each sweep reads at most the oldest 2,000 open issues and pull requests.** `label` applies before that limit. The other fields apply after it, so issues that they skip still count, and can keep later ones from being seen.
 
 ## `#GitHubIssuesRule`
 

@@ -81,7 +81,7 @@ At each interval, `hl-agentd` does a sweep. It checks the agent's repositories i
 
 **Blocked issues and parents with open sub-issues are skipped.** If an issue has open "blocked by" dependencies or open sub-issues on GitHub, `hl-agentd` passes over it until those blockers or sub-issues are closed. Set `includeBlocked: true` under `trigger.githubIssues` for agents (such as issue-polishing reconcilers) that should still run on blocked or parent issues.
 
-**Long backlogs are only partly checked.** Each sweep reads the oldest 30 open issues and pull requests with the label, and the 100 newest open pull requests. For each issue it could pick, it also looks up the closed pull requests from that issue's branch. If all 30 already have a pull request or are one, newer issues wait. If a repository has more than 100 open pull requests, an issue whose pull request is older than those can be picked again.
+**Very long backlogs stop at 2,000 items.** Each sweep reads up to 2,000 of the oldest open issues and pull requests with the label (20 pages of 100), and up to 2,000 of the newest open pull requests. For each issue it could pick, it also looks up the closed pull requests from that issue's branch. If all 2,000 are skipped or already have a pull request, later issues wait and `hl-agentd` logs a warning. If a repository has more than 2,000 open pull requests, an issue whose pull request is older than those can be picked again.
 
 ## Issues that are picked again
 
