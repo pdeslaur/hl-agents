@@ -55,6 +55,6 @@ Interactive Claude Code (without `-p`) doesn't exit when it finishes. By default
 
 **Activity restarts the wait; being attached does not.** Sending a prompt or running a tool keeps the session open, but the Rex app attaches to every session, so `hl-agentd` can't tell if you're looking. Unsent input is lost when it closes.
 
-**A run that asks a [question]({{< relref "/guides/questions" >}}) closes at once**, without waiting for `closeAfter`.
+**A run that asks a [question]({{< relref "/reconcilers/questions-and-answers" >}}) closes at once**, without waiting for `closeAfter`.
 
 **Closing overrides `keepOpen`.** The session, its output and the clone are removed either way. Set `closeAfter: "off"` to wait until the agent exits or hits `ttl`.

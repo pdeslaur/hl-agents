@@ -29,8 +29,10 @@
 /reconcilers/github-issues/
 /reconcilers/github-pull-requests/
 /reconcilers/how-reconcilers-work/
+/reconcilers/questions-and-answers/
 /reference/
 /reference/configuration/
+/reference/guest-files-and-variables/
 /reference/hl-agentctl/
 /reference/http-api/
 /reference/security-limits/

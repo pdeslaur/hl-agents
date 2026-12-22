@@ -38,7 +38,7 @@ By default, each agent can start 10 runs per UTC day ([`dailyCap`]({{< relref "/
 
 By default, a reconciler tries the same issue, pull request or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/configuration#agent" >}})). Once an item uses its attempts, `hl-agentd` passes it over until midnight UTC and picks the next one.
 
-**Attempts only apply to work found by a `trigger`.** A run that fails before the agent starts gives its attempt back, unless midnight UTC passed during the run. Answering an agent's [question]({{< relref "/guides/questions" >}}) on an issue resets that issue's attempts.
+**Attempts only apply to work found by a `trigger`.** A run that fails before the agent starts gives its attempt back, unless midnight UTC passed during the run. Answering an agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) on an issue resets that issue's attempts.
 
 ## Usage limit
 
