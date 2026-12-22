@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -62,10 +61,6 @@ func TestDispatchShortAgyModel(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			stateDir := t.TempDir()
-			quotas, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
 			var checked, ran string
 			fr := &fakeRunner{}
 			fr.run = func(req runner.RunRequest) {
@@ -97,24 +92,13 @@ func TestDispatchShortAgyModel(t *testing.T) {
 				checked = strings.Join(checks, " ")
 				fr.err = tc.runErr
 			}
-			srv := &Server{
-				Config: fleet.Config{
-					WorkDir:  t.TempDir(),
-					StateDir: stateDir,
-					Agents: map[string]fleet.Agent{"agy": {
-						CLIs: []fleet.CLI{{
-							Image:      "ghcr.io/example/agent-agy:latest",
-							CLI:        "agy",
-							Model:      tc.model,
-							Command:    []string{"agy", "-p"},
-							UsageLimit: tc.limit,
-						}},
-						DailyCap: 5,
-					}},
-				},
-				Quotas: quotas,
-				Runner: fr,
-			}
+			agent := testAgent()
+			agent.CLIs[0].CLI = "agy"
+			agent.CLIs[0].Command = []string{"agy", "-p"}
+			agent.CLIs[0].Model = tc.model
+			agent.CLIs[0].UsageLimit = tc.limit
+			srv := newTestServer(t, stateDir, "agy", agent)
+			srv.Runner = fr
 			rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "agy", prompt: "Fix it"})
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Dispatch() = %v, want %v", err, tc.wantErr)
@@ -128,7 +112,7 @@ func TestDispatchShortAgyModel(t *testing.T) {
 			} else if rec.Model != tc.model {
 				t.Errorf("record model = %q, want the configured %q", rec.Model, tc.model)
 			}
-			if used := quotas.Counts()["agy"]; used != wantUsed {
+			if used := srv.Quotas.Counts()["agy"]; used != wantUsed {
 				t.Errorf("dailyCap used = %d, want %d", used, wantUsed)
 			}
 			if left, _ := filepath.Glob(filepath.Join(stateDir, "usage", "google", "*")); len(left) != 0 {
@@ -153,14 +137,12 @@ func TestDispatchFollowsNewAgyModel(t *testing.T) {
 		}
 		ran = append(ran, req.Command[len(req.Command)-1])
 	}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:  t.TempDir(),
-			StateDir: t.TempDir(),
-			Agents:   map[string]fleet.Agent{"agy": {CLIs: []fleet.CLI{{CLI: "agy", Model: "claude-opus", Command: []string{"agy", "-p"}}}}},
-		},
-		Runner: fr,
-	}
+	agent := testAgent()
+	agent.CLIs[0].CLI = "agy"
+	agent.CLIs[0].Command = []string{"agy", "-p"}
+	agent.CLIs[0].Model = "claude-opus"
+	srv := newTestServer(t, t.TempDir(), "agy", agent)
+	srv.Runner = fr
 	for range 2 {
 		if _, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "agy", prompt: "Fix it"}); err != nil {
 			t.Fatal(err)

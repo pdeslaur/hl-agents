@@ -2,7 +2,6 @@ package dispatcher
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -117,13 +116,9 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	srv := &Server{
-		Config: fleet.Config{
-			Agents: map[string]fleet.Agent{
-				"a": {CLIs: []fleet.CLI{{Image: "img"}}, Schedule: "1h"},
-			},
-		},
-	}
+	agent := testAgent()
+	agent.Schedule = "1h"
+	srv := newTestServer(t, t.TempDir(), "a", agent)
 	srv.StartScheduler(ctx)
 
 	srv.mu.Lock()
@@ -193,15 +188,13 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 			defer cancel()
 
 			br := newBlockingRunner()
-			srv := &Server{
-				Config: fleet.Config{
-					WorkDir: filepath.Join(t.TempDir(), "work"),
-					Agents: map[string]fleet.Agent{
-						"a": {CLIs: []fleet.CLI{{Image: "v1"}}, TTL: "10m", Schedule: "20ms"},
-					},
-				},
-				Runner: br,
-			}
+			agent := testAgent()
+			agent.CLIs[0].Image = "v1"
+			agent.Schedule = "20ms"
+			srv := newTestServer(t, t.TempDir(), "a", agent)
+			srv.Runner = br
+			// A run may still be ending when the test's folder is removed.
+			srv.Config.StateDir, srv.Quotas = "", nil
 			srv.StartScheduler(ctx)
 
 			var runCtx context.Context
@@ -278,15 +271,13 @@ func TestSchedulerShutdownCancelsRunningScheduledRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	br := newBlockingRunner()
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir: filepath.Join(t.TempDir(), "work"),
-			Agents: map[string]fleet.Agent{
-				"a": {CLIs: []fleet.CLI{{Image: "v1"}}, TTL: "10m", Schedule: "20ms"},
-			},
-		},
-		Runner: br,
-	}
+	agent := testAgent()
+	agent.CLIs[0].Image = "v1"
+	agent.Schedule = "20ms"
+	srv := newTestServer(t, t.TempDir(), "a", agent)
+	srv.Runner = br
+	// A run may still be ending when the test's folder is removed.
+	srv.Config.StateDir, srv.Quotas = "", nil
 	srv.StartScheduler(ctx)
 
 	var runCtx context.Context
@@ -318,21 +309,13 @@ func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
 		entered: make(chan context.Context, 8),
 		release: make(chan struct{}),
 	}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir: filepath.Join(t.TempDir(), "work"),
-			Agents: map[string]fleet.Agent{
-				"a": {
-					CLIs:     []fleet.CLI{{Image: "v1"}},
-					TTL:      "10m",
-					Schedule: "20ms",
-					Prompt:   "do work",
-					Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
-				},
-			},
-		},
-		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil },
-	}
+	agent := testAgent()
+	agent.CLIs[0].Image = "v1"
+	agent.Schedule = "20ms"
+	agent.Prompt = "do work"
+	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}}
+	srv := newTestServer(t, t.TempDir(), "a", agent)
+	srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil }
 	srv.StartScheduler(ctx)
 
 	var pollCtx context.Context

@@ -17,7 +17,6 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/findings"
 	"github.com/pdeslaur/hl-agents/internal/github"
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -162,7 +161,10 @@ func fakeTreeClient(treeJSON string) *http.Client {
 	return &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			body := `{"default_branch": "main"}`
-			if strings.HasSuffix(r.URL.Path, "/git/trees/main") {
+			if strings.HasSuffix(r.URL.Path, "/git/ref/heads/main") {
+				body = `{"object": {"type": "commit", "sha": "commit-1"}}`
+			}
+			if strings.HasSuffix(r.URL.Path, "/git/trees/commit-1") {
 				body = treeJSON
 			}
 			return &http.Response{
@@ -176,12 +178,7 @@ func fakeTreeClient(treeJSON string) *http.Client {
 }
 
 func TestAuditFindingsEndToEnd(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, "state")
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	stateDir := t.TempDir()
 
 	const (
 		repo           = "example/app"
@@ -245,55 +242,30 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	}
 
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	srv := &Server{
-		Config: fleet.Config{
-			Host:      "mini01",
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   filepath.Join(dir, "work"),
-			StateDir:  stateDir,
-			Agents: map[string]fleet.Agent{
-				agentName: {
-					CLIs: []fleet.CLI{{
-						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
-						Command: []string{"claude", "-p"},
-					}},
-					Repos:          []string{repo},
-					TTL:            "10m",
-					DailyCap:       10,
-					DailyAttempts:  2,
-					STSIdentity:    stsIdentity,
-					IssuesIdentity: issuesIdentity,
-					Issues: &fleet.Issues{
-						MaxOpenIssues: 5,
-						Labels:        []string{"audit"},
-					},
-					Trigger: &fleet.Trigger{
-						GitHubPaths: &fleet.GitHubPathsTrigger{
-							Paths: []string{"internal/*"},
-						},
-					},
-					Prompt: "Audit {{.Data.Path}}. Prior:{{range .Data.Prior}} {{.ID}}{{end}}",
+	agent := testAgent()
+	agent.Repos = []string{repo}
+	agent.DailyAttempts = 2
+	agent.STSIdentity = stsIdentity
+	agent.IssuesIdentity = issuesIdentity
+	agent.Issues = &fleet.Issues{MaxOpenIssues: 5, Labels: []string{"audit"}}
+	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Prompt = "Audit {{.Data.Path}}. Prior:{{range .Data.Prior}} {{.ID}}{{end}}"
+	srv := newTestServer(t, stateDir, agentName, agent)
+	srv.Runner = fr
+	srv.GitHubAuth = identMinter{}
+	srv.FindingsAPI = api
+	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+		return &reconcile.GitHubPathsSource{
+			Paths: tr.GitHubPaths.Paths,
+			Poller: &reconcile.GitHubPoller{
+				Client: &github.Client{
+					APIURL:     "https://api.github.example",
+					HTTPClient: fakeTreeClient(treeJSON),
 				},
 			},
-		},
-		Runner:      fr,
-		Quotas:      qs,
-		GitHubAuth:  identMinter{},
-		FindingsAPI: api,
-		SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-			return &reconcile.GitHubPathsSource{
-				Paths: tr.GitHubPaths.Paths,
-				Poller: &reconcile.GitHubPoller{
-					Client: &github.Client{
-						APIURL:     "https://api.github.example",
-						HTTPClient: fakeTreeClient(treeJSON),
-					},
-				},
-			}, nil
-		},
-		now: func() time.Time { return now },
+		}, nil
 	}
+	srv.now = func() time.Time { return now }
 
 	rec, err := srv.Reconcile(context.Background(), agentName, false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {
@@ -424,12 +396,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			stateDir := filepath.Join(dir, "state")
-			qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			stateDir := t.TempDir()
 
 			api := newFakeFindingsAPI()
 			api.failCreate = tc.failCreate
@@ -444,49 +411,26 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 				},
 			}
 
-			srv := &Server{
-				Config: fleet.Config{
-					Host:      "mini01",
-					Network:   "hl-agents",
-					ProxyPort: 3128,
-					WorkDir:   filepath.Join(dir, "work"),
-					StateDir:  stateDir,
-					Agents: map[string]fleet.Agent{
-						"auditor": {
-							CLIs: []fleet.CLI{{
-								Image:   "ghcr.io/pdeslaur/agent-claude:latest",
-								Command: []string{"claude", "-p"},
-							}},
-							Repos:          []string{"example/app"},
-							TTL:            "10m",
-							DailyCap:       10,
-							DailyAttempts:  2,
-							STSIdentity:    "audit-ro",
-							IssuesIdentity: "audit-issues",
-							Trigger: &fleet.Trigger{
-								GitHubPaths: &fleet.GitHubPathsTrigger{
-									Paths: []string{"internal/*"},
-								},
-							},
-							Prompt: "Audit {{.Data.Path}}",
+			agent := testAgent()
+			agent.DailyAttempts = 2
+			agent.STSIdentity = "audit-ro"
+			agent.IssuesIdentity = "audit-issues"
+			agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+			agent.Prompt = "Audit {{.Data.Path}}"
+			srv := newTestServer(t, stateDir, "auditor", agent)
+			srv.Runner = fr
+			srv.GitHubAuth = identMinter{}
+			srv.FindingsAPI = api
+			srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+				return &reconcile.GitHubPathsSource{
+					Paths: tr.GitHubPaths.Paths,
+					Poller: &reconcile.GitHubPoller{
+						Client: &github.Client{
+							APIURL:     "https://api.github.example",
+							HTTPClient: fakeTreeClient(treeJSON),
 						},
 					},
-				},
-				Runner:      fr,
-				Quotas:      qs,
-				GitHubAuth:  identMinter{},
-				FindingsAPI: api,
-				SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-					return &reconcile.GitHubPathsSource{
-						Paths: tr.GitHubPaths.Paths,
-						Poller: &reconcile.GitHubPoller{
-							Client: &github.Client{
-								APIURL:     "https://api.github.example",
-								HTTPClient: fakeTreeClient(treeJSON),
-							},
-						},
-					}, nil
-				},
+				}, nil
 			}
 
 			rec, err := srv.Reconcile(context.Background(), "auditor", false)
@@ -508,12 +452,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 }
 
 func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, "state")
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	stateDir := t.TempDir()
 
 	api := newFakeFindingsAPI()
 	treeJSON := `{"sha":"root-1","truncated":false,"tree":[{"path":"internal/a","type":"tree","sha":"sha-a"}]}`
@@ -529,47 +468,25 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 		},
 	}
 
-	srv := &Server{
-		Config: fleet.Config{
-			Host:      "mini01",
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   filepath.Join(dir, "work"),
-			StateDir:  stateDir,
-			Agents: map[string]fleet.Agent{
-				"auditor": {
-					CLIs: []fleet.CLI{{
-						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
-						Command: []string{"claude", "-p"},
-					}},
-					Repos:          []string{"example/app"},
-					TTL:            "10m",
-					DailyCap:       10,
-					IssuesIdentity: "audit-issues",
-					Trigger: &fleet.Trigger{
-						GitHubPaths: &fleet.GitHubPathsTrigger{
-							Paths: []string{"internal/*"},
-						},
-					},
-					Prompt: "Audit {{.Data.Path}}",
+	agent := testAgent()
+	agent.STSIdentity = ""
+	agent.IssuesIdentity = "audit-issues"
+	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Prompt = "Audit {{.Data.Path}}"
+	srv := newTestServer(t, stateDir, "auditor", agent)
+	srv.Runner = fr
+	srv.GitHubAuth = identMinter{}
+	srv.FindingsAPI = api
+	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+		return &reconcile.GitHubPathsSource{
+			Paths: tr.GitHubPaths.Paths,
+			Poller: &reconcile.GitHubPoller{
+				Client: &github.Client{
+					APIURL:     "https://api.github.example",
+					HTTPClient: fakeTreeClient(treeJSON),
 				},
 			},
-		},
-		Runner:      fr,
-		Quotas:      qs,
-		GitHubAuth:  identMinter{},
-		FindingsAPI: api,
-		SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-			return &reconcile.GitHubPathsSource{
-				Paths: tr.GitHubPaths.Paths,
-				Poller: &reconcile.GitHubPoller{
-					Client: &github.Client{
-						APIURL:     "https://api.github.example",
-						HTTPClient: fakeTreeClient(treeJSON),
-					},
-				},
-			}, nil
-		},
+		}, nil
 	}
 
 	rec, err := srv.Reconcile(context.Background(), "auditor", false)

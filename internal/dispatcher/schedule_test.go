@@ -2,13 +2,11 @@ package dispatcher
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/runner"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 // slowRunner records when each run starts and ends and takes delay to finish.
@@ -40,15 +38,8 @@ func (r *slowRunner) snapshot() (starts, ends []time.Time) {
 func TestScheduleLoopWaitsFullIntervalAfterSlowRun(t *testing.T) {
 	const interval = 50 * time.Millisecond
 	fr := &slowRunner{delay: 3 * interval}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir: filepath.Join(t.TempDir(), "work"),
-			Agents: map[string]fleet.Agent{
-				"slow": {CLIs: []fleet.CLI{{Image: "img"}}, TTL: "10m"},
-			},
-		},
-		Runner: fr,
-	}
+	srv := newTestServer(t, t.TempDir(), "slow", testAgent())
+	srv.Runner = fr
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

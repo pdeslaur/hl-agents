@@ -3,7 +3,6 @@ package dispatcher
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,7 +51,6 @@ func TestOAuthMount(t *testing.T) {
 // usage check.
 func TestRexNewCommandEquivalence(t *testing.T) {
 	stateDir := t.TempDir()
-	workDir := filepath.Join(t.TempDir(), "work")
 
 	var newArgs []string
 	var envContent string
@@ -77,49 +75,30 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &Server{
-		Config: fleet.Config{
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   workDir,
-			StateDir:  stateDir,
-			Agents: map[string]fleet.Agent{
-				"full": {
-					CLIs: []fleet.CLI{{
-						Image:      "ghcr.io/example/agent-claude:latest",
-						Command:    []string{"claude", "-p"},
-						OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/claude.json", GuestPath: "/root/.claude/.credentials.json"},
-						UsageLimit: &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 80},
-					}},
-					Repos:            []string{"example/app"},
-					DailyCap:         10,
-					QuestionIdentity: "asker",
-					IssuesIdentity:   "auditor",
-					Trigger: &fleet.Trigger{
-						GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"},
-						GitHubPaths:  &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}},
-					},
-					Skills: skill.Skills{"issue": {"SKILL.md": "Read the issue."}},
-				},
-				"google": {
-					CLIs: []fleet.CLI{{
-						Image:      "ghcr.io/example/agent-agy:latest",
-						CLI:        harness.Agy,
-						Model:      "gemini-3-pro",
-						Command:    []string{"agy", "-p"},
-						OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-						UsageLimit: &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60},
-					}},
-				},
-			},
-		},
-		Runner:      recRunner,
-		GitHubAuth:  identMinter{},
-		Questions:   store,
-		IssueAPI:    newFakeIssues(),
-		FindingsAPI: newFakeFindingsAPI(),
-		ToolBinary:  "/opt/hl-agents/bin/hl-agentd",
+	full := testAgent()
+	full.CLIs[0].OAuth = &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/claude.json", GuestPath: "/root/.claude/.credentials.json"}
+	full.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 80}
+	full.QuestionIdentity = "asker"
+	full.IssuesIdentity = "auditor"
+	full.Trigger = &fleet.Trigger{
+		GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"},
+		GitHubPaths:  &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}},
 	}
+	full.Skills = skill.Skills{"issue": {"SKILL.md": "Read the issue."}}
+	google := testAgent()
+	google.CLIs[0].CLI = harness.Agy
+	google.CLIs[0].Model = "gemini-3-pro"
+	google.CLIs[0].Command = []string{"agy", "-p"}
+	google.CLIs[0].OAuth = &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"}
+	google.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60}
+	srv := newTestServer(t, stateDir, "full", full)
+	srv.Config.Agents["google"] = google
+	srv.Runner = recRunner
+	srv.GitHubAuth = identMinter{}
+	srv.Questions = store
+	srv.IssueAPI = newFakeIssues()
+	srv.FindingsAPI = newFakeFindingsAPI()
+	srv.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
 
 	ctx := context.Background()
 	p, err := srv.prepare(ctx, DispatchRequest{

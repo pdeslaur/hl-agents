@@ -4,25 +4,16 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, "state")
-	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	ciStatus := "in_progress"
 	ciConclusion := ""
 	ghClient := &http.Client{
@@ -74,44 +65,22 @@ func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
 	}
 
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	srv := &Server{
-		Config: fleet.Config{
-			Host:      "mini01",
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   filepath.Join(dir, "work"),
-			StateDir:  stateDir,
-			Agents: map[string]fleet.Agent{
-				"pr-fixer": {
-					CLIs: []fleet.CLI{{
-						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
-						Command: []string{"claude", "-p"},
-					}},
-					Repos:         []string{"pdeslaur/hl-agents"},
-					TTL:           "10m",
-					DailyCap:      10,
-					DailyAttempts: 1,
-					Trigger: &fleet.Trigger{
-						GitHubPRs: &fleet.GitHubPRsTrigger{
-							BranchPrefix: "agent/",
-						},
-					},
-					Prompt: "Fix PR #{{.PR.Number}} on {{.Branch}}: {{range .Findings}}{{.Kind}} {{.Name}} {{.Summary}}{{end}}",
-				},
-			},
-		},
-		Runner: fr,
-		Quotas: qs,
-		SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-			src, err := reconcile.SourceFor(tr, ghClient)
-			if err != nil {
-				return nil, err
-			}
-			src.(*reconcile.GitHubPRsSource).Poller.Client.APIURL = "https://api.github.example"
-			return src, nil
-		},
-		now: func() time.Time { return now },
+	agent := testAgent()
+	agent.Repos = []string{"pdeslaur/hl-agents"}
+	agent.DailyAttempts = 1
+	agent.Trigger = &fleet.Trigger{GitHubPRs: &fleet.GitHubPRsTrigger{BranchPrefix: "agent/"}}
+	agent.Prompt = "Fix PR #{{.PR.Number}} on {{.Branch}}: {{range .Findings}}{{.Kind}} {{.Name}} {{.Summary}}{{end}}"
+	srv := newTestServer(t, t.TempDir(), "pr-fixer", agent)
+	srv.Runner = fr
+	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+		src, err := reconcile.SourceFor(tr, ghClient)
+		if err != nil {
+			return nil, err
+		}
+		src.(*reconcile.GitHubPRsSource).Poller.Client.APIURL = "https://api.github.example"
+		return src, nil
 	}
+	srv.now = func() time.Time { return now }
 
 	// Poll 1: CI is in_progress -> zero microVMs boot.
 	rec, err := srv.Reconcile(context.Background(), "pr-fixer", false)

@@ -15,22 +15,16 @@ import (
 func TestDispatchSkills(t *testing.T) {
 	stateDir := t.TempDir()
 	agent := func(skills skill.Skills) fleet.Agent {
-		return fleet.Agent{CLIs: []fleet.CLI{{Image: "img", Command: []string{"claude"}}}, DailyCap: 10, Skills: skills}
+		a := testAgent()
+		a.Skills = skills
+		return a
 	}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir:  t.TempDir(),
-			StateDir: stateDir,
-			Agents: map[string]fleet.Agent{
-				"triage": agent(skill.Skills{
-					"issue": {"SKILL.md": "v1", "example.md": "An example"},
-					"pr":    {"SKILL.md": "Open PRs like this."},
-				}),
-				"other": agent(skill.Skills{"secret-sauce": {"SKILL.md": "Not for triage."}}),
-				"plain": agent(nil),
-			},
-		},
-	}
+	srv := newTestServer(t, stateDir, "triage", agent(skill.Skills{
+		"issue": {"SKILL.md": "v1", "example.md": "An example"},
+		"pr":    {"SKILL.md": "Open PRs like this."},
+	}))
+	srv.Config.Agents["other"] = agent(skill.Skills{"secret-sauce": {"SKILL.md": "Not for triage."}})
+	srv.Config.Agents["plain"] = agent(nil)
 	// seen maps each mounted guest path to its files as the run saw them.
 	var seen map[string]map[string]string
 	fr := &fakeRunner{run: func(req runner.RunRequest) {

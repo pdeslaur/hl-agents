@@ -38,6 +38,41 @@ func (f *fakeRunner) Run(_ context.Context, req runner.RunRequest) (runner.RunRe
 	return f.result, f.err
 }
 
+// testAgent returns an agent that can run. Tests change what they are about.
+func testAgent() fleet.Agent {
+	return fleet.Agent{
+		CLIs: []fleet.CLI{{
+			Image:   "ghcr.io/example/agent-claude:latest",
+			Command: []string{"claude", "-p"},
+		}},
+		Repos:    []string{"example/app"},
+		TTL:      "10m",
+		DailyCap: 10,
+	}
+}
+
+// newTestServer returns a server with one agent and a fakeRunner. Change its
+// fields before it starts anything. A second server on the same stateDir acts
+// as a restart.
+func newTestServer(t *testing.T, stateDir, agentName string, agent fleet.Agent) *Server {
+	t.Helper()
+	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Server{
+		Config: fleet.Config{
+			Network:   "hl-agents",
+			ProxyPort: 3128,
+			WorkDir:   filepath.Join(stateDir, "work"),
+			StateDir:  stateDir,
+			Agents:    map[string]fleet.Agent{agentName: agent},
+		},
+		Runner: &fakeRunner{},
+		Quotas: qs,
+	}
+}
+
 // mountAt returns the mount targeting guestPath in req, if any.
 func mountAt(req runner.RunRequest, guestPath string) (runner.Mount, bool) {
 	for _, m := range req.Mounts {
@@ -60,37 +95,14 @@ func mountsNamed(req runner.RunRequest, name string) []runner.Mount {
 }
 
 func TestDispatchQuotaAndValidation(t *testing.T) {
-	dir := t.TempDir()
-	qs, err := quota.Open(filepath.Join(dir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fr := &fakeRunner{
 		result: runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: 0},
 	}
 
-	srv := &Server{
-		Config: fleet.Config{
-			Host:      "mini01",
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   filepath.Join(dir, "work"),
-			Agents: map[string]fleet.Agent{
-				"sweeper": {
-					CLIs: []fleet.CLI{{
-						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
-						Command: []string{"claude"},
-					}},
-					Repos:    []string{"pdeslaur/homelab"},
-					TTL:      "10m",
-					DailyCap: 1,
-					KeepOpen: true,
-				},
-			},
-		},
-		Runner: fr,
-		Quotas: qs,
-	}
+	agent := testAgent()
+	agent.DailyCap = 1
+	srv := newTestServer(t, t.TempDir(), "sweeper", agent)
+	srv.Runner = fr
 	h := srv.Handler(context.Background())
 
 	// Disallowed repo returns 400.
@@ -147,30 +159,16 @@ func (f *fakeMinter) Token(_ context.Context, repo, identity string) (string, er
 
 func TestDispatchGitHubAuth(t *testing.T) {
 	t.Run("mints token and injects git credential env", func(t *testing.T) {
-		dir := t.TempDir()
 		fr := &fakeRunner{
 			result: runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: 0},
 		}
 		fm := &fakeMinter{token: "ghs_ephemeral"}
-		srv := &Server{
-			Config: fleet.Config{
-				Host:      "mini01",
-				Network:   "hl-agents",
-				ProxyPort: 3128,
-				WorkDir:   filepath.Join(dir, "work"),
-				Agents: map[string]fleet.Agent{
-					"claude": {
-						CLIs:        []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
-						Repos:       []string{"pdeslaur/hl-agents"},
-						TTL:         "10m",
-						DailyCap:    5,
-						STSIdentity: "hl-agents",
-					},
-				},
-			},
-			Runner:     fr,
-			GitHubAuth: fm,
-		}
+		agent := testAgent()
+		agent.Repos = []string{"pdeslaur/hl-agents"}
+		agent.STSIdentity = "hl-agents"
+		srv := newTestServer(t, t.TempDir(), "claude", agent)
+		srv.Runner = fr
+		srv.GitHubAuth = fm
 
 		rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "claude", Label: "run-1"})
 		if err != nil {
@@ -193,20 +191,10 @@ func TestDispatchGitHubAuth(t *testing.T) {
 	})
 
 	t.Run("fails when minter is not configured", func(t *testing.T) {
-		dir := t.TempDir()
-		srv := &Server{
-			Config: fleet.Config{
-				WorkDir: filepath.Join(dir, "work"),
-				Agents: map[string]fleet.Agent{
-					"claude": {
-						CLIs:        []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
-						Repos:       []string{"pdeslaur/hl-agents"},
-						STSIdentity: "hl-agents",
-					},
-				},
-			},
-			Runner: &fakeRunner{},
-		}
+		agent := testAgent()
+		agent.STSIdentity = "hl-agents"
+		srv := newTestServer(t, t.TempDir(), "claude", agent)
+		srv.GitHubAuth = nil
 		rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "claude", Label: "run-2"})
 		if err != nil {
 			t.Fatalf("Dispatch() error = %v", err)
@@ -217,21 +205,10 @@ func TestDispatchGitHubAuth(t *testing.T) {
 	})
 
 	t.Run("fails when minter returns error", func(t *testing.T) {
-		dir := t.TempDir()
-		srv := &Server{
-			Config: fleet.Config{
-				WorkDir: filepath.Join(dir, "work"),
-				Agents: map[string]fleet.Agent{
-					"claude": {
-						CLIs:        []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
-						Repos:       []string{"pdeslaur/hl-agents"},
-						STSIdentity: "hl-agents",
-					},
-				},
-			},
-			Runner:     &fakeRunner{},
-			GitHubAuth: &fakeMinter{err: errors.New("octo-sts 403")},
-		}
+		agent := testAgent()
+		agent.STSIdentity = "hl-agents"
+		srv := newTestServer(t, t.TempDir(), "claude", agent)
+		srv.GitHubAuth = &fakeMinter{err: errors.New("octo-sts 403")}
 		rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "claude", Label: "run-3"})
 		if err != nil {
 			t.Fatalf("Dispatch() error = %v", err)
@@ -254,44 +231,27 @@ func (f *fakeSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, 
 }
 
 func TestReconcileTrigger(t *testing.T) {
-	dir := t.TempDir()
-	qs, err := quota.Open(filepath.Join(dir, "quota.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fr := &fakeRunner{
 		result: runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: 0},
 	}
 	fs := &fakeSource{}
 
-	srv := &Server{
-		Config: fleet.Config{
-			Host:      "mini01",
-			Network:   "hl-agents",
-			ProxyPort: 3128,
-			WorkDir:   filepath.Join(dir, "work"),
-			Agents: map[string]fleet.Agent{
-				"worker": {
-					CLIs:          []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
-					Repos:         []string{"pdeslaur/hl-agents", "pdeslaur/hl"},
-					TTL:           "30m",
-					DailyCap:      6,
-					DailyAttempts: 1,
-					STSIdentity:   "hl-agents",
-					Trigger:       &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
-					Prompt:        "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}.",
-				},
-			},
-		},
-		Runner:     fr,
-		Quotas:     qs,
-		GitHubAuth: &fakeMinter{token: "ghs_reconcile"},
-		SourceFor: func(tr *fleet.Trigger) (reconcile.Source, error) {
-			if tr.GitHubIssues == nil || tr.GitHubIssues.Label != "agent" {
-				t.Errorf("unexpected trigger: %+v", tr)
-			}
-			return fs, nil
-		},
+	agent := testAgent()
+	agent.CLIs[0].Command = nil
+	agent.Repos = []string{"pdeslaur/hl-agents", "pdeslaur/hl"}
+	agent.DailyAttempts = 1
+	agent.STSIdentity = "hl-agents"
+	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
+	agent.Prompt = "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}."
+	srv := newTestServer(t, t.TempDir(), "worker", agent)
+	srv.Config.StateDir = "" // the command has no settings without it
+	srv.Runner = fr
+	srv.GitHubAuth = &fakeMinter{token: "ghs_reconcile"}
+	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+		if tr.GitHubIssues == nil || tr.GitHubIssues.Label != "agent" {
+			t.Errorf("unexpected trigger: %+v", tr)
+		}
+		return fs, nil
 	}
 	h := srv.Handler(context.Background())
 
@@ -302,8 +262,8 @@ func TestReconcileTrigger(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("empty reconcile status = %d, want 204", rec.Code)
 	}
-	if qs.Counts()["worker"] != 0 {
-		t.Fatalf("quota used = %d, want 0", qs.Counts()["worker"])
+	if srv.Quotas.Counts()["worker"] != 0 {
+		t.Fatalf("quota used = %d, want 0", srv.Quotas.Counts()["worker"])
 	}
 
 	// Add an actionable WorkItem.
@@ -334,8 +294,8 @@ func TestReconcileTrigger(t *testing.T) {
 	if fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"] != "hl-agents[bot]" {
 		t.Errorf("GIT_AUTHOR_NAME = %q, want hl-agents[bot]", fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"])
 	}
-	if qs.Counts()["worker"] != 1 {
-		t.Fatalf("quota used = %d, want 1", qs.Counts()["worker"])
+	if srv.Quotas.Counts()["worker"] != 1 {
+		t.Fatalf("quota used = %d, want 1", srv.Quotas.Counts()["worker"])
 	}
 
 	// The item used its only attempt of the day, so it's passed over.
@@ -344,42 +304,27 @@ func TestReconcileTrigger(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("second attempt status = %d, want 204", rec.Code)
 	}
-	if qs.Counts()["worker"] != 1 {
-		t.Fatalf("quota used = %d, want 1", qs.Counts()["worker"])
+	if srv.Quotas.Counts()["worker"] != 1 {
+		t.Fatalf("quota used = %d, want 1", srv.Quotas.Counts()["worker"])
 	}
 }
 
 func TestDispatchModel(t *testing.T) {
 	fr := &fakeRunner{}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir: t.TempDir(),
-			Agents: map[string]fleet.Agent{
-				"worker": {
-					CLIs: []fleet.CLI{{
-						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
-						Model:   "opus",
-						Command: []string{"claude"},
-					}},
-					Repos:    []string{"o/r"},
-					DailyCap: 5,
-					Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}},
-					Prompt:   "Fix #{{.Issue.Number}}",
-				},
-				"default": {
-					CLIs: []fleet.CLI{{
-						Image:   "ghcr.io/pdeslaur/agent-claude:latest",
-						Command: []string{"claude"},
-					}},
-					DailyCap: 5,
-				},
-			},
-		},
-		Runner: fr,
-		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
-			iss := &reconcile.Issue{Number: 7}
-			return &fakeSource{item: &reconcile.WorkItem{Repo: "o/r", Label: "issue-7", Issue: iss, Data: iss}}, nil
-		},
+	worker := testAgent()
+	worker.CLIs[0].Command = []string{"claude"}
+	worker.CLIs[0].Model = "opus"
+	worker.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+	worker.Prompt = "Fix #{{.Issue.Number}}"
+	srv := newTestServer(t, t.TempDir(), "worker", worker)
+	noModel := testAgent()
+	noModel.CLIs[0].Model = ""
+	srv.Config.Agents["default"] = noModel
+	srv.Config.StateDir = "" // the command has no settings without it
+	srv.Runner = fr
+	srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+		iss := &reconcile.Issue{Number: 7}
+		return &fakeSource{item: &reconcile.WorkItem{Repo: "example/app", Label: "issue-7", Issue: iss, Data: iss}}, nil
 	}
 	ctx := context.Background()
 
@@ -427,13 +372,10 @@ func TestDispatchModel(t *testing.T) {
 
 func TestDispatchMemory(t *testing.T) {
 	fr := &fakeRunner{}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir: t.TempDir(),
-			Agents:  map[string]fleet.Agent{"dev": {CLIs: []fleet.CLI{{Image: "img"}}, DailyCap: 10, Memory: "4g"}},
-		},
-		Runner: fr,
-	}
+	agent := testAgent()
+	agent.Memory = "4g"
+	srv := newTestServer(t, t.TempDir(), "dev", agent)
+	srv.Runner = fr
 	if _, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "dev"}); err != nil {
 		t.Fatal(err)
 	}
@@ -445,19 +387,17 @@ func TestDispatchMemory(t *testing.T) {
 func TestDispatchCloseAfter(t *testing.T) {
 	state := t.TempDir()
 	fr := &fakeRunner{}
-	agent := fleet.Agent{CLIs: []fleet.CLI{{Image: "img", Command: []string{"claude"}}}, DailyCap: 10}
+	agent := testAgent()
+	agent.CLIs[0].Command = []string{"claude"}
+	agent.CloseAfter = ""
 	off := agent
 	off.CloseAfter = "off"
 	custom := agent
 	custom.CloseAfter = "5m"
-	srv := &Server{
-		Config: fleet.Config{
-			StateDir: state,
-			WorkDir:  t.TempDir(),
-			Agents:   map[string]fleet.Agent{"default": agent, "off": off, "custom": custom},
-		},
-		Runner: fr,
-	}
+	srv := newTestServer(t, state, "default", agent)
+	srv.Config.Agents["off"] = off
+	srv.Config.Agents["custom"] = custom
+	srv.Runner = fr
 	ctx := context.Background()
 
 	// By default, the run reports when it's finished and is closed 2 minutes later.
@@ -589,28 +529,18 @@ func TestReconcileCheckoutExisting(t *testing.T) {
 		},
 	}
 	fs := &fakeSource{}
-	srv := &Server{
-		Config: fleet.Config{
-			WorkDir: filepath.Join(tmp, "work"),
-			Agents: map[string]fleet.Agent{
-				"worker": {
-					CLIs:     []fleet.CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}},
-					Repos:    []string{"pdeslaur/demo"},
-					TTL:      "10m",
-					DailyCap: 10,
-					Trigger:  &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
-					Prompt:   "Work on {{.Branch}}",
-				},
-			},
-		},
-		Runner: fr,
-		Worktrees: &worktree.Manager{
-			Root:    filepath.Join(tmp, "worktrees"),
-			BaseURL: "file://" + remoteRoot,
-		},
-		SourceFor: func(*fleet.Trigger) (reconcile.Source, error) {
-			return fs, nil
-		},
+	agent := testAgent()
+	agent.Repos = []string{"pdeslaur/demo"}
+	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
+	agent.Prompt = "Work on {{.Branch}}"
+	srv := newTestServer(t, filepath.Join(tmp, "state"), "worker", agent)
+	srv.Runner = fr
+	srv.Worktrees = &worktree.Manager{
+		Root:    filepath.Join(tmp, "worktrees"),
+		BaseURL: "file://" + remoteRoot,
+	}
+	srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+		return fs, nil
 	}
 	ctx := context.Background()
 

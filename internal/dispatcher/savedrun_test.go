@@ -239,11 +239,12 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		f.t.Fatal(err)
 	}
 	work := filepath.Join(f.dir, "work")
-	agent := fleet.Agent{
-		CLIs: []fleet.CLI{{Image: "agent", Command: []string{"claude"}}}, Repos: []string{"example/app"}, TTL: "1h", KeepOpen: true,
-		STSIdentity: "agents",
-		Skills:      map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}},
-	}
+	agent := testAgent()
+	agent.CLIs[0].Command = []string{"claude"}
+	agent.TTL = "1h"
+	agent.KeepOpen = true
+	agent.STSIdentity = "agents"
+	agent.Skills = map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}}
 	if f.paths {
 		agent.IssuesIdentity = "issues"
 		agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{}}
@@ -255,27 +256,22 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 		f.change(&agent)
 	}
 	r := &runner.RexKrunRunner{Exec: exec, Poll: poll, EnvDir: EnvDir(f.stateDir())}
-	s = &Server{
-		Config: fleet.Config{
-			WorkDir:  work,
-			StateDir: f.stateDir(),
-			Agents:   map[string]fleet.Agent{"claude": agent},
-		},
-		Runner:          r,
-		SessionOpen:     r.SessionOpen,
-		SessionAlive:    r.SessionAlive,
-		WaitRun:         r.Wait,
-		CloseSession:    r.CloseSession,
-		RemoveContainer: r.RemoveContainer,
-		Containers:      r.Containers,
-		Worktrees:       &worktree.Manager{Root: work, BaseURL: filepath.Join(f.dir, "remote")},
-		GitHubAuth:      identMinter{},
-		Questions:       questions,
-		ToolBinary:      "/usr/bin/hl-agentd",
-		IssueAPI:        f.issues,
-		FindingsAPI:     f.findings,
-		questionPoll:    poll,
-	}
+	s = newTestServer(f.t, f.stateDir(), "claude", agent)
+	s.Config.WorkDir = work
+	s.Runner = r
+	s.SessionOpen = r.SessionOpen
+	s.SessionAlive = r.SessionAlive
+	s.WaitRun = r.Wait
+	s.CloseSession = r.CloseSession
+	s.RemoveContainer = r.RemoveContainer
+	s.Containers = r.Containers
+	s.Worktrees = &worktree.Manager{Root: work, BaseURL: filepath.Join(f.dir, "remote")}
+	s.GitHubAuth = identMinter{}
+	s.Questions = questions
+	s.ToolBinary = "/usr/bin/hl-agentd"
+	s.IssueAPI = f.issues
+	s.FindingsAPI = f.findings
+	s.questionPoll = poll
 	if f.noAgents {
 		s.Config.Agents = nil
 	}
@@ -298,7 +294,7 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	label := reconcile.RunLabel(issue)
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, prompt: "Fix it"}
 	if f.paths {
-		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc"}
+		req.pathWork = &reconcile.PathWork{Path: "internal", TreeSHA: "abc", Commit: "commit-1"}
 	}
 	if _, err := s.DispatchAsync(ctx, req); err != nil {
 		f.t.Fatal(err)
@@ -911,8 +907,8 @@ func TestPickUpAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" {
-		t.Errorf("audit = %+v, %t, want tree abc: %s", got, ok, f.log.String())
+	if got, ok := st.Get("example/app", "internal"); !ok || got.TreeSHA != "abc" || got.Commit != "commit-1" {
+		t.Errorf("audit = %+v, %t, want tree abc from commit-1: %s", got, ok, f.log.String())
 	}
 }
 

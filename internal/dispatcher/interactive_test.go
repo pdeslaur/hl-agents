@@ -18,7 +18,6 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 // terminalRunner keeps each run's session open until exit is called, like a
@@ -88,21 +87,23 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 	}
 	git(t, repo, "init", "-q", "-b", "main")
 	git(t, repo, "commit", "-q", "--allow-empty", "-m", "first")
-	work := filepath.Join(dir, "work")
-	return &Server{
-		Config: fleet.Config{
-			WorkDir:  work,
-			StateDir: filepath.Join(dir, "state"),
-			Agents: map[string]fleet.Agent{
-				"claude": {CLIs: []fleet.CLI{{Image: "agent"}}, Repos: []string{"example/app", "example/api"}, DailyCap: 10, TTL: "4h", KeepOpen: true},
-				"print":  {CLIs: []fleet.CLI{{Image: "agent", Command: []string{"-p"}}}, Repos: []string{"example/app"}},
-				"agy":    {CLIs: []fleet.CLI{{Image: "agent", CLI: "agy"}}, Repos: []string{"example/app"}},
-			},
-		},
-		Runner:      r,
-		SessionOpen: r.sessionOpen,
-		Worktrees:   &worktree.Manager{Root: work, BaseURL: filepath.Join(dir, "remote")},
-	}
+	claude := testAgent()
+	claude.CLIs[0].Command = nil
+	claude.Repos = []string{"example/app", "example/api"}
+	claude.TTL = "4h"
+	claude.KeepOpen = true
+	printing := testAgent()
+	printing.CLIs[0].Command = []string{"-p"}
+	agy := testAgent()
+	agy.CLIs[0].Command = nil
+	agy.CLIs[0].CLI = "agy"
+	s := newTestServer(t, filepath.Join(dir, "state"), "claude", claude)
+	s.Config.Agents["print"] = printing
+	s.Config.Agents["agy"] = agy
+	s.Runner = r
+	s.SessionOpen = r.sessionOpen
+	s.Worktrees = &worktree.Manager{Root: s.Config.WorkDir, BaseURL: filepath.Join(dir, "remote")}
+	return s
 }
 
 // waitEnded waits until no run of agent is going.
@@ -192,7 +193,10 @@ func TestInteractiveResumeAfterRestart(t *testing.T) {
 	if _, err := s.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"}); err != nil {
 		t.Fatal(err)
 	}
-	restarted := &Server{Config: s.Config, Runner: r, SessionOpen: r.sessionOpen, Worktrees: &worktree.Manager{Root: s.Config.WorkDir}}
+	restarted := newTestServer(t, s.Config.StateDir, "claude", s.Config.Agents["claude"])
+	restarted.Runner = r
+	restarted.SessionOpen = r.sessionOpen
+	restarted.Worktrees = &worktree.Manager{Root: s.Config.WorkDir}
 	rec, err := restarted.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "claude", Resume: "fix"})
 	if err != nil || rec.SessionID != "session:1" || rec.Status != "running" || len(r.reqs) != 1 {
 		t.Errorf("resume = %+v, %v, %d runs", rec, err, len(r.reqs))
