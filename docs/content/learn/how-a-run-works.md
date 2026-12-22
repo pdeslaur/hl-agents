@@ -43,6 +43,8 @@ By default, `hl-agentd` creates `agent/<label>` from the repository's default br
 
 Each run executes in its own KVM **microVM**, started from the agent's [`image`]({{< relref "/reference/configuration#agent" >}}) (pulled again if newer) in rootless Podman with `crun-krun`. It has its own kernel and routes egress through `hl-agents-proxy`. Podman removes it when the agent exits, and `hl-agentd` removes it when the session closes during a run.
 
+**Changes inside the microVM last for one run.** Anything written outside `/work` or the transcript folder — including an interactive sign-in — is removed with the microVM. Unattended agents need credentials mounted from the host with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}).
+
 ## Session
 
 Each run lives in one [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session** named after its label, so you can watch the agent or type into it.

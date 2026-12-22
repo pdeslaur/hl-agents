@@ -53,24 +53,4 @@ hl-agentctl run claude -label tests -- claude -p "Run the tests and explain any 
 
 **`run` ignores the agent's `prompt` and `trigger`.** It starts the agent's `command` as it is. To start a run with the prompt, use [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}).
 
-## Watch a run in Rex
-
-Open a run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), named after its label, to watch the agent or type into it. [Your First Agent]({{< relref "/getting-started/your-first-agent#connect-to-the-rex-server" >}}) shows how to connect.
-
-Sessions stay open after the agent exits by default. End one when you don't need it any more:
-
-```bash
-sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
-  /usr/local/bin/rex kill fix-login
-```
-
-If several sessions have the same label, use the ID from the `SESSION` column of `hl-agentctl runs`.
-
-While `hl-agentd` is waiting for the run, ending its session also stops the agent and removes its microVM. After the run has reached its `ttl`, remove the microVM too, with the `containerName` that [`GET /runs`]({{< relref "/reference/http-api" >}}) returns:
-
-```bash
-sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
-  podman rm --force --time 0 <containerName>
-```
-
-To close sessions automatically when the agent exits, set [`keepOpen: false`]({{< relref "/reference/configuration#agent" >}}). See [How a run works]({{< relref "/learn/how-a-run-works#session" >}}) for how `keepOpen` and `closeAfter` interact.
+To connect to the run's Rex session or close it after it finishes, see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex" >}}).

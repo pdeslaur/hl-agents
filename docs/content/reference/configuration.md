@@ -66,7 +66,7 @@ The settings for a host. All of them are optional.
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
 
-**By default, `hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl` doesn't install them, and you have to put them in `<home>/bin` yourself or set `dispatcher`. See [Installation]({{< relref "/getting-started/installation" >}}).
+**By default, `hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl` doesn't install them, and you have to put them in `<home>/bin` yourself or set `dispatcher`. See [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
 
 **Some commands depend on `user`, `uid` and `home`.** The examples in these docs use the defaults. If you change `home`, also [tell `hl-agentctl` where the socket is]({{< relref "/reference/hl-agentctl#global-option" >}}).
 

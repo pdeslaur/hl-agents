@@ -26,29 +26,25 @@ cascade:
     title: Quick start
     weight: 1
   - target:
-      path: /getting-started
-    title: Getting Started
-    weight: 2
-  - target:
       path: /learn
     title: Learn
-    weight: 3
+    weight: 2
   - target:
       path: /reconcilers
     title: Reconcilers
-    weight: 4
+    weight: 3
   - target:
       path: /guides
     title: Guides
-    weight: 5
+    weight: 4
   - target:
       path: /security
     title: Security
-    weight: 6
+    weight: 5
   - target:
       path: /reference
     title: Reference
-    weight: 7
+    weight: 6
 
 params:
   description: Run AI coding agents in ephemeral KVM microVMs, on hardware you own.

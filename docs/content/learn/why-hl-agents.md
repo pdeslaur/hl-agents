@@ -57,4 +57,4 @@ Everything runs on the host as one dedicated user, `agents` by default.
 └───────────────────────────────────────────────────────────────┘    (no LAN, no tailnet)
 ```
 
-Next, read [How a run works]({{< relref "/learn/how-a-run-works" >}}) to follow one run from start to end, or follow [Your First Agent]({{< relref "/getting-started/your-first-agent" >}}) to try one on a host.
+Next, read [How a run works]({{< relref "/learn/how-a-run-works" >}}) to follow one run from start to end, or follow [Run your first agent]({{< relref "/quick-start/run-your-first-agent" >}}) to try one on a host.
