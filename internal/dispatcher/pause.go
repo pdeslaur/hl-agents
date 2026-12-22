@@ -52,7 +52,7 @@ func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, 
 	if p.saved == nil || !s.stopping() {
 		s.afterRun(ctx, p, reconcile.NotStarted)
 	}
-	s.finish(p.record, "failed", exitCode, err)
+	s.finish(ctx, p, "failed", exitCode, err)
 	log := clog.FromContext(ctx)
 	if s.Quotas != nil && p.attemptKey != "" {
 		if err := s.Quotas.GiveBack(p.attemptKey, p.attemptDay); err != nil {

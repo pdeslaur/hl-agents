@@ -42,6 +42,8 @@ func main() {
 		err = cmdAgents(client)
 	case "runs":
 		err = cmdRuns(client)
+	case "watch":
+		err = cmdWatch(context.Background(), client, os.Stdout, args[1:])
 	case "run":
 		err = cmdRun(client, args[1:])
 	case "reconcile":
@@ -57,9 +59,10 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: hl-agentctl [-sock PATH] <agents|runs|run|reconcile>")
+	fmt.Fprintln(os.Stderr, "usage: hl-agentctl [-sock PATH] <agents|runs|watch|run|reconcile>")
 	fmt.Fprintln(os.Stderr, "  agents")
 	fmt.Fprintln(os.Stderr, "  runs")
+	fmt.Fprintln(os.Stderr, "  watch \"owner/name #issue\"")
 	fmt.Fprintln(os.Stderr, "  run <agent> [-repo owner/name] [-label name] [-async] [-- command...]")
 	fmt.Fprintln(os.Stderr, "  reconcile <agent> [-async]")
 }

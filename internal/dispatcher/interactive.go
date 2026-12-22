@@ -366,6 +366,7 @@ func (s *Server) tabOpened(ctx context.Context, p *preparedRun, tab runner.Tab) 
 	p.record.WindowID = tab.WindowID
 	p.record.BlockID = tab.BlockID
 	s.mu.Unlock()
+	s.saveGroupRun(ctx, p)
 	if p.opened != nil {
 		close(p.opened)
 	}
