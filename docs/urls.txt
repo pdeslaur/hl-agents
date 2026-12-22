@@ -27,6 +27,7 @@
 /learn/why-hl-agents/
 /reconcilers/
 /reconcilers/github-issues/
+/reconcilers/github-pull-requests/
 /reconcilers/how-reconcilers-work/
 /reference/
 /reference/configuration/

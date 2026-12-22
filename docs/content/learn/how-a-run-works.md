@@ -37,7 +37,7 @@ Each run on a repository gets a fresh, self-contained **clone** mounted at `/wor
 
 By default, `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push.
 
-**A `githubPRs` reconciler checks out the pull request's existing branch instead.** See [GitHub Pull Requests]({{< relref "/guides/github-prs" >}}).
+**A `githubPRs` reconciler checks out the pull request's existing branch instead.** See [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}).
 
 ## MicroVM
 
