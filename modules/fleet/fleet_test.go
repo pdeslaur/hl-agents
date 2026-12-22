@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
@@ -46,7 +47,7 @@ func TestRender(t *testing.T) {
 				Repos:    []string{"pdeslaur/homelab"},
 				TTL:      "30m",
 				DailyCap: 5,
-				KeepOpen: true,
+				KeepOpen: "2m",
 			},
 		},
 	}
@@ -434,6 +435,35 @@ func TestMemoryMiB(t *testing.T) {
 	for memory, want := range map[string]int{"": 0, "512m": 512, "4g": 4096} {
 		if got, err := (Agent{Memory: memory}).MemoryMiB(); err != nil || got != want {
 			t.Errorf("MemoryMiB() of %q = %d, %v, want %d", memory, got, err, want)
+		}
+	}
+}
+
+func TestRenderChecksKeepOpen(t *testing.T) {
+	for keepOpen, want := range map[string]string{
+		"":     "",
+		"0s":   "",
+		"1h5m": "",
+		"-1m":  "negative",
+		"10":   "isn't a duration",
+		"off":  "isn't a duration",
+	} {
+		t.Run(keepOpen, func(t *testing.T) {
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, KeepOpen: keepOpen}}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("Render() err = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestKeepOpenTime(t *testing.T) {
+	for keepOpen, want := range map[string]time.Duration{"": 2 * time.Minute, "0s": 0, "1h5m": 65 * time.Minute} {
+		if got, err := (Agent{KeepOpen: keepOpen}).KeepOpenTime(); err != nil || got != want {
+			t.Errorf("KeepOpenTime() of %q = %v, %v, want %v", keepOpen, got, err, want)
 		}
 	}
 }

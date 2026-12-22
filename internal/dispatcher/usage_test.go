@@ -157,7 +157,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		check.ProxyURL != "http://gemini:x@hl-agents-proxy:3128" || check.Network != "hl-agents" {
 		t.Errorf("check request = %+v", check)
 	}
-	if check.WorkDir != "" || len(check.ExtraEnv) != 0 || check.TTL <= 0 || check.KeepOpen || !check.ClearEntrypoint || !strings.Contains(strings.Join(check.Command, " "), "usage --json") {
+	if check.WorkDir != "" || len(check.ExtraEnv) != 0 || check.TTL <= 0 || check.KeepOpen != 0 || !check.ClearEntrypoint || !strings.Contains(strings.Join(check.Command, " "), "usage --json") {
 		t.Errorf("check request = %+v, want only agy usage --json with ClearEntrypoint", check)
 	}
 	if !strings.HasPrefix(check.ContainerName, "hl-agents_gemini_usage_") {

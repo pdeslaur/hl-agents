@@ -91,7 +91,7 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 	claude.CLIs[0].Command = nil
 	claude.Repos = []string{"example/app", "example/api"}
 	claude.TTL = "4h"
-	claude.KeepOpen = true
+	claude.KeepOpen = "10m"
 	printing := testAgent()
 	printing.CLIs[0].Command = []string{"-p"}
 	agy := testAgent()
@@ -131,8 +131,8 @@ func TestInteractiveResume(t *testing.T) {
 		t.Errorf("record = %+v", rec)
 	}
 	first := r.last()
-	if first.CloseAfter != 0 || first.FinishDir != "" || first.KeepOpen || first.TTL != 4*time.Hour {
-		t.Errorf("closeAfter %v, finish %q, keepOpen %v, ttl %v", first.CloseAfter, first.FinishDir, first.KeepOpen, first.TTL)
+	if first.FinishDir != "" || first.KeepOpen != 0 || first.TTL != 4*time.Hour {
+		t.Errorf("finish %q, keepOpen %v, ttl %v", first.FinishDir, first.KeepOpen, first.TTL)
 	}
 
 	// Still open: resuming goes back to it.

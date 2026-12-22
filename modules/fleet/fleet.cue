@@ -144,12 +144,10 @@ import "github.com/pdeslaur/hl/schema"
 	dailyCap: *10 | (int & >=1)
 	// Most runs per UTC day on one work item found by trigger.
 	dailyAttempts: *2 | (int & >=1)
-	keepOpen: *true | bool
-	// How long the agent stays finished before hl-agentd closes its session,
-	// as a Go duration, so the next run doesn't wait for ttl. The agent
-	// starting again, such as after a prompt, restarts the wait.
-	// "off" leaves finished sessions open until the agent exits or ttl.
-	closeAfter: *"2m" | "off" | string
+	// How long the session stays open after the agent finishes, as a Go
+	// duration. "0s" closes it right away. The agent starting again, such as
+	// after a prompt, restarts the wait.
+	keepOpen: *"2m" | string
 	// Optional octo-sts trust policy identity (in <owner>/.github) used by
 	// hl-agentd to mint per-run GitHub tokens via the host SPIRE agent.
 	stsIdentity?: string

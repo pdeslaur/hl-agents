@@ -29,7 +29,7 @@ const runCheckInterval = time.Minute
 const cleanupTimeout = 30 * time.Second
 
 // savedRun is what it takes to pick a run up or clean up after it. It's on disk from before
-// the run has any file until its microVM is gone. It never has a secret.
+// the run has any file until its microVM and session are gone. It never has a secret.
 type savedRun struct {
 	Agent string `json:"agent"`
 	Repo  string `json:"repo,omitempty"`
@@ -43,10 +43,12 @@ type savedRun struct {
 	// EndsAt is when the run reaches its ttl, zero until its Rex session is
 	// open.
 	EndsAt time.Time `json:"endsAt,omitzero"`
-	// Ended is set once the agent exited or the run reached its ttl, so its
-	// microVM has to go. Its session goes too, unless KeepSession is set.
-	Ended       bool `json:"ended,omitempty"`
-	KeepSession bool `json:"keepSession,omitempty"`
+	// KeepOpen is how long the session stays open once the agent exits.
+	KeepOpen time.Duration `json:"keepOpen,omitempty"`
+	// Ended is set once the agent is done or the run reached its ttl, so its
+	// microVM has to go. Its session goes too, at CloseAt if that's set.
+	Ended   bool      `json:"ended,omitempty"`
+	CloseAt time.Time `json:"closeAt,omitzero"`
 	// Interactive runs outlive hl-agentd, and keep their clone.
 	Interactive bool `json:"interactive,omitempty"`
 	// Clone is set while the run has a clone to delete.
@@ -76,8 +78,6 @@ type savedWait struct {
 	BlockID       string        `json:"blockId,omitempty"`
 	OpenedAt      time.Time     `json:"openedAt,omitzero"`
 	TTL           time.Duration `json:"ttl"`
-	KeepOpen      bool          `json:"keepOpen,omitempty"`
-	CloseAfter    time.Duration `json:"closeAfter,omitempty"`
 	CLI           string        `json:"cli,omitempty"`
 	Model         string        `json:"model,omitempty"`
 	TranscriptDir string        `json:"transcriptDir,omitempty"`
@@ -88,6 +88,8 @@ type savedWait struct {
 	PathWork   *reconcile.PathWork `json:"pathWork,omitempty"`
 	AttemptKey string              `json:"attemptKey,omitempty"`
 	AttemptDay string              `json:"attemptDay,omitempty"`
+	// CloseAfter is what an hl-agentd that didn't save KeepOpen saved instead.
+	CloseAfter time.Duration `json:"closeAfter,omitempty"`
 }
 
 // logAttrs names the run in the log.
@@ -102,13 +104,23 @@ func (r *savedRun) logAttrs(more ...any) []any {
 	return append(attrs, more...)
 }
 
-// setEnded records how the run ended, if res tells. A nil run is ignored.
-func (r *savedRun) setEnded(res runner.RunResult) {
+// setEnded records how the run ended, if res tells. A run that asked has
+// nothing left to do. A nil run is ignored.
+func (r *savedRun) setEnded(res runner.RunResult, asked bool) {
 	if r == nil {
 		return
 	}
-	r.Ended = res.Closed || res.Exited || res.TimedOut
-	r.KeepSession = res.Exited && r.Wait != nil && r.Wait.KeepOpen
+	r.Ended = res.Closed || res.Exited || res.TimedOut || asked
+	if res.Exited && !asked {
+		r.setExited()
+	}
+}
+
+func (r *savedRun) setExited() {
+	r.Ended = true
+	if r.KeepOpen > 0 {
+		r.CloseAt = time.Now().Add(r.KeepOpen).UTC()
+	}
 }
 
 func (s *Server) savedRunsRoot() string {
@@ -219,8 +231,38 @@ func (s *Server) runOver(ctx context.Context, run *savedRun) {
 		clog.FromContext(ctx).Warn("save run failed", run.logAttrs("err", err)...)
 	}
 	s.mu.Lock()
-	run.going = false
+	// ctx can be that of a request.
+	serverCtx := s.schedCtx
+	run.going = !run.CloseAt.IsZero()
 	s.mu.Unlock()
+	if !run.CloseAt.IsZero() {
+		s.closeOnTime(serverCtx, run)
+	}
+}
+
+// closeOnTime ends run, whose agent has exited, at its CloseAt. It takes the
+// run over from checkRuns, which would be up to a minute late.
+func (s *Server) closeOnTime(ctx context.Context, run *savedRun) {
+	s.mu.Lock()
+	run.going = true
+	s.mu.Unlock()
+	go func() {
+		for {
+			wait := runCheckInterval
+			if left := time.Until(run.CloseAt); left > 0 {
+				wait = min(wait, left)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			if s.endRun(ctx, run) {
+				clog.FromContext(ctx).Info("closed session of agent that exited", run.logAttrs("session", run.SessionID, "after", run.KeepOpen.String())...)
+				return
+			}
+		}
+	}()
 }
 
 // canCleanUp reports whether s can close sessions and remove containers.
@@ -257,7 +299,8 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 	switch {
 	case run.SessionID == "":
 		// hl-agentd stopped waiting before it knew the session.
-	case run.Ended && run.KeepSession:
+	case time.Now().Before(run.CloseAt):
+		return false, s.RemoveContainer(ctx, run.ContainerName)
 	case run.Ended, run.interrupted:
 		if err := s.CloseSession(ctx, run.SessionID); err != nil {
 			return false, err
@@ -277,11 +320,12 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 		exists := slices.Contains(names, run.ContainerName)
 		run.started = run.started || exists
 		timeUp := !run.EndsAt.IsZero() && !time.Now().Before(run.EndsAt)
-		if !exists && !run.Interactive && (run.started || timeUp) {
-			// The session of an agent that exited stays open to show its output.
-			return true, nil
-		}
-		if !timeUp {
+		if run.started && !exists && !run.Interactive {
+			run.setExited()
+			if !run.CloseAt.IsZero() {
+				return false, nil
+			}
+		} else if !timeUp {
 			return false, nil
 		}
 		if err := s.CloseSession(ctx, run.SessionID); err != nil {
@@ -424,6 +468,13 @@ func (s *Server) RestoreRuns(ctx context.Context) {
 	saved, unreadable, err := s.readRuns()
 	var runs, unsure []*savedRun
 	for _, run := range saved {
+		if !run.CloseAt.IsZero() {
+			s.keepRun(run)
+			if !s.endRun(ctx, run) {
+				s.closeOnTime(ctx, run)
+			}
+			continue
+		}
 		follow, err := s.pickUp(ctx, run)
 		if err == nil {
 			// Last, so that a run that ends doesn't race with the cleanup.
@@ -473,6 +524,9 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 		return nil, errors.New("there's nothing to wait on")
 	}
 	run.EndsAt = run.Wait.OpenedAt.Add(run.Wait.TTL)
+	if run.Wait.CloseAfter > 0 {
+		run.KeepOpen = run.Wait.CloseAfter
+	}
 	checkCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
 	alive, err := s.SessionAlive(checkCtx, run.SessionID, run.Wait.OpenedAt)
@@ -510,7 +564,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 		agent:       agent,
 		repo:        run.Repo,
 		label:       run.Label,
-		closeAfter:  run.Wait.CloseAfter,
+		keepOpen:    run.KeepOpen,
 		issue:       run.Issue,
 		pathWork:    run.Wait.PathWork,
 		attemptKey:  run.Wait.AttemptKey,
@@ -565,9 +619,8 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 			// Rex refuses a wait that isn't positive. This still gets the
 			// result of an agent that ended before its time limit.
 			TTL:           max(time.Until(run.EndsAt), time.Second),
-			KeepOpen:      wait.KeepOpen,
+			KeepOpen:      run.KeepOpen,
 			FinishDir:     wait.FinishDir,
-			CloseAfter:    wait.CloseAfter,
 			Close:         asked,
 			ContainerName: run.ContainerName,
 		})
@@ -708,6 +761,11 @@ func (s *Server) checkRuns(ctx context.Context) {
 		}
 		if s.endRun(ctx, run) {
 			clog.FromContext(ctx).Info("cleaned up after run", run.logAttrs("container", run.ContainerName)...)
+		} else if !run.CloseAt.IsZero() {
+			if err := s.saveRun(run); err != nil {
+				clog.FromContext(ctx).Warn("save run failed", run.logAttrs("err", err)...)
+			}
+			s.closeOnTime(ctx, run)
 		}
 	}
 }

@@ -617,9 +617,8 @@ type preparedRun struct {
 	workDir   string
 	memoryMiB int
 	ttl       time.Duration
-	// closeAfter is how long the run stays finished before its session is
-	// closed, zero when closing is off.
-	closeAfter       time.Duration
+	// keepOpen is how long the session stays open after the agent finishes.
+	keepOpen         time.Duration
 	issue            int
 	pathWork         *reconcile.PathWork
 	branch           string
@@ -665,6 +664,10 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	if err == nil {
 		memoryMiB, err = agent.MemoryMiB()
 	}
+	var keepOpen time.Duration
+	if err == nil {
+		keepOpen, err = agent.KeepOpenTime()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
@@ -685,8 +688,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	if req.interactive != nil {
 		// The person ends the run, and can resume it.
-		agent.CloseAfter = "off"
-		agent.KeepOpen = false
+		keepOpen = 0
 	}
 
 	chosen, err := s.chooseCLI(ctx, req, agent)
@@ -769,26 +771,13 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		attemptKey: req.attemptKey,
 		attemptDay: attemptDay,
 
-		closeAfter: closeAfter(agent.CloseAfter),
-		record:     rec,
+		keepOpen: keepOpen,
+		record:   rec,
 
 		transcripts: tr,
 		interactive: req.interactive,
 		resumes:     resumes,
 	}, nil
-}
-
-// closeAfter parses an agent's closeAfter: zero for "off", and
-// runner.DefaultCloseAfter when it's empty or not a positive duration.
-func closeAfter(v string) time.Duration {
-	if v == "off" {
-		return 0
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil || d <= 0 {
-		return runner.DefaultCloseAfter
-	}
-	return d
 }
 
 // proxyURL is the egress proxy that agent's microVMs go through.
@@ -885,6 +874,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		Issue:         p.issue,
 		ContainerName: p.record.ContainerName,
 		StartedAt:     p.record.StartedAt,
+		KeepOpen:      p.keepOpen,
 		Interactive:   p.interactive != nil,
 		Clone:         p.interactive == nil && p.workDir == "" && p.repo != "" && s.Worktrees != nil,
 	})
@@ -1100,8 +1090,6 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 		p.saved.Folders = runFolders(questionDir, finishDir, skills, guestFiles, findingsDir)
 		p.saved.Wait = &savedWait{
 			TTL:           p.ttl,
-			KeepOpen:      p.agent.KeepOpen,
-			CloseAfter:    p.closeAfter,
 			CLI:           p.record.CLI,
 			Model:         p.record.Model,
 			TranscriptDir: p.record.TranscriptDir,
@@ -1132,11 +1120,10 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 			Network:       s.Config.Network,
 			ProxyURL:      proxyURL,
 			TTL:           p.ttl,
-			KeepOpen:      p.agent.KeepOpen,
+			KeepOpen:      p.keepOpen,
 			Mounts:        mounts,
 			ExtraEnv:      extraEnv,
 			FinishDir:     finishDir,
-			CloseAfter:    p.closeAfter,
 			Close:         asked,
 			ContainerName: p.record.ContainerName,
 			OnStart:       func(sessionID, blockID string) { s.sessionOpened(ctx, p, sessionID, blockID) },
@@ -1154,10 +1141,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 	if q != nil {
 		// Once the question is posted, the session closes without waiting
 		// for the agent to be seen finished: it has nothing left to do.
-		// closeAfter "off" keeps it open.
-		if p.closeAfter > 0 {
-			asked = q.asked
-		}
+		asked = q.asked
 		stopWatch = q.start(ctx, s.questionPoll)
 	}
 	res, err := wait(asked)
@@ -1168,7 +1152,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 		return
 	}
 
-	p.saved.setEnded(res)
+	p.saved.setEnded(res, q != nil && q.posted())
 	s.mu.Lock()
 	p.record.SessionID = res.SessionID
 	p.record.BlockID = res.BlockID
@@ -1192,7 +1176,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 	if res.Closed {
 		// Closing ends the process with an error of its own, but the agent
 		// was done.
-		log.Info("closed finished session", "agent", p.record.Agent, "label", p.label, "after", p.closeAfter.String())
+		log.Info("closed finished session", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
 		s.finishPathAudit(ctx, p, findingsDir, ghToken)
 		s.finish(p.record, "succeeded", 0, nil)
 		return
@@ -1206,9 +1190,9 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, q *questionRun, fin
 }
 
 // openFinish creates p's finish folder, private to its run, or returns ""
-// when closing is off for p. It needs the fleet's state directory.
+// when p is interactive. It needs the fleet's state directory.
 func (s *Server) openFinish(p *preparedRun) (string, error) {
-	if p.closeAfter <= 0 || s.Config.StateDir == "" {
+	if p.interactive != nil || s.Config.StateDir == "" {
 		return "", nil
 	}
 	root := filepath.Join(s.Config.StateDir, "finish")

@@ -49,23 +49,25 @@ Each run executes in its own KVM **microVM**, started from the agent's [`image`]
 
 Each run lives in one [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session** named after its label, so you can watch the agent or type into it.
 
-**Sessions stay open after the agent exits by default.** The microVM and clone are already gone, but you can still read the output. Set [`keepOpen`]({{< relref "/reference/configuration#agent" >}})`: false` to close the session on exit; its output goes with it. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its session.
+**A session closes 2 minutes after the agent finishes, by default.** Its output goes with it. Set [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) to keep it open for longer, or to `"0s"` to close it right away. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its session.
 
 ### Closing finished sessions
 
-Interactive Claude Code (without `-p`) doesn't exit when it finishes. By default, `hl-agentd` closes its session once Claude Code ends its turn with no background or scheduled tasks for [`closeAfter`]({{< relref "/reference/configuration#agent" >}}) (2 minutes by default), and marks the run `succeeded`.
+**When the CLI exits, the run ends.** `hl-agentd` records the result and removes the microVM and clone, so the agent can start its next run while you can still read the output. This is how Claude Code with `-p` and `agy` finish.
+
+**Interactive Claude Code (without `-p`) doesn't exit when it finishes.** It counts as finished once it ends its turn with no background or scheduled tasks. The run only ends when `hl-agentd` closes the session, so the agent's next run waits until then. `hl-agentd` marks the run `succeeded`.
 
 **Activity restarts the wait; being attached does not.** Sending a prompt or running a tool keeps the session open, but the Rex app attaches to every session, so `hl-agentd` can't tell if you're looking. Unsent input is lost when it closes.
 
-**A run that asks a [question]({{< relref "/reconcilers/questions-and-answers" >}}) closes at once**, without waiting for `closeAfter`.
-
-**Closing overrides `keepOpen`.** The session, its output and the clone are removed either way. Set `closeAfter: "off"` to wait until the agent exits or hits `ttl`.
+**A run that asks a [question]({{< relref "/reconcilers/questions-and-answers" >}}) closes at once**, without waiting for `keepOpen`.
 
 ## Restarts
 
 Agents keep working while `hl-agentd` restarts, such as for an update. When it starts again, and before it looks for work, it picks up each run whose session is still open: it closes the session when the agent is done, posts its question and records its result. [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) still counts from when the session opened, and no scheduled run of that agent starts in the meantime. You can keep working in an open interactive run.
 
-**The result can be lost with `keepOpen: false`.** If the agent exits while `hl-agentd` is down, Rex doesn't keep its exit code. The run is recorded as `failed` with the error `result unknown`.
+**A session waiting for `keepOpen` still closes on time.** If its time passed while `hl-agentd` was down, it closes at the next start.
+
+**The result can be lost with `keepOpen: "0s"`.** If the agent exits while `hl-agentd` is down, Rex doesn't keep its exit code. The run is recorded as `failed` with the error `result unknown`.
 
 **Runs that can't be picked up are cleaned up.** `hl-agentd` closes the session, removes the microVM, deletes the clone and temporary files, and logs `run interrupted by a restart` with the agent, issue and reason. A reconciler finds the work again at a later sweep. This happens when:
 

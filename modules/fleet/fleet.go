@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl-agents/internal/harness"
@@ -118,9 +119,8 @@ type Agent struct {
 	TTL           string `json:"ttl"`
 	DailyCap      int    `json:"dailyCap"`
 	DailyAttempts int    `json:"dailyAttempts,omitempty"`
-	KeepOpen      bool   `json:"keepOpen"`
-	// CloseAfter is how long a finished run's session stays open, a Go duration or "off".
-	CloseAfter  string `json:"closeAfter,omitempty"`
+	// KeepOpen is how long the session stays open after the agent finishes, a Go duration, 2 minutes when it's empty.
+	KeepOpen    string `json:"keepOpen,omitempty"`
 	STSIdentity string `json:"stsIdentity,omitempty"`
 	// QuestionIdentity is the octo-sts identity that hl-agentd posts the agent's questions with.
 	// Its token stays on the host. Questions are off without it.
@@ -210,6 +210,23 @@ func (a Agent) MemoryMiB() (int, error) {
 		return 0, fmt.Errorf("memory %q is less than 256m", a.Memory)
 	}
 	return n, nil
+}
+
+const defaultKeepOpen = 2 * time.Minute
+
+// KeepOpenTime returns how long a's sessions stay open after it finishes.
+func (a Agent) KeepOpenTime() (time.Duration, error) {
+	if a.KeepOpen == "" {
+		return defaultKeepOpen, nil
+	}
+	d, err := time.ParseDuration(a.KeepOpen)
+	if err != nil {
+		return 0, fmt.Errorf("keepOpen %q isn't a duration such as 10m", a.KeepOpen)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("keepOpen %q is negative", a.KeepOpen)
+	}
+	return d, nil
 }
 
 // CheckSkills rejects skills that skill.Check rejects, and skills for an entry of a's clis that can't be given any.
@@ -380,6 +397,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 		if _, err := a.MemoryMiB(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
+		if _, err := a.KeepOpenTime(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
 	}

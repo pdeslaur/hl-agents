@@ -384,18 +384,17 @@ func TestDispatchMemory(t *testing.T) {
 	}
 }
 
-func TestDispatchCloseAfter(t *testing.T) {
+func TestDispatchKeepOpen(t *testing.T) {
 	state := t.TempDir()
 	fr := &fakeRunner{}
 	agent := testAgent()
 	agent.CLIs[0].Command = []string{"claude"}
-	agent.CloseAfter = ""
-	off := agent
-	off.CloseAfter = "off"
 	custom := agent
-	custom.CloseAfter = "5m"
+	custom.KeepOpen = "5m"
+	invalid := agent
+	invalid.KeepOpen = "soon"
 	srv := newTestServer(t, state, "default", agent)
-	srv.Config.Agents["off"] = off
+	srv.Config.Agents["invalid"] = invalid
 	srv.Config.Agents["custom"] = custom
 	srv.Runner = fr
 	ctx := context.Background()
@@ -416,7 +415,7 @@ func TestDispatchCloseAfter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fr.lastReq.CloseAfter != 2*time.Minute || !strings.HasPrefix(finishDir, filepath.Join(state, "finish")+"/") {
+	if fr.lastReq.KeepOpen != 2*time.Minute || !strings.HasPrefix(finishDir, filepath.Join(state, "finish")+"/") {
 		t.Errorf("request = %+v", fr.lastReq)
 	}
 	if i := slices.Index(fr.lastReq.Command, "--settings"); i < 0 || !strings.Contains(fr.lastReq.Command[i+1], "/run/hl-agents/finish/finished") {
@@ -435,39 +434,15 @@ func TestDispatchCloseAfter(t *testing.T) {
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "custom"}); err != nil {
 		t.Fatal(err)
 	}
-	if fr.lastReq.CloseAfter != 5*time.Minute || fr.lastReq.FinishDir == "" {
+	if fr.lastReq.KeepOpen != 5*time.Minute || fr.lastReq.FinishDir == "" {
 		t.Errorf("request = %+v", fr.lastReq)
 	}
 	if _, ok := mountAt(fr.lastReq, runner.FinishGuestDir); !ok {
-		t.Errorf("custom closeAfter missing finish mount: %+v", fr.lastReq.Mounts)
+		t.Errorf("custom keepOpen missing finish mount: %+v", fr.lastReq.Mounts)
 	}
 
-	// Closing turned off: nothing to report to, and the command is left alone.
-	fr.result = runner.RunResult{ExitCode: 1}
-	rec, err = srv.Dispatch(ctx, DispatchRequest{Agent: "off"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := mountAt(fr.lastReq, runner.FinishGuestDir); ok || fr.lastReq.FinishDir != "" || fr.lastReq.CloseAfter != 0 || !slices.Equal(fr.lastReq.Command, []string{"claude"}) {
-		t.Errorf("request with closing off = %+v", fr.lastReq)
-	}
-	if rec.Status != "failed" {
-		t.Errorf("run that exited 1 recorded as %+v", rec)
-	}
-}
-
-func TestCloseAfter(t *testing.T) {
-	for v, want := range map[string]time.Duration{
-		"":    2 * time.Minute,
-		"off": 0,
-		"30s": 30 * time.Second,
-		"0s":  2 * time.Minute,
-		"-1m": 2 * time.Minute,
-		"bad": 2 * time.Minute,
-	} {
-		if got := closeAfter(v); got != want {
-			t.Errorf("closeAfter(%q) = %v, want %v", v, got, want)
-		}
+	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "invalid"}); !errors.Is(err, errInvalidRequest) {
+		t.Errorf("Dispatch with an invalid keepOpen = %v, want errInvalidRequest", err)
 	}
 }
 

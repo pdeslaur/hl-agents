@@ -67,7 +67,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
    run-tests  claude  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
    ```
 
-   `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}).
+   `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) before [`keepOpen`]({{< relref "/reference/configuration#agent" >}}) closes it.
 
    If it's `failed`, see [Read a past run]({{< relref "/guides/read-a-past-run" >}}).
 

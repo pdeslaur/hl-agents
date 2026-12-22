@@ -600,19 +600,6 @@ func TestQuestionEndsRun(t *testing.T) {
 		}
 	})
 
-	t.Run("closeAfter off", func(t *testing.T) {
-		agent := questionAgent()
-		agent.CloseAfter = "off"
-		r := &askRunner{ask: "Which flag?"}
-		srv := newQuestionServer(t, t.TempDir(), agent, newFakeIssues(), r)
-		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "succeeded" {
-			t.Fatalf("run = %+v, want succeeded", rec)
-		}
-		if r.runs()[0].Close != nil {
-			t.Error("closeAfter off, but the session closes after the question")
-		}
-	})
-
 	t.Run("exit code", func(t *testing.T) {
 		gh := newFakeIssues()
 		r := &askRunner{ask: "Which flag?", exitCode: 1}

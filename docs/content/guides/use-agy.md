@@ -70,7 +70,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
 
    Use `reconcile`, because [`hl-agentctl run` can't start an `agy` agent]({{< relref "/guides/start-a-run-by-hand#before-you-start" >}}).
 
-5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) to see what `agy` printed.
+5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) within 2 minutes to see what `agy` printed, or set a longer [`keepOpen`]({{< relref "/reference/configuration#agent" >}}).
 
 ## Choose what `agy` can do without asking
 

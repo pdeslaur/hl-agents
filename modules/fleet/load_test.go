@@ -82,7 +82,7 @@ func writeConfig(t *testing.T, fleetJSON string, agents map[string]string) strin
 func TestLoadConfigSkipsUnreadableAgents(t *testing.T) {
 	const (
 		valid      = `{"clis": [{"image": "valid"}]}`
-		unreadable = `{"clis": [{"image": "bad"}], "keepOpen": "10m", "allowHosts": ["github.com"]}`
+		unreadable = `{"clis": [{"image": "bad"}], "keepOpen": true, "allowHosts": ["github.com"]}`
 	)
 	tests := []struct {
 		name    string
@@ -143,7 +143,7 @@ func TestLoadConfigSkipsUnreadableAgents(t *testing.T) {
 }
 
 func TestLoadConfigFails(t *testing.T) {
-	const badHosts = `{"keepOpen": "10m", "allowHosts": "github.com"}`
+	const badHosts = `{"keepOpen": true, "allowHosts": "github.com"}`
 	tests := []struct {
 		name   string
 		fleet  string
