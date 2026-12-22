@@ -211,6 +211,8 @@ type restartFixture struct {
 	// paths has the agent audit paths, with findings, instead of working on
 	// issues, with questions.
 	paths bool
+	// steps, when set, are the steps of every run.
+	steps *fakeSteps
 	// change, when set, changes the agent.
 	change func(*fleet.Agent)
 	// noAgents leaves the config without the agent.
@@ -322,6 +324,9 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	s.ToolBinary = "/usr/bin/hl-agentd"
 	useGitHub(s, f.gh)
 	s.questionPoll = poll
+	if f.steps != nil {
+		s.restoreSteps = f.steps.restore
+	}
 	if f.noAgents {
 		s.Config.Agents = nil
 	}
@@ -344,7 +349,14 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	label := githubissues.RunLabel(issue)
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
 	if f.paths {
-		req.pathWork = &githubpaths.Work{Path: "internal", TreeSHA: "abc", Commit: "commit-1"}
+		var err error
+		req.steps, err = s.stepsFrom("claude", s.Config.Agents["claude"], "example/app", []byte(`{"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"}}`))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	if f.steps != nil {
+		req.steps = f.steps
 	}
 	if _, err := s.DispatchAsync(ctx, req); err != nil {
 		f.t.Fatal(err)
@@ -1072,7 +1084,7 @@ func (f *restartFixture) openedAgo(age time.Duration) {
 // write writes a file in the folder that root holds for the only run.
 func (f *restartFixture) write(root, name, content string) {
 	f.t.Helper()
-	dirs, err := filepath.Glob(filepath.Join(f.stateDir(), root, "issue-*"))
+	dirs, err := filepath.Glob(filepath.Join(f.stateDir(), root, "*"))
 	if err != nil || len(dirs) != 1 {
 		f.t.Fatalf("folders in %s = %v, %v, want one", root, dirs, err)
 	}
@@ -1309,7 +1321,7 @@ func TestPickUpAudit(t *testing.T) {
 	if got := f.record(s); got.Status != "succeeded" {
 		t.Errorf("record = %+v, want succeeded", got)
 	}
-	st, err := s.pathStore("claude")
+	st, err := githubpaths.OpenStore(githubpaths.PathsFile(f.stateDir(), "claude"))
 	if err != nil {
 		t.Fatal(err)
 	}

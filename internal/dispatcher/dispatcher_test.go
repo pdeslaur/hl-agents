@@ -79,10 +79,7 @@ func newTestServer(t *testing.T, stateDir, agentName string, agent fleet.Agent) 
 func useGitHub(s *Server, gh *githubtest.GitHub) {
 	client := &github.Client{HTTPClient: gh.HTTPClient()}
 	s.IssueAPI = client
-	s.FindingsAPI = client
-	s.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
-		return sourceFor(tr, gh.HTTPClient())
-	}
+	s.GitHub = client
 }
 
 // mountAt returns the mount targeting guestPath in req, if any.

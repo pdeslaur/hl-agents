@@ -148,6 +148,18 @@ func Truncate(s string, maxBytes int) string {
 	return s[:n]
 }
 
+// installationTokenRe matches the GitHub tokens that runs get.
+var installationTokenRe = regexp.MustCompile(`ghs_\w{16,}`)
+
+// HasGuestToken reports whether text has a run's GitHub token, or any token like it when token is empty: it isn't
+// saved, so it's unknown once hl-agentd has restarted.
+func HasGuestToken(text, token string) bool {
+	if token == "" {
+		return installationTokenRe.MatchString(text)
+	}
+	return strings.Contains(text, token)
+}
+
 // URL returns raw trimmed, or "" unless it's an http:// or https:// URL of at most 1024 bytes without whitespace
 // or control characters. That blocks javascript: and data: links and line injection.
 func URL(raw string) string {

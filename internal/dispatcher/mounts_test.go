@@ -102,13 +102,17 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	srv.ToolBinary = "/opt/hl-agents/bin/hl-agentd"
 
 	ctx := context.Background()
+	audit, err := srv.stepsFrom("full", full, "example/app", []byte(`{"pathWork":{"path":"internal/a","treeSha":"sha-a"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	p, err := srv.prepare(ctx, DispatchRequest{
-		Agent:    "full",
-		Repo:     "example/app",
-		Label:    "issue-1",
-		prompt:   "Do the work.",
-		issue:    1,
-		pathWork: &githubpaths.Work{Path: "internal/a", TreeSHA: "sha-a"},
+		Agent:  "full",
+		Repo:   "example/app",
+		Label:  "issue-1",
+		prompt: "Do the work.",
+		issue:  1,
+		steps:  audit,
 	})
 	if err != nil {
 		t.Fatalf("prepare: %v", err)
