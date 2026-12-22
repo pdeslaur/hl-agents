@@ -24,6 +24,8 @@ type tabRex struct {
 	closed   map[string]chan struct{} // by block
 	// failWindowNew makes rex window new fail.
 	failWindowNew bool
+	// missing is a program that Rex can't start.
+	missing string
 }
 
 type tabSession struct {
@@ -60,6 +62,9 @@ func (f *tabRex) exec(ctx context.Context, _ string, args ...string) ([]byte, in
 	case "new":
 		if strings.ContainsFunc(args[1], unicode.IsControl) || utf8.RuneCountInString(args[1]) > 128 {
 			return nil, 2, errors.New("bad label")
+		}
+		if f.missing != "" && flag("--") == f.missing {
+			return nil, 1, errors.New("no such file or directory")
 		}
 		s := &tabSession{name: args[1]}
 		id := fmt.Sprintf("session:%d", f.n+1)
@@ -294,4 +299,112 @@ func TestGroupsFile(t *testing.T) {
 	if err := json.Unmarshal(raw, &saved); err != nil || saved["example/app #118"].SessionID != run.tab.SessionID {
 		t.Errorf("saved sessions = %s, %v, want %s for the group", raw, err, run.tab.SessionID)
 	}
+}
+
+// overviewRunner is groupRunner with an Overview in new sessions.
+func overviewRunner(t *testing.T, f *tabRex) *RexKrunRunner {
+	r := groupRunner(f, filepath.Join(t.TempDir(), "sessions.json"))
+	r.Overview = func(key string) []string { return []string{"/bin/hl-agentctl", "watch", key} }
+	return r
+}
+
+// closeOverview has a person close the Overview, the first tab of the session.
+func (f *tabRex) closeOverview(t *testing.T, sessionID string) {
+	t.Helper()
+	if _, _, err := f.exec(t.Context(), "rex", "window", "close", "-s", sessionID, f.sessions[sessionID].tabs[0]); err != nil {
+		t.Fatalf("close Overview: %v", err)
+	}
+}
+
+func TestOverviewIsFirstTab(t *testing.T) {
+	f := newTabRex()
+	var overview []string
+	r := overviewRunner(t, f)
+	r.Exec = func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+		if args[0] == "new" {
+			overview = args[slices.Index(args, "--")+1:]
+		}
+		return f.exec(ctx, name, args...)
+	}
+	worker := startRun(t, r, issueGroup("worker"))
+	reviewer := startRun(t, r, issueGroup("reviewer"))
+	f.check(t, "app #118 Fix login: Overview, worker, reviewer")
+	if want := []string{"/bin/hl-agentctl", "watch", "example/app #118"}; !slices.Equal(overview, want) {
+		t.Errorf("Overview runs %q, want %q", overview, want)
+	}
+	if s := f.sessions[worker.tab.SessionID]; s.active != s.tabs[0] {
+		t.Errorf("active tab = %s, want still the Overview, %s", s.active, s.tabs[0])
+	}
+
+	worker.finish()
+	reviewer.finish()
+	f.check(t, "app #118 Fix login: Overview")
+	startRun(t, r, issueGroup("fixer"))
+	f.check(t, "app #118 Fix login: Overview, fixer")
+}
+
+func TestOverviewClosed(t *testing.T) {
+	f := newTabRex()
+	r := overviewRunner(t, f)
+	worker := startRun(t, r, issueGroup("worker"))
+	f.closeOverview(t, worker.tab.SessionID)
+	reviewer := startRun(t, r, issueGroup("reviewer"))
+	f.check(t, "app #118 Fix login: worker, reviewer")
+
+	worker.finish()
+	reviewer.finish()
+	f.check(t)
+	startRun(t, r, issueGroup("fixer"))
+	f.check(t, "app #118 Fix login: Overview, fixer")
+}
+
+func TestOverviewCannotStart(t *testing.T) {
+	f := newTabRex()
+	f.missing = "/bin/hl-agentctl"
+	r := overviewRunner(t, f)
+	startRun(t, r, issueGroup("worker"))
+	startRun(t, r, issueGroup("reviewer"))
+	f.check(t, "app #118 Fix login: worker, reviewer")
+}
+
+func TestOverviewClosesWhenRunCannotJoin(t *testing.T) {
+	f := newTabRex()
+	f.failWindowNew = true
+	r := overviewRunner(t, f)
+	startRun(t, r, issueGroup("worker"))
+	f.check(t, "issue-118: ")
+
+	f.failWindowNew = false
+	startRun(t, r, issueGroup("reviewer"))
+	f.check(t, "app #118 Fix login: Overview, reviewer", "issue-118: ")
+}
+
+func TestOverviewClosesWhenRunIsCanceled(t *testing.T) {
+	f := newTabRex()
+	r := overviewRunner(t, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	r.Exec = func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+		if args[0] == "window" && args[1] == "new" {
+			cancel()
+		}
+		if ctx.Err() != nil {
+			return nil, 1, ctx.Err()
+		}
+		return f.exec(ctx, name, args...)
+	}
+	if _, err := r.Run(ctx, RunRequest{Label: "issue-118", Image: "img", Group: issueGroup("worker")}); err == nil {
+		t.Error("Run of a canceled run = no error, want one")
+	}
+	f.check(t)
+}
+
+func TestOverviewOpensOnceForRunsTogether(t *testing.T) {
+	f := newTabRex()
+	r := overviewRunner(t, f)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() { startRun(t, r, issueGroup("worker")) })
+	}
+	wg.Wait()
+	f.check(t, "app #118 Fix login: Overview, worker, worker")
 }

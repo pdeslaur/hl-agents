@@ -153,6 +153,9 @@ type RexKrunRunner struct {
 	EnvDir string
 	// GroupsFile keeps which session each group has. Every run gets a session of its own when it's empty.
 	GroupsFile string
+	// Overview returns the command that shows the runs of the group with this key, for the first tab of a session
+	// that runs share. Sessions have no such tab when it's nil.
+	Overview func(key string) []string
 	// Poll is how often a run's finish folder and tab are checked,
 	// defaultPoll when zero.
 	Poll time.Duration

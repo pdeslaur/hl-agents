@@ -47,7 +47,7 @@ Each run executes in its own KVM **microVM**, started from the agent's [`image`]
 
 ## Session
 
-Each run lives in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session**, so you can watch the agent or type into it. Runs for the same change share one, each in a tab named after its agent:
+Each run lives in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session**, so you can watch the agent or type into it. Runs for the same change share one, each in a tab named after its agent. Its first tab, **Overview**, shows the same list of runs as [`hl-agentctl watch`]({{< relref "/reference/hl-agentctl#watch" >}}):
 
 | Run for | Session name |
 |---|---|
@@ -59,7 +59,9 @@ Each run lives in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **s
 
 **A run opens in the background.** The tab you're using keeps the focus. If `hl-agentd` can't use the shared session, the run gets one of its own, named after its label.
 
-**A tab closes 2 minutes after its agent finishes, by default.** The other tabs stay open, and the session closes with its last tab. The tab's output goes with it. Set [`keepOpen`]({{< relref "/reference/agent#agent" >}}) to keep it open for longer, or to `"0s"` to close it right away. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab.
+**A tab closes 2 minutes after its agent finishes, by default.** The tab's output goes with it. Set [`keepOpen`]({{< relref "/reference/agent#agent" >}}) to keep it open for longer, or to `"0s"` to close it right away. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab.
+
+**A shared session stays open after its last run**, with its Overview, until you close it. If you closed the Overview, the session closes with its last run's tab. A run with a session to itself takes the session with it.
 
 ### Closing finished sessions
 
