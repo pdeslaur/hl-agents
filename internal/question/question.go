@@ -12,15 +12,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"unicode"
-	"unicode/utf8"
+
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 // GuestDir is where a run's question folder is mounted in the microVM.
@@ -67,32 +64,14 @@ func ReadFile(dir string) (string, error) {
 // nil when there's none. It refuses a symlink or anything else that isn't a
 // regular file, a file over MaxSize and one that isn't UTF-8.
 func readUntrusted(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", path)
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, MaxSize+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > MaxSize {
+	raw, err := untrusted.ReadFile(path, MaxSize)
+	if errors.Is(err, untrusted.ErrTooLarge) {
 		return nil, ErrTooLarge
 	}
-	if !utf8.Valid(raw) {
+	if errors.Is(err, untrusted.ErrInvalidUTF8) {
 		return nil, errors.New("question is not valid UTF-8")
 	}
-	return raw, nil
+	return raw, err
 }
 
 var (
