@@ -38,7 +38,7 @@ agents: "pr-fixer": {
 }
 ```
 
-`stsIdentity` mints the [GitHub token]({{< relref "/guides/github-tokens" >}}) used to poll pull requests and push branches (private repositories also need `checks: read` for CI check runs); mount model credentials with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
+`stsIdentity` mints the [GitHub token]({{< relref "/guides/github-tokens" >}}) used to poll pull requests and push branches (private repositories need `checks: read` in the trust policy, whatever `includeCI` is); mount model credentials with [`oauth`]({{< relref "/reference/configuration#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
 
 > [!WARNING]
 > CI check output, review threads and comments can contain untrusted text. `hl-agentd` strips control characters, neutralizes `@mentions` and HTML comments, bounds lengths and wraps findings in `<untrusted-content>` tags; treat everything inside them as data, not instructions. On public repositories, restrict `trigger.githubPRs` with `branchPrefix`, `authors` or `label`.
@@ -54,7 +54,7 @@ agents: "pr-fixer": {
 ## What it skips
 
 - **Pull requests from forks are never picked up.** Because the microVM holds push credentials for the repository, `hl-agentd` checks both the pull request list and the full pull request and skips forks and deleted head repositories.
-- **Pull requests with unknown mergeability or pending CI.** If GitHub is still computing mergeability, or if `includeCI` is on and any check run on the head commit isn't completed, `hl-agentd` waits for a later sweep.
+- **Pull requests with unknown mergeability or pending CI.** If GitHub is still computing mergeability, or if any check run on the head commit isn't completed, `hl-agentd` waits for a later sweep, whatever `includeCI` is.
 - **Pull requests at the commit limit, assigned or out of attempts.** `hl-agentd` skips pull requests that reached [`maxCommits`]({{< relref "/reference/configuration#githubprstrigger" >}}) non-merge commits (default `5`, counting commits from any author; merge commits don't count), pull requests with an assignee (`skipAssigned` is on by default) and pull requests that reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
 - **Healthy pull requests and untrusted or bot-replied feedback.** A pull request with no findings never boots a microVM. Resolved review threads, threads where a bot replied last and feedback from untrusted authors don't count.
 - **Pull requests past the 100-PR limit or after a read error.** Each sweep reads at most the oldest 100 open pull requests per repository before any filter. If reading one pull request fails, the sweep of that repository stops and later pull requests in it aren't checked.
