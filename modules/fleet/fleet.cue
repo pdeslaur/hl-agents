@@ -219,11 +219,6 @@ import "github.com/pdeslaur/hl/schema"
 		extract: "rex"
 	}
 
-	// Optional release archive to install hl-agentd and hl-agentctl from.
-	// When omitted, the binaries embedded in hl are installed. An hl binary
-	// without them expects <home>/bin/hl-agentd to be provisioned separately.
-	dispatcher?: schema.#Artifact
-
 	// Days to keep each run's transcripts, counted from the run's start.
 	transcriptRetentionDays: *90 | (int & >=1)
 

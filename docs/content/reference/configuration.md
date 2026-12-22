@@ -61,12 +61,11 @@ The settings for a host. All of them are optional.
 | `tailscaleHostname` | string | `"<host>-agents"` | The name of the Rex server's device on your tailnet. It has no effect when `tailscale` is `false`. |
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`](#agent) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
-| `dispatcher` | [artifact](#artifacts) | None | A release archive to install `hl-agentd` and `hl-agentctl` from |
 | `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/read-a-past-run" >}}), counted from when the run started. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
 
-**By default, `hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl` doesn't install them, and you have to put them in `<home>/bin` yourself or set `dispatcher`. See [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
+**`hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl check` succeeds but `hl` doesn't install them. See [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
 
 **Some commands depend on `user`, `uid` and `home`.** The examples in these docs use the defaults. If you change `home`, also [tell `hl-agentctl` where the socket is]({{< relref "/reference/hl-agentctl#global-option" >}}).
 
@@ -76,7 +75,7 @@ An image is a container image reference that includes its registry, such as `ghc
 
 ### Artifacts
 
-`rex` and `dispatcher` are files that `hl` downloads and checks:
+`rex` is a file that `hl` downloads and checks:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -93,8 +92,6 @@ rex: {
 	extract: "rex"
 }
 ```
-
-**For `dispatcher`, set `extract` to the path of `hl-agentd`.** The same archive must have `hl-agentctl` at its top level.
 
 ## `#Agent`
 

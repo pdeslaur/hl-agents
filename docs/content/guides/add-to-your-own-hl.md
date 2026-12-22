@@ -50,7 +50,7 @@ Your binary also has to embed `hl-agentd` and `hl-agentctl`, like it embeds `hl-
    go build ./...
    ```
 
-**Embedding is optional if you set [`dispatcher`]({{< relref "/reference/configuration#fleet" >}}).** Without embedded binaries or `dispatcher`, `hl check` succeeds but `hl` doesn't install `hl-agentd` or `hl-agentctl` on the host.
+**Don't skip embedding.** Without the embedded binaries, `hl check` succeeds but `hl` doesn't install `hl-agentd` or `hl-agentctl` on the host, and removes them if an earlier apply installed them.
 
 ## Next step
 
