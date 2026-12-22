@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -124,5 +125,40 @@ func TestStoreGiveBack(t *testing.T) {
 	}
 	if got := s.Counts()[key]; got != 1 {
 		t.Fatalf("count after giving back yesterday's attempt = %d, want 1", got)
+	}
+}
+
+func TestStoreModesAndCurrentFormat(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	path := filepath.Join(dir, "quota.json")
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	s, err := openWithClock(path, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.TryConsume("sweeper", 5); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("quota dir mode = %v, %v, want 0750", fi, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("quota file mode = %v, %v, want 0640", fi, err)
+	}
+
+	// Loading a file written in the current on-disk JSON format works.
+	existing := filepath.Join(t.TempDir(), "existing.json")
+	raw := "{\n  \"date\": \"2026-12-19\",\n  \"counts\": {\n    \"sweeper\": 3\n  }\n}\n"
+	if err := os.WriteFile(existing, []byte(raw), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := openWithClock(existing, clock)
+	if err != nil {
+		t.Fatalf("openWithClock(existing) = %v", err)
+	}
+	if got := loaded.Counts()["sweeper"]; got != 3 {
+		t.Fatalf("loaded count = %d, want 3", got)
 	}
 }

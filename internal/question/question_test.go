@@ -360,6 +360,9 @@ func TestStorePersists(t *testing.T) {
 	if err := s.Update(q); err != nil {
 		t.Fatal(err)
 	}
+	if di, err := os.Stat(filepath.Dir(path)); err != nil || di.Mode().Perm() != 0o700 {
+		t.Fatalf("questions dir mode = %v, %v", di, err)
+	}
 	fi, err := os.Stat(path)
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("questions file mode = %v, %v", fi.Mode(), err)
@@ -382,6 +385,45 @@ func TestStorePersists(t *testing.T) {
 	s, _ = Open(path)
 	if _, ok := s.Get("o/r", 7); ok {
 		t.Fatal("question still there after Delete")
+	}
+}
+
+func TestStoreLoadsCurrentFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "questions.json")
+	raw := `[
+  {
+    "agent": "worker",
+    "repo": "o/r",
+    "issue": 7,
+    "nonce": "n1",
+    "text": "Which flag?",
+    "options": [
+      "--foo",
+      "--bar"
+    ],
+    "recommendation": 1,
+    "createdAt": "2026-12-19T10:00:00Z",
+    "commentId": 99,
+    "commentUrl": "https://github.com/o/r/issues/7#issuecomment-99",
+    "postedAt": "2026-12-19T10:01:00Z"
+  }
+]
+`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open() = %v", err)
+	}
+	got, ok := s.Get("o/r", 7)
+	if !ok {
+		t.Fatal("Get(o/r, 7) not found")
+	}
+	if got.Agent != "worker" || got.Nonce != "n1" || got.Text != "Which flag?" ||
+		!slices.Equal(got.Options, []string{"--foo", "--bar"}) || got.Recommendation != 1 ||
+		got.CommentID != 99 || got.CommentURL != "https://github.com/o/r/issues/7#issuecomment-99" {
+		t.Fatalf("loaded question = %+v", got)
 	}
 }
 

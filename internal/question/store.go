@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/statefile"
 )
 
 // Question is a question an agent asked on an issue, until it's answered,
@@ -150,25 +151,13 @@ func (s *Store) List(agent string) []Question {
 }
 
 func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return fmt.Errorf("create questions dir: %w", err)
-	}
 	list := make([]Question, 0, len(s.qs))
 	for _, q := range s.qs {
 		list = append(list, q)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Key() < list[j].Key() })
-	raw, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return fmt.Errorf("write questions temp file: %w", err)
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		return fmt.Errorf("rename questions file: %w", err)
+	if err := statefile.WriteJSON(s.path, list, 0o700, 0o600); err != nil {
+		return fmt.Errorf("save questions file: %w", err)
 	}
 	return nil
 }
