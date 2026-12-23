@@ -16,7 +16,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
-	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 )
@@ -146,7 +146,7 @@ func (s *Server) findPullRequest(ctx context.Context, p *preparedRun) {
 		return
 	}
 	prs, err := s.sharedTriggers().client.ListPullRequests(ctx, token, p.repo,
-		github.PullRequestQuery{State: "all", Branch: githubissues.BranchName(p.issue)})
+		github.PullRequestQuery{State: "all", Branch: reconcile.IssueBranch(p.issue)})
 	if err != nil {
 		log.Warn("find pull request of run failed", "agent", p.record.Agent, "label", p.label, "err", err)
 		return

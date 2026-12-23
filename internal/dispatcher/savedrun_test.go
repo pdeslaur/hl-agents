@@ -350,7 +350,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 // run starts a scheduled run on issue and waits until its session is open.
 func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	f.t.Helper()
-	label := githubissues.RunLabel(issue)
+	label := reconcile.IssueRunLabel(issue)
 	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
 	if f.paths {
 		var err error
