@@ -91,10 +91,16 @@ func readPages[T any](maxPages int, list func(gogithub.ListOptions) ([]T, *gogit
 			return nil, false, apiError(err)
 		}
 		out = append(out, items...)
-		if resp.NextPage == 0 {
+		next := resp.NextPage
+		if next == 0 && len(items) == perPage && resp.Header.Get(rememberedHeader) != "" {
+			// GitHub's ETag doesn't cover Link, so a full page looks unchanged when
+			// the list grows by a page after it.
+			next = max(opts.Page, 1) + 1
+		}
+		if next == 0 {
 			return out, false, nil
 		}
-		opts.Page = resp.NextPage
+		opts.Page = next
 	}
 	return out, true, nil
 }
