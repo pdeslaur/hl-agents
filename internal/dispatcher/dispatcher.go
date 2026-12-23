@@ -153,13 +153,14 @@ type Server struct {
 	// trigger's own default when zero.
 	triggerPoll time.Duration
 
-	runs   runHistory
-	pauses pauses
+	runs      runHistory
+	pauses    pauses
+	schedules schedules
 
-	mu         sync.Mutex
-	sweeping   map[string]bool
-	schedCtx   context.Context
-	schedulers map[string]schedulerEntry
+	mu sync.Mutex
+	// schedCtx is done when hl-agentd is stopping, nil before RestoreRuns or
+	// StartScheduler.
+	schedCtx context.Context
 
 	// activeTranscripts holds the transcript folders of runs still going.
 	activeTranscripts map[string]bool
@@ -183,11 +184,6 @@ type Server struct {
 	// closeWarned has the keys of the groups whose last check failed, so that
 	// it's logged once. Only closeGroups uses it.
 	closeWarned map[string]bool
-}
-
-type schedulerEntry struct {
-	interval time.Duration
-	cancel   context.CancelFunc
 }
 
 // Handler returns the HTTP handler for the dispatcher API.
@@ -217,7 +213,8 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.schedCtx = ctx
-	s.reconcileSchedulersLocked(ctx)
+	s.schedules.isRunning, s.schedules.run = s.runs.isRunning, s.runScheduled
+	s.schedules.update(ctx, s.intervalsLocked(ctx))
 }
 
 // UpdateAgents atomically replaces the active agent definitions and reconciles
@@ -231,46 +228,27 @@ func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent
 	defer s.mu.Unlock()
 	s.Config.Agents = copied
 	if s.schedCtx != nil {
-		s.reconcileSchedulersLocked(s.schedCtx)
+		s.schedules.update(s.schedCtx, s.intervalsLocked(s.schedCtx))
 	}
 	clog.FromContext(ctx).Info("reloaded agent config", "agents", len(copied))
 }
 
-func (s *Server) reconcileSchedulersLocked(baseCtx context.Context) {
-	log := clog.FromContext(baseCtx)
-	if s.schedulers == nil {
-		s.schedulers = map[string]schedulerEntry{}
-	}
-
-	desired := map[string]time.Duration{}
+// intervalsLocked returns the intervals of the agents that have a valid
+// schedule.
+func (s *Server) intervalsLocked(ctx context.Context) map[string]time.Duration {
+	intervals := map[string]time.Duration{}
 	for name, agent := range s.Config.Agents {
 		if agent.Schedule == "" {
 			continue
 		}
 		interval, err := time.ParseDuration(agent.Schedule)
 		if err != nil || interval <= 0 {
-			log.Warn("ignoring invalid agent schedule", "agent", name, "schedule", agent.Schedule)
+			clog.FromContext(ctx).Warn("ignoring invalid agent schedule", "agent", name, "schedule", agent.Schedule)
 			continue
 		}
-		desired[name] = interval
+		intervals[name] = interval
 	}
-
-	for name, entry := range s.schedulers {
-		if want, ok := desired[name]; !ok || want != entry.interval {
-			entry.cancel()
-			delete(s.schedulers, name)
-			log.Info("scheduled agent stopped", "agent", name)
-		}
-	}
-
-	for name, interval := range desired {
-		if _, ok := s.schedulers[name]; ok {
-			continue
-		}
-		childCtx, cancel := context.WithCancel(baseCtx)
-		s.schedulers[name] = schedulerEntry{interval: interval, cancel: cancel}
-		go s.runScheduleLoop(childCtx, baseCtx, name, interval)
-	}
+	return intervals
 }
 
 func (s *Server) agentConfig(name string) (fleet.Agent, bool) {
@@ -278,39 +256,6 @@ func (s *Server) agentConfig(name string) (fleet.Agent, bool) {
 	defer s.mu.Unlock()
 	a, ok := s.Config.Agents[name]
 	return a, ok
-}
-
-func (s *Server) runScheduleLoop(loopCtx, runCtx context.Context, agentName string, interval time.Duration) {
-	log := clog.FromContext(loopCtx)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	log.Info("scheduled agent enabled", "agent", agentName, "interval", interval.String())
-	for {
-		select {
-		case <-loopCtx.Done():
-			return
-		case <-ticker.C:
-			if loopCtx.Err() != nil {
-				return
-			}
-			if !s.beginSweep(agentName) {
-				log.Info("skipping scheduled run: agent already running", "agent", agentName)
-				continue
-			}
-			func() {
-				defer s.endSweep(agentName)
-				s.runScheduled(runCtx, agentName)
-			}()
-			if loopCtx.Err() != nil {
-				return
-			}
-			// The ticker keeps one tick pending while the run is in progress, so a
-			// run longer than the interval would otherwise start another sweep
-			// right away. Reset drops that tick and waits a full interval.
-			ticker.Reset(interval)
-		}
-	}
 }
 
 // runScheduled performs one scheduled sweep for agentName and logs the outcome.
@@ -972,23 +917,4 @@ func (s *Server) finish(ctx context.Context, p *preparedRun, status string, exit
 		}
 	})
 	s.saveGroupRun(ctx, p)
-}
-
-func (s *Server) beginSweep(agent string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.runs.isRunning(agent) || s.sweeping[agent] {
-		return false
-	}
-	if s.sweeping == nil {
-		s.sweeping = map[string]bool{}
-	}
-	s.sweeping[agent] = true
-	return true
-}
-
-func (s *Server) endSweep(agent string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.sweeping, agent)
 }
