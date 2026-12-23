@@ -115,7 +115,8 @@ func (c ChangedLines) Contains(path string, line int) bool {
 }
 
 // ReadFile reads and validates FileName in dir, and returns nil when it doesn't exist. It refuses symlinks,
-// special files, files over the limits and files that contain secret. Errors never repeat untrusted content.
+// special files, files over the limits and files that contain secret, the run's GitHub token. When secret is empty,
+// it refuses any token like it. Errors never repeat untrusted content.
 func ReadFile(dir, secret string) (*Result, error) {
 	raw, err := untrusted.ReadFile(filepath.Join(dir, FileName), MaxSize)
 	if err != nil {
@@ -124,7 +125,7 @@ func ReadFile(dir, secret string) (*Result, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	if secret != "" && bytes.Contains(raw, []byte(secret)) {
+	if untrusted.HasGuestToken(string(raw), secret) {
 		return nil, ErrContainsSecret
 	}
 
@@ -139,11 +140,6 @@ func ReadFile(dir, secret string) (*Result, error) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("review file has trailing data after the JSON object")
-	}
-
-	// Check decoded fields as well in case the secret was JSON-escaped.
-	if ContainsSecret(&doc, secret) {
-		return nil, ErrContainsSecret
 	}
 
 	if doc.Findings == nil {
@@ -205,10 +201,15 @@ func ReadFile(dir, secret string) (*Result, error) {
 		})
 	}
 
-	return &Result{
+	res := &Result{
 		Summary:  summary,
 		Findings: out,
-	}, nil
+	}
+	// Again on the final text: decoding JSON and dropping control characters can put a split secret back together.
+	if ContainsSecret(res, secret) {
+		return nil, ErrContainsSecret
+	}
+	return res, nil
 }
 
 func classifyReadError(err error) error {
@@ -226,16 +227,16 @@ func classifyReadError(err error) error {
 	}
 }
 
-// ContainsSecret reports whether secret appears in any text field of r.
+// ContainsSecret reports whether any text field of r has secret, or any token like it when secret is empty.
 func ContainsSecret(r *Result, secret string) bool {
-	if r == nil || secret == "" {
+	if r == nil {
 		return false
 	}
-	if strings.Contains(r.Summary, secret) {
+	if untrusted.HasGuestToken(r.Summary, secret) {
 		return true
 	}
 	for _, f := range r.Findings {
-		if strings.Contains(f.Title, secret) || strings.Contains(f.Body, secret) || strings.Contains(f.Path, secret) {
+		if untrusted.HasGuestToken(f.Title, secret) || untrusted.HasGuestToken(f.Body, secret) || untrusted.HasGuestToken(f.Path, secret) {
 			return true
 		}
 	}

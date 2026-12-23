@@ -30,24 +30,18 @@ type PublishOptions struct {
 	Name       string
 	HeadSHA    string
 	CheckRunID int64 // When > 0, updates the existing check run; otherwise creates one.
-	Dir        string
-	Secret     string
-	Changed    ChangedLines
+	Check      Check
 	Now        func() time.Time
 }
 
-// Publish turns FileName in opts.Dir into a completed check, and creates or updates the check run with it.
-// A missing or invalid file isn't an error: it publishes a Neutral check with the reason.
-func Publish(ctx context.Context, gh *github.Client, opts PublishOptions) (github.CheckRun, Check, error) {
+// Publish completes the check run with opts.Check, and creates it first if it has to.
+func Publish(ctx context.Context, gh *github.Client, opts PublishOptions) (github.CheckRun, error) {
 	if opts.Name == "" {
-		return github.CheckRun{}, Check{}, errors.New("publish review check: name is required")
+		return github.CheckRun{}, errors.New("publish review check: name is required")
 	}
 	if opts.CheckRunID <= 0 && opts.HeadSHA == "" {
-		return github.CheckRun{}, Check{}, errors.New("publish review check: head_sha is required")
+		return github.CheckRun{}, errors.New("publish review check: head_sha is required")
 	}
-
-	res, readErr := ReadFile(opts.Dir, opts.Secret)
-	chk := BuildCheck(res, readErr, opts.Changed)
 
 	now := opts.Now
 	if now == nil {
@@ -56,19 +50,13 @@ func Publish(ctx context.Context, gh *github.Client, opts PublishOptions) (githu
 	req := github.CheckRunRequest{
 		Name:        opts.Name,
 		Status:      StatusCompleted,
-		Conclusion:  chk.Conclusion,
+		Conclusion:  opts.Check.Conclusion,
 		CompletedAt: now(),
-		Output:      &chk.Output,
+		Output:      &opts.Check.Output,
 	}
 
-	var (
-		cr  github.CheckRun
-		err error
-	)
 	if opts.CheckRunID > 0 {
-		cr, err = gh.UpdateCheckRun(ctx, opts.Token, opts.Repo, opts.CheckRunID, req)
-	} else {
-		cr, err = gh.CreateCheckRun(ctx, opts.Token, opts.Repo, opts.HeadSHA, req)
+		return gh.UpdateCheckRun(ctx, opts.Token, opts.Repo, opts.CheckRunID, req)
 	}
-	return cr, chk, err
+	return gh.CreateCheckRun(ctx, opts.Token, opts.Repo, opts.HeadSHA, req)
 }

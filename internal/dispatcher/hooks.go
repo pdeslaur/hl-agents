@@ -13,8 +13,9 @@ import (
 const afterTimeout = time.Minute
 
 // afterRun tells p's trigger that the run ended.
-func (s *Server) afterRun(ctx context.Context, p *preparedRun, result reconcile.Result, exitCode int) {
-	callAfter(ctx, p.hooks, reconcile.End{Result: result, GuestToken: p.guestToken, ExitCode: exitCode})
+func (s *Server) afterRun(ctx context.Context, p *preparedRun, end reconcile.End) {
+	end.GuestToken = p.guestToken
+	callAfter(ctx, p.hooks, end)
 }
 
 // callAfter calls hooks.After, also when ctx is already done. Nil hooks are

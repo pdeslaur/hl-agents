@@ -158,6 +158,41 @@ func TestPullRequests(t *testing.T) {
 	}
 }
 
+func TestWriteCheckRuns(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	c := &github.Client{HTTPClient: gh.HTTPClient()}
+	number := gh.AddIssue(githubtest.Issue{
+		IsPullRequest: true, HeadSHA: "abc", CheckRuns: []githubtest.CheckRun{{ID: 5, Name: "test"}},
+		Files: []githubtest.File{{Path: "a.go", Patch: "@@ -1 +1 @@"}},
+	})
+
+	created, err := c.CreateCheckRun(t.Context(), "", "o/r", "abc", github.CheckRunRequest{Name: "review", Status: "in_progress"})
+	if want := (github.CheckRun{ID: 6, Name: "review", App: githubtest.CheckApp, Status: "in_progress"}); err != nil || created != want {
+		t.Fatalf("CreateCheckRun() = %+v, %v, want %+v", created, err, want)
+	}
+	if _, err := c.UpdateCheckRun(t.Context(), "", "o/r", 6, github.CheckRunRequest{
+		Name: "review", Conclusion: "failure",
+		Output: &github.CheckOutput{Title: "T", Summary: "S", Annotations: []github.CheckAnnotation{{Path: "a.go"}}},
+	}); err != nil {
+		t.Fatalf("UpdateCheckRun() err = %v", err)
+	}
+	want := githubtest.CheckRun{ID: 6, Name: "review", App: githubtest.CheckApp, Status: "completed", Conclusion: "failure", Title: "T", Summary: "S", Annotations: 1}
+	if got := gh.Issue(number).CheckRuns; len(got) != 2 || got[1] != want {
+		t.Errorf("check runs = %+v, want the second to be %+v", got, want)
+	}
+
+	if _, err := c.CreateCheckRun(t.Context(), "", "o/r", "missing", github.CheckRunRequest{Name: "review"}); err == nil || !strings.Contains(err.Error(), "422") {
+		t.Errorf("CreateCheckRun() on a missing commit: err = %v, want a 422", err)
+	}
+	if _, err := c.UpdateCheckRun(t.Context(), "", "o/r", 7, github.CheckRunRequest{Name: "review"}); !errors.Is(err, github.ErrNotFound) {
+		t.Errorf("UpdateCheckRun() of a missing check: err = %v, want ErrNotFound", err)
+	}
+	files, err := c.ListPullRequestFiles(t.Context(), "", "o/r", number)
+	if err != nil || len(files) != 1 || files[0] != (github.PullRequestFile{Path: "a.go", Patch: "@@ -1 +1 @@"}) {
+		t.Errorf("ListPullRequestFiles() = %+v, %v, want a.go", files, err)
+	}
+}
+
 func TestPullRequestDetails(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "")
 	c := &github.Client{HTTPClient: gh.HTTPClient()}

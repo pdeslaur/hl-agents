@@ -942,7 +942,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-ch
 
 	if worked {
 		// Whatever its exit code or the tab being closed.
-		s.afterRun(ctx, p, reconcile.Succeeded, res.ExitCode)
+		s.afterRun(ctx, p, reconcile.End{Result: reconcile.Succeeded, ExitCode: res.ExitCode})
 		s.finish(ctx, p, "succeeded", 0, nil)
 		return
 	}
@@ -950,16 +950,16 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-ch
 		// Closing ends the process with an error of its own, but the agent
 		// was done.
 		log.Info("closed tab of finished agent", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
-		s.afterRun(ctx, p, reconcile.Succeeded, res.ExitCode)
+		s.afterRun(ctx, p, reconcile.End{Result: reconcile.Succeeded, ExitCode: res.ExitCode})
 		s.finish(ctx, p, "succeeded", 0, nil)
 		return
 	}
 	if err != nil || res.ExitCode != 0 {
-		s.afterRun(ctx, p, reconcile.Failed, res.ExitCode)
+		s.afterRun(ctx, p, reconcile.End{Result: reconcile.Failed, ExitCode: res.ExitCode, TimedOut: res.TimedOut})
 		s.finish(ctx, p, "failed", res.ExitCode, err)
 		return
 	}
-	s.afterRun(ctx, p, reconcile.Succeeded, res.ExitCode)
+	s.afterRun(ctx, p, reconcile.End{Result: reconcile.Succeeded, ExitCode: res.ExitCode})
 	s.finish(ctx, p, "succeeded", 0, nil)
 }
 

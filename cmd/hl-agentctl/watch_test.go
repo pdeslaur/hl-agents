@@ -111,7 +111,6 @@ func TestWatch(t *testing.T) {
 			return out.Write(b)
 		})
 		done := make(chan error)
-		go func() { done <- cmdWatch(ctx, client, screen, []string{key}) }()
 		// next makes change, and returns what was drawn in the seconds after it.
 		next := func(change func()) string {
 			mu.Lock()
@@ -124,7 +123,8 @@ func TestWatch(t *testing.T) {
 			return out.String()
 		}
 
-		if got := next(func() {}); strings.Count(got, clearScreen) != 1 || !strings.Contains(got, "triage") {
+		watch := func() { go func() { done <- cmdWatch(ctx, client, screen, []string{key}) }() }
+		if got := next(watch); strings.Count(got, clearScreen) != 1 || !strings.Contains(got, "triage") {
 			t.Errorf("first list = %q, want it drawn once", got)
 		}
 		if got := next(func() { down = true }); strings.Count(got, clearScreen) != 1 || !strings.Contains(got, "triage") || !strings.Contains(got, "connection refused") {

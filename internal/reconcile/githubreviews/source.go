@@ -34,6 +34,9 @@ type Source struct {
 	// with the same name from another app isn't a review.
 	CheckApp string
 	Client   *github.Client
+
+	// hooks makes the Hooks of a review, nil when it has none.
+	hooks func(repo string, pr *reconcile.PullRequest) reconcile.Hooks
 }
 
 // Next returns the oldest pull request to review in the first of repos that has one, or nil when there's none.
@@ -101,7 +104,7 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 		if !ready {
 			continue
 		}
-		return &reconcile.WorkItem{
+		item := &reconcile.WorkItem{
 			Repo:             repo,
 			Label:            label,
 			Branch:           pr.Head.Ref,
@@ -118,7 +121,11 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 				BaseRef: pr.Base.Ref,
 				Draft:   pr.Draft,
 			},
-		}, nil
+		}
+		if s.hooks != nil {
+			item.Hooks = s.hooks(repo, item.PR)
+		}
+		return item, nil
 	}
 	return nil, nil
 }

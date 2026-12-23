@@ -34,6 +34,9 @@ func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // BotLogin is the author of the comments that requests create.
 const BotLogin = "hl-agents[bot]"
 
+// CheckApp is the slug of the app of the check runs that requests create.
+const CheckApp = "octo-sts"
+
 // defaultBranch is the name of the repository's default branch.
 const defaultBranch = "main"
 
@@ -78,6 +81,7 @@ type Issue struct {
 	// CheckSuites and CheckRuns are those of the commit HeadSHA.
 	CheckSuites   []CheckSuite
 	CheckRuns     []CheckRun
+	Files         []File
 	ReviewThreads []ReviewThread
 }
 
@@ -100,8 +104,16 @@ type CheckSuite struct {
 	CreatedAt time.Time
 }
 
+// File is a file that a pull request changes.
+type File struct {
+	Path  string
+	Patch string
+}
+
 // CheckRun is a check run on a commit.
 type CheckRun struct {
+	// ID is picked for check runs that requests create. Set it to have an added one updated.
+	ID   int64
 	Name string
 	// App is the slug of the GitHub App that published it.
 	App    string
@@ -112,6 +124,8 @@ type CheckRun struct {
 	Title      string
 	Summary    string
 	Text       string
+	// Annotations counts the annotations that requests added.
+	Annotations int
 }
 
 // ReviewThread is a thread of review comments on a pull request.
@@ -196,6 +210,7 @@ type GitHub struct {
 	waiters       []waiter
 	lastIssue     int
 	lastCommentID int64
+	lastCheckID   int64
 }
 
 type waiter struct {
@@ -223,8 +238,11 @@ func New(t testing.TB, repo, token string) *GitHub {
 	g.mux.HandleFunc("GET "+base+"/pulls", g.listPullRequests)
 	g.mux.HandleFunc("GET "+base+"/pulls/{number}", g.getPullRequest)
 	g.mux.HandleFunc("GET "+base+"/pulls/{number}/commits", g.listCommits)
+	g.mux.HandleFunc("GET "+base+"/pulls/{number}/files", g.listFiles)
 	g.mux.HandleFunc("GET "+base+"/commits/{sha}/check-suites", g.listCheckSuites)
 	g.mux.HandleFunc("GET "+base+"/commits/{sha}/check-runs", g.listCheckRuns)
+	g.mux.HandleFunc("POST "+base+"/check-runs", g.createCheckRun)
+	g.mux.HandleFunc("PATCH "+base+"/check-runs/{id}", g.updateCheckRun)
 	g.mux.HandleFunc("GET "+base+"/issues", g.listIssues)
 	g.mux.HandleFunc("POST "+base+"/issues", g.createIssue)
 	g.mux.HandleFunc("GET "+base+"/issues/{number}", g.getIssue)
@@ -486,6 +504,22 @@ func (g *GitHub) listCommits(w http.ResponseWriter, r *http.Request) {
 	replyPage(w, r, out)
 }
 
+func (g *GitHub) listFiles(w http.ResponseWriter, r *http.Request) {
+	if !onlyHas(r, "page", "per_page") {
+		g.unknown(w, r)
+		return
+	}
+	pr, ok := g.findPullRequest(w, r)
+	if !ok {
+		return
+	}
+	var out []object
+	for _, f := range pr.Files {
+		out = append(out, object{"filename": f.Path, "patch": f.Patch})
+	}
+	replyPage(w, r, out)
+}
+
 func (g *GitHub) listCheckSuites(w http.ResponseWriter, r *http.Request) {
 	if !onlyHas(r, "page", "per_page") {
 		g.unknown(w, r)
@@ -510,6 +544,69 @@ func (g *GitHub) listCheckRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		return out
 	})
+}
+
+func (g *GitHub) createCheckRun(w http.ResponseWriter, r *http.Request) {
+	var in checkRunRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	for _, pr := range g.issues {
+		if pr.HeadSHA != in.HeadSHA {
+			continue
+		}
+		g.lastCheckID++
+		run := CheckRun{ID: g.lastCheckID, App: CheckApp, Status: "queued"}
+		in.apply(&run)
+		pr.CheckRuns = append(pr.CheckRuns, run)
+		reply(w, http.StatusCreated, checkRunJSON(run))
+		return
+	}
+	reply(w, http.StatusUnprocessableEntity, object{"message": "No commit found for SHA: " + in.HeadSHA})
+}
+
+func (g *GitHub) updateCheckRun(w http.ResponseWriter, r *http.Request) {
+	var in checkRunRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	for _, pr := range g.issues {
+		for i := range pr.CheckRuns {
+			run := &pr.CheckRuns[i]
+			if strconv.FormatInt(run.ID, 10) == r.PathValue("id") {
+				in.apply(run)
+				reply(w, http.StatusOK, checkRunJSON(*run))
+				return
+			}
+		}
+	}
+	notFound(w)
+}
+
+type checkRunRequest struct {
+	Name       string `json:"name"`
+	HeadSHA    string `json:"head_sha"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	Output     *struct {
+		Title       string            `json:"title"`
+		Summary     string            `json:"summary"`
+		Text        string            `json:"text"`
+		Annotations []json.RawMessage `json:"annotations"`
+	} `json:"output"`
+}
+
+// apply changes run like GitHub does: fields that aren't sent stay, and a conclusion completes it.
+func (in checkRunRequest) apply(run *CheckRun) {
+	run.Name = cmp.Or(in.Name, run.Name)
+	run.Status = cmp.Or(in.Status, run.Status)
+	if in.Conclusion != "" {
+		run.Status, run.Conclusion = "completed", in.Conclusion
+	}
+	if in.Output != nil {
+		run.Title, run.Summary, run.Text = in.Output.Title, in.Output.Summary, in.Output.Text
+		run.Annotations += len(in.Output.Annotations)
+	}
 }
 
 // replyChecks replies with the page that r asks for of the checks on its commit, in the field key.
@@ -707,6 +804,9 @@ func (g *GitHub) addIssue(issue Issue) *Issue {
 	issue.Number = cmp.Or(issue.Number, g.lastIssue+1)
 	issue.State = cmp.Or(issue.State, "open")
 	g.lastIssue = max(g.lastIssue, issue.Number)
+	for _, run := range issue.CheckRuns {
+		g.lastCheckID = max(g.lastCheckID, run.ID)
+	}
 	g.issues[issue.Number] = &issue
 	g.addLabels(issue.Labels)
 	return &issue
@@ -865,6 +965,7 @@ func checkSuiteJSON(suite CheckSuite) object {
 
 func checkRunJSON(run CheckRun) object {
 	out := object{
+		"id":         run.ID,
 		"app":        object{"slug": run.App},
 		"name":       run.Name,
 		"status":     run.Status,
@@ -901,6 +1002,7 @@ func copyIssue(issue *Issue) Issue {
 	out.Commits = slices.Clone(issue.Commits)
 	out.CheckSuites = slices.Clone(issue.CheckSuites)
 	out.CheckRuns = slices.Clone(issue.CheckRuns)
+	out.Files = slices.Clone(issue.Files)
 	out.ReviewThreads = slices.Clone(issue.ReviewThreads)
 	return out
 }

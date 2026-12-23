@@ -64,4 +64,6 @@ type End struct {
 	GuestToken string
 	// ExitCode is the agent's. It can be anything when Result is Succeeded, and says nothing when it's NotStarted.
 	ExitCode int
+	// TimedOut is set when Result is Failed because the run reached its ttl.
+	TimedOut bool
 }

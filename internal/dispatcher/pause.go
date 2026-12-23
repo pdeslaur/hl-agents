@@ -50,7 +50,7 @@ func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, 
 	// A run that has a saved file isn't over while hl-agentd is stopping: its
 	// next start cleans up.
 	if p.saved == nil || !s.stopping() {
-		s.afterRun(ctx, p, reconcile.NotStarted, exitCode)
+		s.afterRun(ctx, p, reconcile.End{Result: reconcile.NotStarted, ExitCode: exitCode})
 	}
 	s.finish(ctx, p, "failed", exitCode, err)
 	log := clog.FromContext(ctx)
