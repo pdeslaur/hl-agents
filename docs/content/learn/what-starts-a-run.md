@@ -25,7 +25,7 @@ agents: "deps": {
 | Way | How you start it | Uses `prompt` | Uses `trigger` |
 |---|---|---|---|
 | By hand | [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) or [`POST /runs`]({{< relref "/reference/http-api#post-runs" >}}) | No | No |
-| Interactive session | [`hl agent run`]({{< relref "/guides/interactive-runs" >}}) | No | No |
+| Interactive session | [`hl agent run`]({{< relref "/guides/give-agents-work/interactive-runs" >}}) | No | No |
 | Schedule | [`schedule`]({{< relref "/reference/agent#agent" >}}) on the agent | Yes | If set |
 | Manual sweep | [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) or [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) | Yes | If set |
 
@@ -41,8 +41,8 @@ agents: "deps": {
 
 ## When a schedule skips a run
 
-A schedule skips a run when the agent is already running, paused or over its limits, or when its `trigger` finds no actionable work. `hl-agentd` logs the reason and tries again at the next interval; see [Why didn't my agent run?]({{< relref "/guides/why-didnt-my-agent-run" >}}) for every skip reason and log message.
+A schedule skips a run when the agent is already running, paused or over its limits, or when its `trigger` finds no actionable work. `hl-agentd` logs the reason and tries again at the next interval; see [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) for every skip reason and log message.
 
-**A hung agent holds back its schedule until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).** `hl-agentd` then ends the run, so the schedule can start another one. To end it sooner, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).
+**A hung agent holds back its schedule until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).** `hl-agentd` then ends the run, so the schedule can start another one. To end it sooner, see [Stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}).
 
-Next, read [What limits a run]({{< relref "/learn/what-limits-a-run" >}}), or follow [Run on a schedule]({{< relref "/guides/run-on-a-schedule" >}}) to put an agent on a schedule.
+Next, read [What limits a run]({{< relref "/learn/what-limits-a-run" >}}), or follow [Run on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}) to put an agent on a schedule.

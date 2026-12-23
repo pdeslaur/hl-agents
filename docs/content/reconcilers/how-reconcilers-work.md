@@ -42,7 +42,7 @@ At each [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) interv
 
 **`prompt` is required when `trigger` is set.** `hl-agentd` renders it as a Go template with the work item's fields and passes it as the last argument to `command`.
 
-**GitHub access uses `stsIdentity`.** With [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}), `hl-agentd` mints a token to poll GitHub and another for the run; the trust policy must allow both. Without it, sweeps only work on public repositories with GitHub's unauthenticated rate limit, and the run gets no token.
+**GitHub access uses `stsIdentity`.** With [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}), `hl-agentd` mints a token to poll GitHub and another for the run; the trust policy must allow both. Without it, sweeps only work on public repositories with GitHub's unauthenticated rate limit, and the run gets no token.
 
 ## Sweep now
 
@@ -52,8 +52,8 @@ Run a sweep right away with [`hl-agentctl reconcile`]({{< relref "/reference/hl-
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 ```
 
-With `-async`, the command returns once a run starts. Without it, it waits for the run to finish, and interrupting it has the same effect as [interrupting `run`]({{< relref "/guides/stop-a-stuck-agent#what-else-to-watch-for" >}}).
+With `-async`, the command returns once a run starts. Without it, it waits for the run to finish, and interrupting it has the same effect as [interrupting `run`]({{< relref "/guides/fix-problems/stop-a-stuck-agent#what-else-to-watch-for" >}}).
 
 **`reconcile` doesn't need a `schedule`.** An agent with a `trigger` and no `schedule` only sweeps when you run this command. Without a `trigger`, `reconcile` always starts a run using `prompt` if set.
 
-**`no actionable work` doesn't always mean an empty queue.** `hl-agentctl reconcile` prints it (and [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) returns `204`) when nothing matches, when the agent is already running, or when one repository failed while another succeeded. See [Why didn't my agent run?]({{< relref "/guides/why-didnt-my-agent-run" >}}) to diagnose skipped runs and work items.
+**`no actionable work` doesn't always mean an empty queue.** `hl-agentctl reconcile` prints it (and [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) returns `204`) when nothing matches, when the agent is already running, or when one repository failed while another succeeded. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) to diagnose skipped runs and work items.

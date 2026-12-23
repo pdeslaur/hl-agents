@@ -1,6 +1,8 @@
 ---
 title: Why didn't my agent run?
-weight: 11
+weight: 1
+aliases:
+  - /guides/why-didnt-my-agent-run/
 ---
 
 Find out why an agent didn't start on a schedule, skipped a work item or returned `no actionable work`. This guide assumes [What starts a run]({{< relref "/learn/what-starts-a-run" >}}) and [What limits a run]({{< relref "/learn/what-limits-a-run" >}}).
@@ -22,8 +24,8 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 
 | You see | Why | What to do |
 |---|---|---|
-| `skipping scheduled run: agent already running` | Another run of the agent is in progress, including one started by hand. While a scheduled run is going, its loop waits and logs nothing. | Wait for it to finish, or [stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}). |
-| `skipping scheduled run: agent paused` | Earlier runs failed before the agent started; `reason` has the last error. | Fix the setup (such as [GitHub token minting]({{< relref "/guides/let-an-agent-push#if-minting-fails" >}})), then run `hl-agentctl reconcile` or `hl-agentctl run` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), or wait until `until`. |
+| `skipping scheduled run: agent already running` | Another run of the agent is in progress, including one started by hand. While a scheduled run is going, its loop waits and logs nothing. | Wait for it to finish, or [stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}). |
+| `skipping scheduled run: agent paused` | Earlier runs failed before the agent started; `reason` has the last error. | Fix the setup (such as [GitHub token minting]({{< relref "/guides/configure-agents/let-an-agent-push#if-minting-fails" >}})), then run `hl-agentctl reconcile` or `hl-agentctl run` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), or wait until `until`. |
 | `skipping scheduled run: daily quota reached` (or `daily quota exceeded`) | The agent used its [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). | Wait until midnight UTC, or raise `dailyCap`. |
 | `skipping scheduled run` with `reason` starting with `usage limit reached` | Every model subscription that the agent can use reached its [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). | Wait for a plan's window to reset, or raise `maxPercent`. |
 | `scheduled sweep found no actionable work` (or `no actionable work`) | Nothing matched `trigger`, the agent is already running, or one repository failed while another succeeded. | Check the log for `mint token failed`, `poll failed`, `get repo failed` or `list tree failed` warnings, and check the work item table below. |
@@ -47,4 +49,4 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 | No log entry (GitHub pull requests) | Filters didn't match, it is from a fork, it is assigned, it reached `maxCommits`, CI is pending, mergeability is unknown or there are no findings. | Check [What it skips]({{< relref "/reconcilers/github-pull-requests#what-it-skips" >}}) on GitHub pull requests. |
 | No log entry (Repository paths) | The folder hasn't changed since its last completed audit. | Check [What it skips]({{< relref "/reconcilers/repository-paths#what-it-skips" >}}) on Repository paths. |
 
-**If a run started and failed**, check `ERROR` in [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) or see [Read a past run]({{< relref "/guides/read-a-past-run" >}}).
+**If a run started and failed**, check `ERROR` in [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) or see [Read a past run]({{< relref "/guides/fix-problems/read-a-past-run" >}}).

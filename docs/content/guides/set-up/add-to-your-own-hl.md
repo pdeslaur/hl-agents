@@ -1,9 +1,11 @@
 ---
 title: Add it to your own hl
 weight: 2
+aliases:
+  - /guides/add-to-your-own-hl/
 ---
 
-Add the `agents.fleet` module and its on-host binaries to a custom `hl` binary you already build. If you don't maintain your own `hl`, follow [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}) instead.
+Add the `agents.fleet` module and its on-host binaries to a custom `hl` binary you already build. If you don't maintain your own `hl`, follow [Install hl-agents]({{< relref "/guides/set-up/install-hl-agents" >}}) instead.
 
 ## Add the module
 

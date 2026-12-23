@@ -1,7 +1,8 @@
 ---
 title: Add skills
-weight: 6
+weight: 3
 aliases:
+  - /guides/add-skills/
   - /guides/skills/
 ---
 
@@ -86,7 +87,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}).
 
    This gives the agent every skill in `skills/`. To give it only one, narrow the glob, such as `skills/issue-format/*`.
 
-   For `agy`, set `cli: "agy"` and `command: ["agy", "-p"]`, and change `image` and `oauth` as in [Use agy]({{< relref "/guides/use-agy" >}}). `skills` stays the same.
+   For `agy`, set `cli: "agy"` and `command: ["agy", "-p"]`, and change `image` and `oauth` as in [Use agy]({{< relref "/guides/configure-agents/use-agy" >}}). `skills` stays the same.
 
 3. Check the spec and apply the host:
 
@@ -101,7 +102,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}).
    sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issue-triage
    ```
 
-5. When the command returns, [open the run's session in Rex]({{< relref "/guides/watch-runs-in-rex" >}}). The agent's answer names `issue-format`, and its draft ends with a "Done when" checklist.
+5. When the command returns, [open the run's session in Rex]({{< relref "/guides/set-up/watch-runs-in-rex" >}}). The agent's answer names `issue-format`, and its draft ends with a "Done when" checklist.
 
 ## Where the agent finds its skills
 

@@ -60,11 +60,11 @@ The settings for a host. All of them are optional.
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
 | `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents |
-| `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/read-a-past-run" >}}), counted from when the run started. |
+| `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}), counted from when the run started. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
 
-**`hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl check` succeeds but `hl` doesn't install them. See [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
+**`hl-agentd` and `hl-agentctl` come from your `hl` binary.** If it doesn't include them, `hl check` succeeds but `hl` doesn't install them. See [Install hl-agents]({{< relref "/guides/set-up/install-hl-agents" >}}).
 
 **Some commands depend on `user`, `uid` and `home`.** The examples in these docs use the defaults. If you change `home`, also [tell `hl-agentctl` where the socket is]({{< relref "/reference/hl-agentctl#global-option" >}}).
 
@@ -113,7 +113,7 @@ sources: github: {
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `observerIdentity` | string, not the same as any agent's `stsIdentity` | None | The name of the octo-sts [trust policy]({{< relref "/guides/let-an-agent-push#turn-on-tokens" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
+| `observerIdentity` | string, not the same as any agent's `stsIdentity` | None | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#turn-on-tokens" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
 | `pollInterval` | string, a Go duration above zero | None | The time between polls, such as `"2m"` |
 
 **These settings don't change how agents poll.** Each agent with a [`trigger`]({{< relref "/reference/triggers" >}}) polls on its own `schedule`, with its own [`stsIdentity`]({{< relref "/reference/agent#agent" >}}).

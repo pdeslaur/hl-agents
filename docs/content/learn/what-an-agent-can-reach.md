@@ -23,7 +23,7 @@ repositories:
   - app
 ```
 
-See [Let an agent push]({{< relref "/guides/let-an-agent-push#turn-on-tokens" >}}) for how to set this up. Once a run has a token from this policy, the boundary around it works like this:
+See [Let an agent push]({{< relref "/guides/configure-agents/let-an-agent-push#turn-on-tokens" >}}) for how to set this up. Once a run has a token from this policy, the boundary around it works like this:
 
 **The microVM isolates the host, not its own mounts.** Each run executes in its own rootless [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}) with a fresh clone at `/work`. Host files, the SPIRE socket, the `hl-agentd` and Rex sockets, and other runs' transcripts stay outside. Any credential file you mount with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}) is read only, so the agent can't edit it, but it can still read it.
 
@@ -38,6 +38,6 @@ See [Let an agent push]({{< relref "/guides/let-an-agent-push#turn-on-tokens" >}
 3. Protect your default branch, and review each pull request before you merge it.
 4. Only label issues from people you trust.
 5. Keep [`dailyCap`]({{< relref "/reference/agent#agent" >}}) low until you know how the agent behaves.
-6. Set [`allowHosts`]({{< relref "/guides/limit-network-access" >}}) to catch mistakes, not to contain hostile code.
+6. Set [`allowHosts`]({{< relref "/guides/configure-agents/limit-network-access" >}}) to catch mistakes, not to contain hostile code.
 
 For the full access table, blocked address ranges and every limit of the isolation, see [Security limits]({{< relref "/reference/security-limits" >}}).

@@ -48,17 +48,17 @@ By default, there is no [`usageLimit`]({{< relref "/reference/agent#usagelimit" 
 
 **An agent with several [`clis`]({{< relref "/reference/agent#agent" >}}) runs on the first one under its limit.** `hl-agentd` checks them in order before each run, so the agent goes back to the first once it has room. If none has, the run is refused. Only a usage limit makes it try the next CLI: a run that fails for another reason doesn't.
 
-**Two kinds of run don't switch to another `cli`.** A run with its own command only tries the first entry. A resumed [interactive run]({{< relref "/guides/interactive-runs" >}}) keeps the `cli` it started with, because another can't read its conversation.
+**Two kinds of run don't switch to another `cli`.** A run with its own command only tries the first entry. A resumed [interactive run]({{< relref "/guides/give-agents-work/interactive-runs" >}}) keeps the `cli` it started with, because another can't read its conversation.
 
 **The limit rises as each reset gets closer.** What you keep (`100 - maxPercent`) shrinks evenly across each window, because anything left at the reset is lost. With `maxPercent: 60`, agents can use 60% of a 5-hour limit right after it resets, 80% halfway through and up to 95% near the end (unless `maxPercent` is higher). A run already in progress isn't stopped.
 
-See [Keep part of your subscription]({{< relref "/guides/keep-part-of-your-subscription" >}}) to set up a Claude or Google usage limit.
+See [Keep part of your subscription]({{< relref "/guides/configure-agents/keep-part-of-your-subscription" >}}) to set up a Claude or Google usage limit.
 
 ## Time limit
 
-By default, [`ttl`]({{< relref "/reference/agent#agent" >}}) is `"30m"`. The timer starts when the Rex tab opens, so it includes pulling the image. When `ttl` is reached, `hl-agentd` marks the run `failed` with exit code 1 and deletes the clone (except for [interactive runs]({{< relref "/guides/interactive-runs" >}})).
+By default, [`ttl`]({{< relref "/reference/agent#agent" >}}) is `"30m"`. The timer starts when the Rex tab opens, so it includes pulling the image. When `ttl` is reached, `hl-agentd` marks the run `failed` with exit code 1 and deletes the clone (except for [interactive runs]({{< relref "/guides/give-agents-work/interactive-runs" >}})).
 
-**`ttl` always ends the run.** `hl-agentd` closes the run's Rex tab and removes the microVM, whatever [`keepOpen`]({{< relref "/reference/agent#agent" >}}) says, so the tab's output is gone. The [transcript]({{< relref "/guides/read-a-past-run" >}}) is kept.
+**`ttl` always ends the run.** `hl-agentd` closes the run's Rex tab and removes the microVM, whatever [`keepOpen`]({{< relref "/reference/agent#agent" >}}) says, so the tab's output is gone. The [transcript]({{< relref "/guides/fix-problems/read-a-past-run" >}}) is kept.
 
 ## Pause
 
