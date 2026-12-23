@@ -10,6 +10,8 @@ The repository paths reconciler picks one folder that changed since its last aud
 This agent audits one changed folder under `internal/` or `cmd/` every 6 hours and reconciles its findings into GitHub issues:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "code-audit": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"

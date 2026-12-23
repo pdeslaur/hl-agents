@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"text/template"
-	"time"
 )
 
 // The same patterns as in fleet.cue, and as #Image in hl's schema.
@@ -57,18 +56,12 @@ func (s *Sources) CheckAgent(name string, a Agent) error {
 	return nil
 }
 
-func (s *Sources) checkPollInterval() error {
-	if s == nil || s.GitHub == nil || s.GitHub.PollInterval == "" {
+// checkTrigger is separate from CheckAgent, which hl-agentd also calls for runs that don't need the observerIdentity.
+func (s *Sources) checkTrigger(name string, a Agent) error {
+	if a.Trigger == nil || s != nil && s.GitHub != nil && s.GitHub.ObserverIdentity != "" {
 		return nil
 	}
-	d, err := time.ParseDuration(s.GitHub.PollInterval)
-	if err != nil {
-		return fmt.Errorf("sources.github.pollInterval %q isn't a duration such as 2m", s.GitHub.PollInterval)
-	}
-	if d <= 0 {
-		return fmt.Errorf("sources.github.pollInterval %q must be above zero", s.GitHub.PollInterval)
-	}
-	return nil
+	return fmt.Errorf("agent %q: trigger needs the fleet's sources.github.observerIdentity, the name of a read-only trust policy: add sources: github: observerIdentity: \"hl-agents-reader\"", name)
 }
 
 // checkLimits rejects settings of a itself that are outside the limits in fleet.cue.

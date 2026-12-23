@@ -8,6 +8,8 @@ An agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) is a Go [text/tem
 This prompt uses two variables that every prompt has and three that the GitHub issues reconciler sets:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "issues": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"

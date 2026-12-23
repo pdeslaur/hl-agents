@@ -371,6 +371,7 @@ func checkPathPatterns(trigger string, patterns []string) error {
 // GitHubSource mirrors #GitHubSource in fleet.cue.
 type GitHubSource struct {
 	// ObserverIdentity is the octo-sts identity to poll GitHub with for all agents. Its token stays on the host.
+	// A fleet that has an agent with a trigger needs it.
 	ObserverIdentity string `json:"observerIdentity,omitempty"`
 	// PollInterval is the time between polls, a Go duration.
 	PollInterval string `json:"pollInterval,omitempty"`
@@ -379,6 +380,23 @@ type GitHubSource struct {
 // Sources mirrors #Sources in fleet.cue.
 type Sources struct {
 	GitHub *GitHubSource `json:"github,omitempty"`
+}
+
+const defaultPollInterval = 2 * time.Minute
+
+// GitHubPollInterval returns the time between polls of GitHub.
+func (s *Sources) GitHubPollInterval() (time.Duration, error) {
+	if s == nil || s.GitHub == nil || s.GitHub.PollInterval == "" {
+		return defaultPollInterval, nil
+	}
+	d, err := time.ParseDuration(s.GitHub.PollInterval)
+	if err != nil {
+		return 0, fmt.Errorf("sources.github.pollInterval %q isn't a duration such as 2m", s.GitHub.PollInterval)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("sources.github.pollInterval %q must be above zero", s.GitHub.PollInterval)
+	}
+	return d, nil
 }
 
 // Fleet mirrors #Fleet in fleet.cue.

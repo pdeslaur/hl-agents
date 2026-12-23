@@ -228,12 +228,13 @@ import "github.com/pdeslaur/hl/schema"
 
 // #GitHubSource configures polling GitHub once for all agents.
 #GitHubSource: {
-	// Optional octo-sts trust policy identity to poll GitHub with. Its token
-	// stays on the host. It must differ from every agent's stsIdentity, and its
-	// policy needs issues: read, pull_requests: read and contents: read.
+	// octo-sts trust policy identity to poll GitHub with. Required when an agent
+	// of the fleet has a trigger. Its token stays on the host. It must differ from
+	// every agent's stsIdentity, and its policy needs issues: read,
+	// pull_requests: read and contents: read.
 	observerIdentity?: string & != ""
-	// Optional time between polls, as a Go duration above zero.
-	pollInterval?: string & != ""
+	// Time between polls, as a Go duration above zero.
+	pollInterval: *"2m" | (string & != "")
 }
 
 // #Sources configures the places that agents' work comes from.
@@ -273,7 +274,8 @@ import "github.com/pdeslaur/hl/schema"
 	// Days to keep each run's transcripts, counted from the run's start.
 	transcriptRetentionDays: *90 | (int & >=1)
 
-	// Optional settings of each source of work, shared by all agents.
+	// Settings of each source of work, shared by all agents. An agent with a
+	// trigger needs github.observerIdentity.
 	sources?: #Sources
 
 	agents: [Name=string]: #Agent

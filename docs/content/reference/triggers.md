@@ -8,6 +8,8 @@ An agent's `trigger` selects the [reconciler]({{< relref "/reconcilers/how-recon
 This agent works on open issues labeled `agent`, except those that are also labeled `needs-human`:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "issues": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"
@@ -133,6 +135,8 @@ Which open pull requests in the agent's `repos` to review. `hl-agentd` shows eac
 This agent reviews pull requests from `agent/` branches, except those labeled `skip-review`:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "reviewer": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"

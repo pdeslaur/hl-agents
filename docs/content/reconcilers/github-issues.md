@@ -10,6 +10,8 @@ The GitHub issues reconciler picks open issues that match your filters, one at a
 This agent checks `example/app` every 15 minutes for open issues labeled `agent`:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "issues": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"
