@@ -35,7 +35,7 @@ sudo -u agents ls /var/lib/hl-agents/state/transcripts/issue-worker/issue-18_202
 
 **A run that fails before its microVM starts has an empty folder.** Read `error` in the run record (or `ERROR` in `hl-agentctl runs`) to see why, such as a failed clone or [token minting error]({{< relref "/guides/configure-agents/let-an-agent-push#if-minting-fails" >}}).
 
-**`hl-agentd` keeps run records in memory.** After a restart, `GET /runs` no longer lists runs that had ended, but their transcript folders stay on disk; find them by agent, label and start time. The runs of an issue stay in [`GET /groups/{key}`]({{< relref "/reference/http-api#get-groupskey" >}}) until its session [closes by itself]({{< relref "/learn/how-a-run-works#session" >}}).
+**`hl-agentd` keeps run records in memory.** After a restart, `GET /runs` no longer lists runs that had ended, but their transcript folders stay on disk; find them by agent, label and start time. The runs of an issue stay in [`GET /groups/{key}`]({{< relref "/reference/http-api#get-groupskey" >}}) until its session [closes by itself]({{< relref "/reference/agent#when-a-shared-session-closes" >}}).
 
 **Only what the agent writes to `transcriptPath` is kept.** By default, `hl-agentd` mounts `/root/.claude/projects` for Claude Code and `/root/.gemini/antigravity-cli/brain` for `agy`; change it with [`transcriptPath`]({{< relref "/reference/agent#cli" >}}). The clone at `/work` and the rest of the microVM are deleted when the run ends.
 

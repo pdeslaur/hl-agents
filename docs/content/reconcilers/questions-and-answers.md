@@ -58,7 +58,7 @@ Questions are off by default. They work with Claude Code and `agy`.
 
 ## What a question looks like
 
-`hl-agentd` gives the agent an [`ask_question`]({{< relref "/reference/guest-files-and-variables#ask_question" >}}) tool and adds instructions to its prompt, so your prompt doesn't need to explain questions. When the agent asks, `hl-agentd` posts a comment on the issue, [closes the tab]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}), and skips the issue on later sweeps:
+`hl-agentd` gives the agent an [`ask_question`]({{< relref "/reference/guest-files-and-variables#ask_question" >}}) tool and adds instructions to its prompt, so your prompt doesn't need to explain questions. When the agent asks, `hl-agentd` posts a comment on the issue, [closes the tab]({{< relref "/reference/agent#when-a-tab-closes" >}}), and skips the issue on later sweeps:
 
 ```markdown
 **The `issues` agent has a question about this issue.** A collaborator can answer it with a comment that starts with `/answer`, followed by the answer. The agent won't work on this issue until then.

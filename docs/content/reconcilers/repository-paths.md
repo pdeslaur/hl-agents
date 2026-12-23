@@ -60,7 +60,7 @@ agents: "code-audit": {
 
 ## After the run
 
-**An audit counts as completed once the run succeeds and its findings are filed.** A run succeeds when the agent exits with `0` or `hl-agentd` [closes its tab once it has finished]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}). Without `issuesIdentity`, `hl-agentd` records the audit right away and files nothing. If the run fails, existing issues stay untouched and the folder stays eligible for retry.
+**An audit counts as completed once the run succeeds and its findings are filed.** A run succeeds when the agent exits with `0` or `hl-agentd` [closes its tab once it has finished]({{< relref "/reference/agent#when-a-tab-closes" >}}). Without `issuesIdentity`, `hl-agentd` records the audit right away and files nothing. If the run fails, existing issues stay untouched and the folder stays eligible for retry.
 
 **Missing or invalid findings trigger a retry.** With `issuesIdentity`, if the run succeeds but `findings.json` is missing or fails validation, `hl-agentd` logs a warning, leaves existing issues untouched and doesn't record the audit, so a later sweep tries the folder again. The run itself still shows as `succeeded`.
 

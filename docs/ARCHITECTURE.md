@@ -37,7 +37,7 @@ flowchart TD
 - **Runs outlive `hl-agentd`.** Each run is saved on disk, with the state of its hooks. After a restart, `hl-agentd` restores the hooks and goes on waiting, or cleans up.
 - **The host doesn't trust the guest.** A tool or CLI in the microVM hands over its result as a file, and the host checks it before it acts on it.
 
-For the exact rules, see [How a run works](content/learn/how-a-run-works.md), [What limits a run](content/learn/what-limits-a-run.md) and [How reconcilers work](content/reconcilers/how-reconcilers-work.md). [ADR-001](decisions/0001-workqueue-and-shared-discovery.md) proposes another way to find work. This page describes the code as it is.
+For the exact rules, see [Agent](content/reference/agent.md#labels-clones-and-branches), [What limits a run](content/learn/what-limits-a-run.md) and [How reconcilers work](content/reconcilers/how-reconcilers-work.md). [ADR-001](decisions/0001-workqueue-and-shared-discovery.md) proposes another way to find work. This page describes the code as it is.
 
 ## Change a trigger
 
