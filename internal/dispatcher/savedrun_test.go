@@ -367,9 +367,7 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 		f.t.Fatal(err)
 	}
 	synctest.Wait()
-	s.mu.Lock()
-	rec := *s.runs[len(s.runs)-1]
-	s.mu.Unlock()
+	rec := s.runs.list()[0]
 	if rec.SessionID == "" {
 		f.t.Fatalf("run didn't start: status %s, error %q", rec.Status, rec.Error)
 	}
@@ -763,7 +761,7 @@ func TestKeepOpen(t *testing.T) {
 			time.Sleep(5 * time.Minute)
 			synctest.Wait()
 			f.host.check(t, 2, 1)
-			if !s.isRunning("claude") {
+			if !s.runs.isRunning("claude") {
 				t.Error("the next run ended with the last session")
 			}
 			f.exit(2, 0)
@@ -795,7 +793,7 @@ func TestKeepOpen(t *testing.T) {
 			stop()
 			time.Sleep(4 * time.Minute)
 			s, _, _ := f.start()
-			if s.held("claude", "issue-7") || s.isRunning("claude") {
+			if s.held("claude", "issue-7") || s.runs.isRunning("claude") {
 				t.Error("the finished run holds up the next one")
 			}
 			time.Sleep(6*time.Minute - time.Second)
@@ -1003,7 +1001,7 @@ func TestCleanUpUnreadable(t *testing.T) {
 			if !s.held("claude", "issue-7") {
 				t.Error("an issue whose agent may still be working isn't held")
 			}
-			if got := s.running["claude"]; got != 1 {
+			if got := s.runs.running["claude"]; got != 1 {
 				t.Errorf("%d runs picked up, want the one that can be read", got)
 			}
 		}
@@ -1070,12 +1068,11 @@ func TestCleanUpRexUnavailable(t *testing.T) {
 // record returns the only run that s knows.
 func (f *restartFixture) record(s *Server) RunRecord {
 	f.t.Helper()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.runs) != 1 {
-		f.t.Fatalf("%d runs, want 1", len(s.runs))
+	runs := s.runs.list()
+	if len(runs) != 1 {
+		f.t.Fatalf("%d runs, want 1", len(runs))
 	}
-	return *s.runs[0]
+	return runs[0]
 }
 
 // openedAgo makes the saved run's session as old as age.
@@ -1526,7 +1523,7 @@ func TestPickUpOutdatedAgent(t *testing.T) {
 
 		f.outdated = true
 		s, ctx, _ = f.start()
-		if !s.isRunning("claude") {
+		if !s.runs.isRunning("claude") {
 			t.Error("run not picked up")
 		}
 		if _, err := s.Dispatch(ctx, DispatchRequest{Agent: "claude"}); !errors.Is(err, errUnknownAgent) {
@@ -1555,7 +1552,7 @@ func TestPickUpOnceRexAnswers(t *testing.T) {
 
 		f.host.set(func() { f.host.failLs = false })
 		s.checkRuns(ctx)
-		if s.held("claude", "issue-7") || !s.isRunning("claude") {
+		if s.held("claude", "issue-7") || !s.runs.isRunning("claude") {
 			t.Error("run not picked up")
 		}
 		f.host.ended["block:session:1"] <- 0

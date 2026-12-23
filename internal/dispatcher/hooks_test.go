@@ -322,7 +322,7 @@ func TestLastSetupStepFails(t *testing.T) {
 	if _, ok := s.paused("dev"); !ok {
 		t.Error("the agent isn't paused, want it paused after a failed setup")
 	}
-	if s.isRunning("dev") {
+	if s.runs.isRunning("dev") {
 		t.Error("the agent still counts as running")
 	}
 }

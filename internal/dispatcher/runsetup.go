@@ -174,10 +174,7 @@ func (r *runSetup) openInteractiveClone(ctx context.Context) error {
 	}
 	r.workDir = dir
 	r.onCleanUp(func() {
-		s.mu.Lock()
-		started := p.record.SessionID != ""
-		s.mu.Unlock()
-		done(started)
+		done(s.runs.copyOf(p.record).SessionID != "")
 	})
 	return nil
 }
