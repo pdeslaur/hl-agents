@@ -75,16 +75,22 @@ func (c *Client) GetIssue(ctx context.Context, token, repo string, number int) (
 // without pull requests. It reads up to maxIssuePages pages, and logs a warning
 // when there are more.
 func (c *Client) ListOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error) {
-	return c.listOpenIssues(ctx, token, repo, label, "desc")
+	return c.listOpenIssues(ctx, token, repo, label, "desc", maxIssuePages)
 }
 
 // ListOldestOpenIssues is ListOpenIssues with the oldest issues first. An empty
 // label lists all open issues.
 func (c *Client) ListOldestOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error) {
-	return c.listOpenIssues(ctx, token, repo, label, "asc")
+	return c.listOpenIssues(ctx, token, repo, label, "asc", maxIssuePages)
 }
 
-func (c *Client) listOpenIssues(ctx context.Context, token, repo, label, direction string) ([]Issue, error) {
+// ListAllOpenIssues returns every open issue of repo, oldest first and without
+// pull requests. Unlike the other lists, it has no page limit.
+func (c *Client) ListAllOpenIssues(ctx context.Context, token, repo string) ([]Issue, error) {
+	return c.listOpenIssues(ctx, token, repo, "", "asc", noPageLimit)
+}
+
+func (c *Client) listOpenIssues(ctx context.Context, token, repo, label, direction string, maxPages int) ([]Issue, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
 		return nil, fmt.Errorf("list open issues on %s: %w", repo, err)
@@ -93,16 +99,21 @@ func (c *Client) listOpenIssues(ctx context.Context, token, repo, label, directi
 	if label != "" {
 		opts.Labels = []string{label}
 	}
-	items, more, err := readPages(maxIssuePages, func(page gogithub.ListOptions) ([]*gogithub.Issue, *gogithub.Response, error) {
+	items, more, err := readPages(maxPages, func(page gogithub.ListOptions) ([]*gogithub.Issue, *gogithub.Response, error) {
 		opts.ListOptions = page
-		return gh.Issues.ListByRepo(ctx, owner, name, opts)
+		items, resp, err := gh.Issues.ListByRepo(ctx, owner, name, opts)
+		if err == nil {
+			// GitHub refuses page numbers over 100 without this cursor.
+			opts.After = resp.After
+		}
+		return items, resp, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list open issues on %s: %w", repo, err)
 	}
 	if more {
 		clog.FromContext(ctx).Warn("reached issue page limit, the remaining issues are not read",
-			"repo", repo, "label", label, "pages", maxIssuePages, "per_page", perPage)
+			"repo", repo, "label", label, "pages", maxPages, "per_page", perPage)
 	}
 	var out []Issue
 	for _, i := range items {

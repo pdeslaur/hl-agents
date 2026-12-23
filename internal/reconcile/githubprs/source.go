@@ -153,6 +153,20 @@ func (s *Source) workItem(ctx context.Context, repo, token string, c *candidate)
 	}, nil
 }
 
+// Kinds implements reconcile.Matcher.
+func (s *Source) Kinds() reconcile.ItemKinds { return reconcile.ItemKinds{PullRequests: true} }
+
+// Match implements reconcile.Matcher. Lists don't show whether a pull request has a problem or too many commits.
+func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
+	var keys []string
+	for _, pr := range items.PullRequests {
+		if s.Filter.Selects(repo, pr) {
+			keys = append(keys, reconcile.ItemKey(repo, reconcile.PRRunLabel(pr.Number)))
+		}
+	}
+	return keys, nil
+}
+
 // Resolver returns the Resolver for the pull requests in repos. A pull request whose checks are still running, or
 // whose mergeability GitHub is still computing, needs no work yet: look it up again later.
 func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {

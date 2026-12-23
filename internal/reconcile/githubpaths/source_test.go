@@ -264,7 +264,7 @@ func TestSourceTruncatedTree(t *testing.T) {
 	src := &Source{Paths: []string{"internal/*"}, Client: testClient(mux)}
 
 	item, err := src.Next(context.Background(), []string{"o/big"}, nil, nil)
-	if item != nil || !errors.Is(err, ErrTreeTruncated) {
+	if item != nil || !errors.Is(err, reconcile.ErrTreeTruncated) {
 		t.Fatalf("Next() = (%+v, %v), want (nil, ErrTreeTruncated)", item, err)
 	}
 }

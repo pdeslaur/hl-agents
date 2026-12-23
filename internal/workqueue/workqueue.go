@@ -91,6 +91,38 @@ func (q *Queue) Enqueue(key WorkKey, priority int) error {
 	return nil
 }
 
+// Add makes those of keys that aren't in the queue yet ready now, in this order and with
+// priority 0. A key that's waiting, postponed or being processed stays as it is. On an
+// error, the queue is unchanged.
+func (q *Queue) Add(keys []WorkKey) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	now := time.Now().UTC()
+	var added []WorkKey
+	for _, key := range keys {
+		_, waiting := q.waiting[key]
+		_, processing := q.processing[key]
+		if waiting || processing {
+			continue
+		}
+		// A nanosecond apart, because equally old keys have no order.
+		q.waiting[key] = turn{ReadyAt: now.Add(time.Duration(len(added)))}
+		added = append(added, key)
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	if err := q.saveLocked(); err != nil {
+		for _, key := range added {
+			delete(q.waiting, key)
+		}
+		return err
+	}
+	q.wake()
+	return nil
+}
+
 type requeueError struct{ delay time.Duration }
 
 func (e *requeueError) Error() string { return fmt.Sprintf("try again after %s", e.delay) }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -120,7 +121,7 @@ func TestResolveTruncatedTree(t *testing.T) {
 	})
 	src := &Source{Paths: []string{"internal/*"}, Client: testClient(mux)}
 	item, err := src.Resolver([]string{"o/big"}, nil).Resolve(t.Context(), "o/big/"+RunLabel("internal/a"))
-	if item != nil || !errors.Is(err, ErrTreeTruncated) {
+	if item != nil || !errors.Is(err, reconcile.ErrTreeTruncated) {
 		t.Errorf("Resolve() = %+v, %v, want ErrTreeTruncated", item, err)
 	}
 }

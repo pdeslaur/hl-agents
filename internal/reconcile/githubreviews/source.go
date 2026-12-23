@@ -162,6 +162,21 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 	return nil, nil
 }
 
+// Kinds implements reconcile.Matcher.
+func (s *Source) Kinds() reconcile.ItemKinds { return reconcile.ItemKinds{PullRequests: true} }
+
+// Match implements reconcile.Matcher. Lists don't show the changed files, or whether CI passed or a review is done.
+func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
+	var keys []string
+	for _, pr := range items.PullRequests {
+		if !s.Selector.Selects(repo, pr) || s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
+			continue
+		}
+		keys = append(keys, reconcile.ItemKey(repo, runLabel(pr.Number, pr.Head.SHA)))
+	}
+	return keys, nil
+}
+
 // skippedOutput returns why pr isn't reviewed whatever its CI does, or nil when it can be.
 func (s *Source) skippedOutput(ctx context.Context, token, repo string, pr github.PullRequest) (*github.CheckOutput, error) {
 	if label := s.Selector.ExcludedBy(pr); label != "" {

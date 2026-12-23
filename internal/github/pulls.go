@@ -95,6 +95,16 @@ type PullRequestQuery struct {
 // ListPullRequests returns repo's pull requests that match query. It reads up
 // to maxPullRequestPages pages, and logs a warning when there are more.
 func (c *Client) ListPullRequests(ctx context.Context, token, repo string, query PullRequestQuery) ([]PullRequest, error) {
+	return c.listPullRequests(ctx, token, repo, query, maxPullRequestPages)
+}
+
+// ListAllOpenPullRequests returns every open pull request of repo, oldest first.
+// Unlike ListPullRequests, it has no page limit.
+func (c *Client) ListAllOpenPullRequests(ctx context.Context, token, repo string) ([]PullRequest, error) {
+	return c.listPullRequests(ctx, token, repo, PullRequestQuery{State: "open", OldestFirst: true}, noPageLimit)
+}
+
+func (c *Client) listPullRequests(ctx context.Context, token, repo string, query PullRequestQuery, maxPages int) ([]PullRequest, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
 		return nil, fmt.Errorf("list %s pull requests on %s: %w", query.State, repo, err)
@@ -106,7 +116,7 @@ func (c *Client) ListPullRequests(ctx context.Context, token, repo string, query
 	if query.OldestFirst {
 		opts.Direction = "asc"
 	}
-	items, more, err := readPages(maxPullRequestPages, func(page gogithub.ListOptions) ([]*gogithub.PullRequest, *gogithub.Response, error) {
+	items, more, err := readPages(maxPages, func(page gogithub.ListOptions) ([]*gogithub.PullRequest, *gogithub.Response, error) {
 		opts.ListOptions = page
 		return gh.PullRequests.List(ctx, owner, name, opts)
 	})
@@ -115,7 +125,7 @@ func (c *Client) ListPullRequests(ctx context.Context, token, repo string, query
 	}
 	if more {
 		clog.FromContext(ctx).Warn("reached pull request page limit, the remaining pull requests are not read",
-			"repo", repo, "state", query.State, "pages", maxPullRequestPages, "per_page", perPage)
+			"repo", repo, "state", query.State, "pages", maxPages, "per_page", perPage)
 	}
 	var out []PullRequest
 	for _, i := range items {
