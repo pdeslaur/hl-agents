@@ -152,7 +152,7 @@ func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcil
 func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
 	number := IssueOfBranch("agent/" + label)
 	if number == 0 {
-		return nil, fmt.Errorf("%q is not the label of an issue", label)
+		return nil, fmt.Errorf("%q is not the label of an issue: %w", label, reconcile.ErrNotAKey)
 	}
 	if s.questions != nil {
 		// Before the issue is read: an answer changes its body.

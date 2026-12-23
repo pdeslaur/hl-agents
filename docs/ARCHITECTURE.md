@@ -107,7 +107,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`untrusted`](../internal/untrusted) | Reads files from the guest, and makes text safe to put in prompts and on GitHub |
 | [`statefile`](../internal/statefile) | Writes JSON state files atomically |
 | [`discovery`](../internal/discovery) | Reads each repository once for all agents, and queues what their triggers want. Nothing uses it. |
-| [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. Only `discovery` uses it. |
+| [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. `discovery` adds to it and `dispatcher` runs agents on it, but nothing starts either. |
 | [`proxy`](../internal/proxy) | Blocks private addresses, and hosts that an agent may not reach |
 
 ## Glossary

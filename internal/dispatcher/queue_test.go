@@ -1,0 +1,458 @@
+package dispatcher
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/transcript"
+	"github.com/pdeslaur/hl-agents/internal/usage"
+	"github.com/pdeslaur/hl-agents/internal/workqueue"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+// queueFixture runs the agent worker, with a schedule of one hour, on queued
+// issues of a fake GitHub that has issues 1 and 2.
+type queueFixture struct {
+	*Server
+	t     *testing.T
+	gh    *githubtest.GitHub
+	queue *workqueue.Queue
+	path  string
+	began time.Time
+	// runFor is how long each run takes.
+	runFor time.Duration
+
+	mu sync.Mutex
+	// runErr is how each run ends.
+	runErr error
+	// starts has each run's label and when it started. checks counts the
+	// usage checks, which report googlePercent.
+	starts        []string
+	checks        int
+	googlePercent int
+}
+
+// newQueueFixture returns a fixture whose queue doesn't run yet. Call it in a
+// synctest bubble, where midnight UTC is 24 hours away.
+func newQueueFixture(t *testing.T, change func(*fleet.Agent)) *queueFixture {
+	t.Helper()
+	agent := questionAgent()
+	agent.Schedule = "1h"
+	if change != nil {
+		change(&agent)
+	}
+	f := &queueFixture{t: t, gh: githubtest.New(t, qRepo, ""), began: time.Now()}
+	for _, number := range []int{1, 2} {
+		f.gh.AddIssue(githubtest.Issue{Number: number, Title: "Fix it", Labels: []string{"agent"}})
+	}
+	stateDir := t.TempDir()
+	f.Server = newQuestionServer(t, stateDir, agent, f.gh, runnerFunc(f.run))
+	f.path = filepath.Join(stateDir, "workqueue.json")
+	var err error
+	if f.queue, err = workqueue.Open(f.path); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *queueFixture) run(req runner.RunRequest) (runner.RunResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(req.Command) > 0 && req.Command[0] == "sh" {
+		f.checks++
+		m, _ := mountAt(req, usage.GuestDir)
+		report := fmt.Sprintf(`{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":%g,"reset_time":%q}]}]}}}`,
+			1-float64(f.googlePercent)/100, time.Now().Add(7*24*time.Hour).UTC().Format(time.RFC3339))
+		return runner.RunResult{}, os.WriteFile(filepath.Join(m.HostPath, "usage.json"), []byte(report), 0o600)
+	}
+	f.starts = append(f.starts, fmt.Sprintf("%s after %s", req.Label, time.Since(f.began)))
+	err := f.runErr
+	f.mu.Unlock()
+	time.Sleep(f.runFor)
+	f.mu.Lock()
+	return runner.RunResult{SessionID: "s"}, err
+}
+
+// set changes the fixture while its queue runs.
+func (f *queueFixture) set(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
+}
+
+// started returns the runs that started, sorted by label.
+func (f *queueFixture) started() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(slices.Values(f.starts))
+}
+
+func (f *queueFixture) start() {
+	ctx, cancel := context.WithCancel(f.t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.RunQueue(ctx, f.queue)
+	}()
+	f.t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	synctest.Wait()
+}
+
+func queuedIssue(number int) workqueue.WorkKey {
+	return workqueue.WorkKey{Agent: "worker", Source: "github", Key: fmt.Sprintf("%s/issue-%d", qRepo, number)}
+}
+
+// found queues issues as a poll does.
+func (f *queueFixture) found(numbers ...int) {
+	f.t.Helper()
+	var keys []workqueue.WorkKey
+	for _, number := range numbers {
+		keys = append(keys, queuedIssue(number))
+	}
+	if err := f.queue.Add(keys); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// answered queues an issue whose question was just answered.
+func (f *queueFixture) answered(number int) {
+	f.t.Helper()
+	if err := f.queue.Enqueue(queuedIssue(number), 1); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// waitUntil waits until d after the fixture was made.
+func (f *queueFixture) waitUntil(d time.Duration) {
+	time.Sleep(time.Until(f.began.Add(d)))
+	synctest.Wait()
+}
+
+func (f *queueFixture) checkStarts(want ...string) {
+	f.t.Helper()
+	if got := f.started(); !slices.Equal(got, want) {
+		f.t.Errorf("runs started: %q, want %q", got, want)
+	}
+}
+
+func (f *queueFixture) checkRequests(want int) {
+	f.t.Helper()
+	if got := f.gh.Requests(); len(got) != want {
+		f.t.Errorf("%d GitHub requests after %s, want %d: %+v", len(got), time.Since(f.began), want, got)
+	}
+}
+
+func (f *queueFixture) checkQueued(want int) {
+	f.t.Helper()
+	raw, err := os.ReadFile(f.path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var queued []any
+	if err := json.Unmarshal(raw, &queued); err != nil {
+		f.t.Fatal(err)
+	}
+	if len(queued) != want {
+		f.t.Errorf("queue after %s = %s, want %d items", time.Since(f.began), raw, want)
+	}
+}
+
+func TestQueuedWorkWaitsWithoutRequests(t *testing.T) {
+	enqueueAnswer := func(f *queueFixture) { f.answered(1) }
+	enqueueFound := func(f *queueFixture) { f.found(1) }
+	for _, tt := range []struct {
+		name  string
+		setup func(*queueFixture)
+		queue func(*queueFixture)
+		want  time.Duration
+	}{
+		{"paused", func(f *queueFixture) { f.pauses.fail("worker", "no token", time.Now()) }, enqueueAnswer, 10 * time.Minute},
+		{"dailyCap", func(f *queueFixture) {
+			for range 10 {
+				if _, _, err := f.Quotas.TryConsume("worker", 0); err != nil {
+					f.t.Fatal(err)
+				}
+			}
+		}, enqueueAnswer, 24 * time.Hour},
+		{"running", func(f *queueFixture) {
+			rec := &RunRecord{Agent: "worker"}
+			f.runs.start(rec)
+			time.AfterFunc(90*time.Second, func() { f.runs.end(rec) })
+		}, enqueueAnswer, 2 * time.Minute},
+		{"interrupted run", func(f *queueFixture) {
+			container := transcript.ContainerName("worker", transcript.NewRun("", "worker", "issue-1", time.Now()))
+			f.hold(container)
+			time.AfterFunc(90*time.Second, func() {
+				f.Server.mu.Lock()
+				defer f.Server.mu.Unlock()
+				delete(f.heldRuns, container)
+			})
+		}, enqueueAnswer, 2 * time.Minute},
+		{"schedule", func(*queueFixture) {}, enqueueFound, time.Hour},
+		{"nothing", func(*queueFixture) {}, enqueueAnswer, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newQueueFixture(t, nil)
+				tt.setup(f)
+				tt.queue(f)
+				f.start()
+				if tt.want > 0 {
+					f.waitUntil(tt.want - time.Second)
+					f.checkRequests(0)
+					f.checkStarts()
+				}
+				f.waitUntil(tt.want + 12*time.Hour)
+				f.checkStarts(fmt.Sprintf("issue-1 after %s", tt.want))
+				f.checkQueued(0)
+			})
+		})
+	}
+}
+
+func TestRoutineWorkStartsOncePerSchedule(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, nil)
+		f.runFor = 10 * time.Minute
+		f.found(1, 2)
+		f.start()
+
+		// An answer doesn't use up the schedule's turn.
+		f.waitUntil(30 * time.Minute)
+		f.gh.AddIssue(githubtest.Issue{Number: 3, Title: "Answered", Labels: []string{"agent"}})
+		f.answered(3)
+		f.waitUntil(5 * time.Hour)
+
+		starts := f.started()
+		var times []string
+		for _, start := range starts {
+			_, at, _ := strings.Cut(start, " after ")
+			times = append(times, at)
+		}
+		slices.Sort(times)
+		// Issues 1 and 2 can go in either order.
+		if want := []string{"1h0m0s", "2h10m0s", "30m0s"}; !slices.Equal(times, want) || !slices.Contains(starts, "issue-3 after 30m0s") {
+			t.Errorf("runs started: %q, want issue-3 after 30m0s and the others after 1h0m0s and 2h10m0s", starts)
+		}
+	})
+}
+
+func TestRoutineWorkStartsRightAwayWhenScheduleIsDue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, nil)
+		f.start()
+		f.waitUntil(90 * time.Minute)
+		f.found(1)
+		f.waitUntil(2 * time.Hour)
+		f.checkStarts("issue-1 after 1h30m0s")
+	})
+}
+
+func TestUsageLimitIsCheckedOnceForAllItems(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, func(a *fleet.Agent) {
+			a.QuestionIdentity = ""
+			a.CLIs = []fleet.CLI{{Image: "ghcr.io/example/agy", CLI: "agy", Model: "gemini-3-pro", Command: []string{"agy", "-p"},
+				UsageLimit: &fleet.UsageLimit{Plan: usage.PlanGoogle, MaxPercent: 60}}}
+		})
+		f.googlePercent = 90
+		f.answered(1)
+		f.answered(2)
+		f.start()
+		lookup := len(f.gh.Requests())
+		if lookup == 0 {
+			t.Error("no GitHub requests, want a lookup before the usage check")
+		}
+
+		f.waitUntil(time.Hour - time.Second)
+		f.checkRequests(lookup)
+		f.checkStarts()
+		f.set(func() {
+			if f.checks != 1 {
+				t.Errorf("%d usage checks, want 1", f.checks)
+			}
+			f.googlePercent = 10
+		})
+		f.waitUntil(time.Hour + time.Minute)
+		f.checkStarts("issue-1 after 1h0m0s", "issue-2 after 1h0m0s")
+	})
+}
+
+func TestItemWithoutWorkIsDroppedAndLookedUpOncePerSchedule(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, nil)
+		f.gh.AddIssue(githubtest.Issue{Number: 3, Title: "Not for agents"})
+		f.found(3)
+		f.start()
+		f.waitUntil(time.Hour)
+		f.checkQueued(0)
+		lookup := len(f.gh.Requests())
+		if lookup == 0 {
+			t.Error("no GitHub requests, want a lookup")
+		}
+
+		for at := time.Hour + 2*time.Minute; at < 2*time.Hour; at += 2 * time.Minute {
+			f.waitUntil(at)
+			f.found(3)
+		}
+		f.checkRequests(lookup)
+		f.waitUntil(2 * time.Hour)
+		f.checkRequests(2 * lookup)
+		f.checkStarts()
+		f.checkQueued(0)
+	})
+}
+
+func TestQueuedWorkIsDroppedWithoutLookup(t *testing.T) {
+	scheduled := func(change func(*fleet.Agent)) map[string]fleet.Agent {
+		agent := questionAgent()
+		agent.Schedule = "1h"
+		change(&agent)
+		return map[string]fleet.Agent{"worker": agent}
+	}
+	for name, agents := range map[string]map[string]fleet.Agent{
+		"agent removed":      {},
+		"no trigger":         scheduled(func(a *fleet.Agent) { a.Trigger = nil }),
+		"no schedule":        scheduled(func(a *fleet.Agent) { a.Schedule = "" }),
+		"other trigger kind": scheduled(func(a *fleet.Agent) { a.Trigger = &fleet.Trigger{GitHubPRs: &fleet.GitHubPRsTrigger{}} }),
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newQueueFixture(t, nil)
+				f.found(1, 2)
+				f.start()
+				f.checkQueued(2)
+				f.UpdateAgents(t.Context(), agents)
+				f.waitUntil(time.Hour)
+				f.checkQueued(0)
+				f.checkRequests(0)
+				f.checkStarts()
+			})
+		})
+	}
+}
+
+func TestQueuedWorkIsKeptWhenGitHubFails(t *testing.T) {
+	for name, tt := range map[string]struct {
+		queue func(*queueFixture)
+		want  string
+	}{
+		"found":    {func(f *queueFixture) { f.found(1) }, "issue-1 after 2h0m0s"},
+		"answered": {func(f *queueFixture) { f.answered(1) }, "issue-1 after 10m0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newQueueFixture(t, nil)
+				f.gh.Fail(githubtest.Failure{Method: http.MethodGet, Path: qIssuesPath + "1", Times: 1})
+				tt.queue(f)
+				f.start()
+				f.waitUntil(5 * time.Hour)
+				f.checkStarts(tt.want)
+			})
+		})
+	}
+}
+
+func TestAnswerKeepsItsTurnWhenRunNeverStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, nil)
+		f.runErr = runner.ErrNotStarted
+		f.answered(1)
+		f.start()
+		f.set(func() { f.runErr = nil })
+		f.waitUntil(5 * time.Hour)
+		f.checkStarts("issue-1 after 0s", "issue-1 after 10m0s")
+	})
+}
+
+func TestQueuedWorkWaitsForNextDayWithoutAttempts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, func(a *fleet.Agent) { a.DailyAttempts = 1 })
+		f.answered(1)
+		f.start()
+		f.found(1)
+		f.waitUntil(30 * time.Hour)
+		f.checkStarts("issue-1 after 0s", "issue-1 after 24h0m0s")
+	})
+}
+
+func TestAnswerGivesQueuedWorkNewAttempts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, func(a *fleet.Agent) { a.DailyAttempts = 1 })
+		f.gh.AddIssue(githubtest.Issue{Number: qIssue, Title: "Add a flag", Labels: []string{"agent"}})
+		r := &askRunner{ask: "Which flag?"}
+		f.Runner = r
+		f.answered(qIssue)
+		f.start()
+		if posts := questionPosts(f.gh); len(r.runs()) != 1 || len(posts) != 1 {
+			t.Fatalf("%d runs and questions %q, want one each", len(r.runs()), posts)
+		}
+
+		f.waitUntil(time.Minute)
+		r.ask = ""
+		comment(f.gh, "alice", "OWNER", "/answer 1")
+		f.answered(qIssue)
+		f.waitUntil(2 * time.Minute)
+		if got := len(r.runs()); got != 2 {
+			t.Errorf("%d runs after the answer, want 2", got)
+		}
+		if posts := questionPosts(f.gh); len(posts) != 1 {
+			t.Errorf("questions = %q, want one", posts)
+		}
+	})
+}
+
+// slowResolver takes a minute to look up its item. It counts calls to Next.
+type slowResolver struct {
+	item  reconcile.WorkItem
+	nexts int
+}
+
+func (r *slowResolver) Next(context.Context, []string, reconcile.TokenFunc, reconcile.SkipFunc) (*reconcile.WorkItem, error) {
+	r.nexts++
+	return &r.item, nil
+}
+
+func (r *slowResolver) Resolver([]string, reconcile.TokenFunc) reconcile.Resolver { return r }
+
+func (r *slowResolver) Resolve(context.Context, string) (*reconcile.WorkItem, error) {
+	time.Sleep(time.Minute)
+	return &r.item, nil
+}
+
+func TestReconcileWaitsForLookupOfQueuedWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, nil)
+		f.runFor = 10 * time.Minute
+		src := &slowResolver{item: reconcile.WorkItem{Repo: qRepo, Label: "issue-1", Issue: &reconcile.Issue{Number: 1}}}
+		f.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return src, nil }
+		f.answered(1)
+		f.start()
+
+		rec, err := f.Reconcile(t.Context(), "worker", false)
+		if rec != nil || err != nil {
+			t.Errorf("Reconcile() = %+v, %v, want nothing while the queued work runs", rec, err)
+		}
+		if src.nexts != 0 {
+			t.Errorf("looked for other work %d times, want 0", src.nexts)
+		}
+		f.waitUntil(time.Hour)
+		f.checkStarts("issue-1 after 1m0s")
+	})
+}

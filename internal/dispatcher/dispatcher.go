@@ -155,6 +155,8 @@ type Server struct {
 	runs      runHistory
 	pauses    pauses
 	schedules schedules
+	pace      pace
+	lookups   agentLocks
 
 	mu sync.Mutex
 	// schedCtx is done when hl-agentd is stopping, nil before RestoreRuns or
@@ -204,8 +206,10 @@ func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Config.Agents = copied
+	intervals := s.intervalsLocked(ctx)
+	s.pace.update(intervals, s.clock())
 	if s.schedCtx != nil {
-		s.schedules.update(s.schedCtx, s.intervalsLocked(s.schedCtx))
+		s.schedules.update(s.schedCtx, intervals)
 	}
 	clog.FromContext(ctx).Info("reloaded agent config", "agents", len(copied))
 }
@@ -256,18 +260,44 @@ func (s *Server) runScheduled(ctx context.Context, agentName string) {
 	case ctx.Err() != nil:
 		// hl-agentd is stopping: the run isn't over.
 	default:
-		attrs := []any{"agent", agentName, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode}
-		if rec.Error != "" {
-			attrs = append(attrs, "err", rec.Error)
-		}
-		log.Info("scheduled run completed", append(attrs, "cli", rec.CLI)...)
+		logCompleted(ctx, "scheduled run completed", *rec)
 	}
+}
+
+func logCompleted(ctx context.Context, msg string, rec RunRecord) {
+	attrs := []any{"agent", rec.Agent, "label", rec.Label, "repo", rec.Repo, "status", rec.Status, "exit", rec.ExitCode}
+	if rec.Error != "" {
+		attrs = append(attrs, "err", rec.Error)
+	}
+	clog.FromContext(ctx).Info(msg, append(attrs, "cli", rec.CLI)...)
 }
 
 // Reconcile polls an agent's configured work source (such as labeled GitHub
 // issues) and dispatches a microVM run only when actionable work is found.
 // It returns (nil, nil) when no work is pending or the agent is already running.
 func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*RunRecord, error) {
+	p, err := s.prepareNext(ctx, agentName)
+	if p == nil || err != nil {
+		return nil, err
+	}
+	if async {
+		initial := s.runs.copyOf(p.record)
+		go s.execute(ctx, p)
+		return &initial, nil
+	}
+	s.execute(ctx, p)
+	rec := s.runs.copyOf(p.record)
+	return &rec, nil
+}
+
+// prepareNext prepares a run on the agent's next work, or returns nil when
+// there's none or the agent is already running.
+func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRun, error) {
+	unlock, err := s.lookups.lock(ctx, agentName)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	agent, ok := s.agentConfig(agentName)
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, agentName)
@@ -276,23 +306,8 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		return nil, nil
 	}
 
-	dispatch := func(req DispatchRequest) (*RunRecord, error) {
-		if async {
-			rec, err := s.DispatchAsync(ctx, req)
-			if err != nil {
-				return nil, err
-			}
-			return &rec, nil
-		}
-		rec, err := s.Dispatch(ctx, req)
-		if err != nil {
-			return nil, err
-		}
-		return &rec, nil
-	}
-
 	if agent.Trigger == nil {
-		req := DispatchRequest{Agent: agentName, Async: async}
+		req := DispatchRequest{Agent: agentName}
 		if agent.Prompt != "" {
 			label := fmt.Sprintf("%s-%d", agentName, time.Now().Unix())
 			var repo string
@@ -312,13 +327,40 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 			req.Label = label
 			req.prompt = rendered
 		}
-		return dispatch(req)
+		return s.prepare(ctx, req)
 	}
 
+	src, err := s.triggerSource(agentName, agent)
+	if err != nil {
+		return nil, err
+	}
+
+	skip := func(repo, label string) bool {
+		if s.held(agentName, label) {
+			clog.FromContext(ctx).Warn("skipping work item: an interrupted run may still be working on it", "agent", agentName, "repo", repo, "label", label)
+			return true
+		}
+		return s.attemptsUsed(ctx, agentName, agent, repo, label)
+	}
+	item, err := src.Next(ctx, agent.Repos, s.tokenFor(agent), skip)
+	if err != nil {
+		return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
+	}
+	if item == nil {
+		return nil, nil
+	}
+	req, err := itemRequest(agentName, agent, item)
+	if err != nil {
+		return nil, err
+	}
+	return s.prepare(ctx, req)
+}
+
+// triggerSource returns the source of an agent with a trigger.
+func (s *Server) triggerSource(agentName string, agent fleet.Agent) (reconcile.Source, error) {
 	if agent.Prompt == "" {
 		return nil, fmt.Errorf("agent %q sets a trigger but has no prompt template", agentName)
 	}
-
 	resolve := s.SourceFor
 	if resolve == nil {
 		resolve = func(*fleet.Trigger) (reconcile.Source, error) {
@@ -329,29 +371,21 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	if err != nil {
 		return nil, fmt.Errorf("resolve trigger for %q: %w", agentName, err)
 	}
+	return src, nil
+}
 
-	var tokenFor reconcile.TokenFunc
-	if agent.STSIdentity != "" && s.GitHubAuth != nil {
-		tokenFor = func(ctx context.Context, repo string) (string, error) {
-			return s.GitHubAuth.Token(ctx, repo, agent.STSIdentity)
-		}
+// tokenFor mints tokens of agent's stsIdentity. It's nil when there's none.
+func (s *Server) tokenFor(agent fleet.Agent) reconcile.TokenFunc {
+	if agent.STSIdentity == "" || s.GitHubAuth == nil {
+		return nil
 	}
+	return func(ctx context.Context, repo string) (string, error) {
+		return s.GitHubAuth.Token(ctx, repo, agent.STSIdentity)
+	}
+}
 
-	skip := func(repo, label string) bool {
-		if s.held(agentName, label) {
-			clog.FromContext(ctx).Warn("skipping work item: an interrupted run may still be working on it", "agent", agentName, "repo", repo, "label", label)
-			return true
-		}
-		return s.attemptsUsed(ctx, agentName, agent, repo, label)
-	}
-	item, err := src.Next(ctx, agent.Repos, tokenFor, skip)
-	if err != nil {
-		return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
-	}
-	if item == nil {
-		return nil, nil
-	}
-
+// itemRequest returns the request for agentName's run on item.
+func itemRequest(agentName string, agent fleet.Agent, item *reconcile.WorkItem) (DispatchRequest, error) {
 	prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
 		Agent:    agentName,
 		Repo:     item.Repo,
@@ -363,7 +397,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 		Data:     item.Data,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("render prompt for %q: %w", agentName, err)
+		return DispatchRequest{}, fmt.Errorf("render prompt for %q: %w", agentName, err)
 	}
 	var itemURL string
 	var pullRequest int
@@ -373,11 +407,10 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	if item.PR != nil {
 		itemURL, pullRequest = item.PR.HTMLURL, item.PR.Number
 	}
-	return dispatch(DispatchRequest{
+	return DispatchRequest{
 		Agent:  agentName,
 		Repo:   item.Repo,
 		Label:  item.Label,
-		Async:  async,
 		prompt: prompt,
 
 		branch:           item.Branch,
@@ -390,7 +423,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 
 		itemURL:     itemURL,
 		pullRequest: pullRequest,
-	})
+	}, nil
 }
 
 func issueNumber(item *reconcile.WorkItem) int {

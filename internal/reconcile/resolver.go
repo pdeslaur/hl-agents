@@ -2,15 +2,20 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 )
 
+// ErrNotAKey means that a Resolver can't ever look up a key, because it's malformed or of another trigger's kind.
+var ErrNotAKey = errors.New("not a work item key of this trigger")
+
 // Resolver looks up one item of a trigger by its key.
 type Resolver interface {
 	// Resolve checks GitHub again and returns the item that key names, or nil when it no longer needs work. It
-	// returns an error when key is malformed or of another trigger's kind, and when GitHub can't be read.
+	// returns ErrNotAKey when key is malformed or of another trigger's kind, and another error when GitHub can't be
+	// read.
 	//
 	// It doesn't check the item's attempts, or whether an interrupted run still works on it. Check the attempts after
 	// Resolve, because it can reset them.
@@ -26,7 +31,7 @@ func ItemKey(repo, label string) string {
 func ParseItemKey(key string) (repo, label string, err error) {
 	parts := strings.Split(key, "/")
 	if len(parts) != 3 || slices.Contains(parts, "") {
-		return "", "", fmt.Errorf(`work item key %q is not in "owner/name/label" form`, key)
+		return "", "", fmt.Errorf(`work item key %q is not in "owner/name/label" form: %w`, key, ErrNotAKey)
 	}
 	return parts[0] + "/" + parts[1], parts[2], nil
 }

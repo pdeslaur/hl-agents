@@ -54,7 +54,7 @@ func (f *fixture) run() {
 	results := f.results
 	go func() {
 		defer close(starts)
-		f.q.Run(ctx, f.perAgent, func(ctx context.Context, key WorkKey) error {
+		f.q.Run(ctx, f.perAgent, func(ctx context.Context, key WorkKey, _ int) error {
 			name := key.Agent + key.Key
 			starts <- name
 			select {
@@ -288,7 +288,7 @@ func TestRunWaitsForWorkWhenStopped(t *testing.T) {
 			time.Sleep(time.Minute)
 			cancel()
 		}()
-		f.q.Run(ctx, 1, func(ctx context.Context, _ WorkKey) error {
+		f.q.Run(ctx, 1, func(ctx context.Context, _ WorkKey, _ int) error {
 			<-ctx.Done()
 			time.Sleep(time.Second)
 			cleanedUp++
@@ -407,5 +407,27 @@ func TestAddFailedSaveChangesNothing(t *testing.T) {
 		f.checkStarted("a1")
 		f.finish("a1", nil)
 		f.checkStarted()
+	})
+}
+
+func TestRunPassesPriority(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.enqueue("a1", 3)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var got []int
+		go f.q.Run(ctx, 1, func(_ context.Context, _ WorkKey, priority int) error {
+			got = append(got, priority)
+			if len(got) == 1 {
+				return RequeueAfter(time.Hour)
+			}
+			return nil
+		})
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+		if want := []int{3, 3}; !slices.Equal(got, want) {
+			t.Errorf("priorities = %v, want %v, also after the key was postponed", got, want)
+		}
 	})
 }

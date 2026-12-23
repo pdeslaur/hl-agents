@@ -176,7 +176,7 @@ func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcil
 func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
 	number := reconcile.PRNumber(label)
 	if number == 0 {
-		return nil, fmt.Errorf("%q is not the label of a pull request", label)
+		return nil, fmt.Errorf("%q is not the label of a pull request: %w", label, reconcile.ErrNotAKey)
 	}
 	pr, err := s.Client.GetPullRequest(ctx, token, repo, number)
 	if errors.Is(err, github.ErrNotFound) {
