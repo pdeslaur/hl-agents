@@ -10,9 +10,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
-// Pause is set on an agent whose runs failed before it could start working,
-// usually because of a setup problem such as a broken sign-in. Schedules
-// don't start the agent until it's over.
+// Pause is set on an agent whose runs failed before it could start working, usually because of a setup problem such as
+// a broken sign-in. Schedules don't start the agent until it's over.
 type Pause struct {
 	Until  time.Time `json:"until"`
 	Reason string    `json:"reason"`
@@ -21,14 +20,11 @@ type Pause struct {
 }
 
 const (
-	// firstPause is how long the first failure pauses an agent. Each failure
-	// in a row doubles it, up to maxPause.
+	// firstPause is how long the first failure pauses an agent. Each failure in a row doubles it, up to maxPause.
 	firstPause = 10 * time.Minute
 	maxPause   = 2 * time.Hour
 )
 
-// pauseFor returns how long an agent is paused after failures setup failures
-// in a row.
 func pauseFor(failures int) time.Duration {
 	d := firstPause
 	for i := 1; i < failures && d < maxPause; i++ {
@@ -37,15 +33,13 @@ func pauseFor(failures int) time.Duration {
 	return min(d, maxPause)
 }
 
-// pauses knows which agents wait after a run that never started. The zero value
-// has none and is ready to use.
+// pauses knows which agents wait after a run that never started. The zero value has none and is ready to use.
 type pauses struct {
 	mu sync.Mutex
 	// byAgent keeps a pause that's over, so that the next failure doubles it.
 	byAgent map[string]Pause
 }
 
-// fail pauses agent from now, for longer after each failure in a row.
 func (p *pauses) fail(agent, reason string, now time.Time) Pause {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -60,8 +54,7 @@ func (p *pauses) fail(agent, reason string, now time.Time) Pause {
 	return pause
 }
 
-// clear ends agent's pause and forgets its failures. It reports whether there
-// were any.
+// clear ends agent's pause and forgets its failures. It reports whether there were any.
 func (p *pauses) clear(agent string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -70,7 +63,6 @@ func (p *pauses) clear(agent string) bool {
 	return ok
 }
 
-// current returns agent's pause, if it isn't over at now.
 func (p *pauses) current(agent string, now time.Time) (Pause, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -88,12 +80,10 @@ func (s *Server) clock() time.Time {
 	return time.Now()
 }
 
-// setupFailed ends p as failed when its agent never started working. The run
-// doesn't use an attempt on its work item, but it still counts towards
-// dailyCap, and the agent is paused.
+// setupFailed ends p as failed when its agent never started working, and pauses the agent. The run doesn't use an
+// attempt on its work item, but it still counts towards dailyCap.
 func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, err error) {
-	// A run that has a saved file isn't over while hl-agentd is stopping: its
-	// next start cleans up.
+	// A run that has a saved file isn't over while hl-agentd is stopping: its next start cleans up.
 	if p.saved == nil || !s.stopping() {
 		s.afterRun(ctx, p, reconcile.End{Result: reconcile.NotStarted, ExitCode: exitCode})
 	}

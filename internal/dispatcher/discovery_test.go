@@ -57,8 +57,7 @@ func TestAgentsShareOnePoll(t *testing.T) {
 	})
 }
 
-// openQuestion adds issue 3 with an open question of the agent, and returns
-// the function that answers it.
+// openQuestion adds issue 3 with an open question of the agent, and returns the function that answers it.
 func (f *queueFixture) openQuestion() (answer func()) {
 	f.t.Helper()
 	f.gh.AddIssue(githubtest.Issue{Number: 3, Title: "Unclear", Labels: []string{"agent"}})

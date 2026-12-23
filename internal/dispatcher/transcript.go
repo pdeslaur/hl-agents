@@ -10,9 +10,8 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/transcript"
 )
 
-// openTranscripts creates p's transcript folder and returns its mount, or nil
-// when p has none. Call done once the run is over: it sets the folder's mode
-// back to 0700 and lets PruneTranscripts delete it.
+// openTranscripts creates p's transcript folder and returns its mount, or nil when p has none. Call done once the run
+// is over: it sets the folder's mode back to 0700 and lets PruneTranscripts delete it.
 func (s *Server) openTranscripts(ctx context.Context, p *preparedRun) (_ *runner.Mount, done func(), _ error) {
 	if p.transcripts == nil {
 		return nil, func() {}, nil
@@ -63,11 +62,9 @@ func (s *Server) closeTranscripts(ctx context.Context, label, dir string) {
 	}
 }
 
-// transcriptPruneInterval is how often old transcripts are looked for.
 const transcriptPruneInterval = time.Hour
 
-// StartTranscriptPruner deletes old transcripts and unused interactive sessions
-// now and then every hour, until ctx is done.
+// StartTranscriptPruner deletes old transcripts and unused interactive sessions now and then every hour.
 func (s *Server) StartTranscriptPruner(ctx context.Context) {
 	if s.Config.StateDir == "" {
 		return
@@ -87,9 +84,8 @@ func (s *Server) StartTranscriptPruner(ctx context.Context) {
 	}()
 }
 
-// PruneTranscripts deletes the transcripts of runs that started longer ago
-// than the fleet's retention, except those of runs still going and of
-// interactive sessions that can be resumed.
+// PruneTranscripts deletes the transcripts of runs that started longer ago than the fleet's retention, except those of
+// runs still going and of interactive sessions that can be resumed.
 func (s *Server) PruneTranscripts(ctx context.Context, now time.Time) {
 	log := clog.FromContext(ctx)
 	retention := transcript.DefaultRetention

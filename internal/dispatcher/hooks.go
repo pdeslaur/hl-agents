@@ -12,14 +12,12 @@ import (
 // afterTimeout bounds what a trigger does once a run has ended.
 const afterTimeout = time.Minute
 
-// afterRun tells p's trigger that the run ended.
 func (s *Server) afterRun(ctx context.Context, p *preparedRun, end reconcile.End) {
 	end.GuestToken = p.guestToken
 	callAfter(ctx, p.hooks, end)
 }
 
-// callAfter calls hooks.After, also when ctx is already done. Nil hooks are
-// ignored.
+// callAfter calls hooks.After, also when ctx is already done.
 func callAfter(ctx context.Context, hooks reconcile.Hooks, end reconcile.End) {
 	if hooks == nil {
 		return
@@ -29,8 +27,7 @@ func callAfter(ctx context.Context, hooks reconcile.Hooks, end reconcile.End) {
 	hooks.After(ctx, end)
 }
 
-// saveHooks returns a savedWait with only the state of hooks, or nil without
-// hooks.
+// saveHooks returns a savedWait with only the state of hooks, or nil without hooks.
 func saveHooks(hooks reconcile.Hooks) (*savedWait, error) {
 	if hooks == nil {
 		return nil, nil

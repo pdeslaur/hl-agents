@@ -18,7 +18,6 @@ import (
 
 const blockingReview = `{"findings": [{"title": "Race", "body": "Lock it.", "path": "a.go", "line": 2, "blocking": true}]}`
 
-// setReviews has agent review pull requests.
 func setReviews(agent *fleet.Agent) {
 	agent.STSIdentity = "reviewer"
 	agent.QuestionIdentity = ""
@@ -53,7 +52,6 @@ func onlyCheck(t *testing.T, gh *githubtest.GitHub) githubtest.CheckRun {
 	return checks[0]
 }
 
-// checkNoToken fails when the microVM of req can read token.
 func checkNoToken(t *testing.T, req runner.RunRequest, token string) {
 	t.Helper()
 	for k, v := range req.ExtraEnv {

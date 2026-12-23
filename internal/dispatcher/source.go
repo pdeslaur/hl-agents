@@ -45,14 +45,12 @@ func (s *Server) sharedTriggers() *triggers {
 	return t
 }
 
-// triggerRoots returns the folders that hold each run's temporary folders from
-// its trigger, for every trigger there is.
+// triggerRoots returns the folders that hold each run's temporary folders from its trigger, for every trigger there is.
 func triggerRoots(stateDir string) []string {
 	return []string{githubpaths.FindingsRoot(stateDir), githubissues.RunsRoot(stateDir), githubreviews.ReviewsRoot(stateDir)}
 }
 
-// hooksFrom restores the hooks of the trigger that saved state, which the agent
-// may no longer have. It returns nil when no trigger did.
+// hooksFrom restores the hooks of the trigger that saved state, which the agent may no longer have, or returns nil.
 func (s *Server) hooksFrom(agentName string, agent fleet.Agent, repo string, issue int, state json.RawMessage) (reconcile.Hooks, error) {
 	shared := s.sharedTriggers()
 	if hooks, err := shared.audits.Restore(agentName, agent, repo, state); hooks != nil || err != nil {
@@ -64,7 +62,6 @@ func (s *Server) hooksFrom(agentName string, agent fleet.Agent, repo string, iss
 	return shared.questions.Restore(agentName, agent, repo, issue, state)
 }
 
-// sourceFor builds the reconcile.Source corresponding to an agent's configured Trigger.
 func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Source, error) {
 	t := agent.Trigger
 	if t == nil {

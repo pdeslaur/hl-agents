@@ -55,9 +55,8 @@ func testAgent() fleet.Agent {
 	}
 }
 
-// newTestServer returns a server with one agent and a fakeRunner. Change its
-// fields before it starts anything. A second server on the same stateDir acts
-// as a restart.
+// newTestServer returns a server with one agent and a fakeRunner. Change its fields before it starts anything. A second
+// server on the same stateDir acts as a restart.
 func newTestServer(t *testing.T, stateDir, agentName string, agent fleet.Agent) *Server {
 	t.Helper()
 	qs, err := quota.Open(filepath.Join(stateDir, "quota.json"))
@@ -82,7 +81,6 @@ func useGitHub(s *Server, gh *githubtest.GitHub) {
 	s.GitHub = &github.Client{HTTPClient: gh.HTTPClient()}
 }
 
-// mountAt returns the mount targeting guestPath in req, if any.
 func mountAt(req runner.RunRequest, guestPath string) (runner.Mount, bool) {
 	for _, m := range req.Mounts {
 		if m.GuestPath == guestPath {
@@ -92,7 +90,6 @@ func mountAt(req runner.RunRequest, guestPath string) (runner.Mount, bool) {
 	return runner.Mount{}, false
 }
 
-// mountsNamed returns all mounts in req with the given name.
 func mountsNamed(req runner.RunRequest, name string) []runner.Mount {
 	var out []runner.Mount
 	for _, m := range req.Mounts {
@@ -114,7 +111,6 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 	srv.Runner = fr
 	h := srv.Handler(context.Background())
 
-	// Disallowed repo returns 400.
 	body, _ := json.Marshal(DispatchRequest{Agent: "sweeper", Repo: "other/repo"})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs", bytes.NewReader(body)))
@@ -122,7 +118,6 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 		t.Fatalf("disallowed repo status = %d, want 400", rec.Code)
 	}
 
-	// First valid run succeeds and sets per-agent ProxyURL.
 	body, _ = json.Marshal(DispatchRequest{Agent: "sweeper", Label: "sweep-1"})
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs", bytes.NewReader(body)))
@@ -133,7 +128,6 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 		t.Errorf("ProxyURL = %q", fr.lastReq.ProxyURL)
 	}
 
-	// Second run hits dailyCap=1 and returns 429.
 	body, _ = json.Marshal(DispatchRequest{Agent: "sweeper", Label: "sweep-2"})
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs", bytes.NewReader(body)))
@@ -141,7 +135,6 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 		t.Fatalf("second run status = %d, want 429", rec.Code)
 	}
 
-	// GET /runs returns the recorded run.
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs", nil))
 	if rec.Code != http.StatusOK {
@@ -264,7 +257,6 @@ func TestReconcileTrigger(t *testing.T) {
 	}
 	h := srv.Handler(context.Background())
 
-	// No actionable work: returns 204 and consumes 0 quota.
 	body, _ := json.Marshal(ReconcileRequest{Agent: "worker"})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/reconcile", bytes.NewReader(body)))
@@ -275,7 +267,6 @@ func TestReconcileTrigger(t *testing.T) {
 		t.Fatalf("quota used = %d, want 0", srv.Quotas.Counts()["worker"])
 	}
 
-	// Add an actionable WorkItem.
 	iss := &reconcile.Issue{
 		Number:  42,
 		Title:   "Add flag",
@@ -361,7 +352,6 @@ func TestDispatchModel(t *testing.T) {
 		t.Errorf("manual record model = %q, want opus", rec2.Model)
 	}
 
-	// Its own command can't choose another model.
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "worker", Command: []string{"claude", "--model=sonnet"}}); !errors.Is(err, errInvalidRequest) {
 		t.Errorf("Dispatch() with --model = %v, want errInvalidRequest", err)
 	}
@@ -438,7 +428,6 @@ func TestDispatchKeepOpen(t *testing.T) {
 		t.Errorf("finish folder kept after the run: %v", err)
 	}
 
-	// An agent's own wait.
 	fr.run = nil
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "custom"}); err != nil {
 		t.Fatal(err)
@@ -611,7 +600,6 @@ func TestReconcileCheckoutExisting(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	// WorkItem with CheckoutExisting checks out the existing remote branch.
 	fs.item = &reconcile.WorkItem{
 		Repo:             "pdeslaur/demo",
 		Label:            "pr-7",
@@ -629,7 +617,6 @@ func TestReconcileCheckoutExisting(t *testing.T) {
 		t.Errorf("ran=%v branch=%q sha=%s, want true feat/pr-7 %s", ran, gotBranch, gotSHA, prSHA)
 	}
 
-	// WorkItem without CheckoutExisting keeps the fresh agent/<label> branch from default.
 	ran, gotBranch, gotSHA = false, "", ""
 	fs.item = &reconcile.WorkItem{
 		Repo:   "pdeslaur/demo",
@@ -647,7 +634,6 @@ func TestReconcileCheckoutExisting(t *testing.T) {
 		t.Errorf("ran=%v branch=%q sha=%s, want true agent/issue-8 %s", ran, gotBranch, gotSHA, defaultSHA)
 	}
 
-	// Missing remote branch fails run setup without invoking the runner.
 	ran = false
 	fs.item = &reconcile.WorkItem{
 		Repo:             "pdeslaur/demo",

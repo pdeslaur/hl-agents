@@ -21,8 +21,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 )
 
-// terminalRunner keeps each run's session open until exit is called, like a
-// person working in it.
+// terminalRunner keeps each run's session open until exit is called, like a person working in it.
 type terminalRunner struct {
 	mu   sync.Mutex
 	reqs []runner.RunRequest
@@ -107,8 +106,7 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 	return s
 }
 
-// waitEnded waits until every goroutine is blocked, without moving the clock,
-// and fails if a run of agent is still going.
+// waitEnded waits until every goroutine is blocked, without moving the clock, and fails if agent still has a run.
 func waitEnded(t *testing.T, s *Server, agent string) {
 	t.Helper()
 	synctest.Wait()
@@ -141,7 +139,6 @@ func TestInteractiveResume(t *testing.T) {
 			t.Fatalf("resume while open = %+v, %v, %d runs", again, err, len(r.reqs))
 		}
 
-		// Leave uncommitted work and a conversation, then exit.
 		draft := filepath.Join(first.WorkDir, "draft.txt")
 		if err := os.WriteFile(draft, []byte("wip"), 0o644); err != nil {
 			t.Fatal(err)

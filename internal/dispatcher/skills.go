@@ -17,10 +17,7 @@ type runSkills struct {
 	names     []string
 }
 
-// openSkills writes p's skills to a folder of their own, so a later apply
-// doesn't change a run that has started, or returns nil when p's agent has
-// none. The folder is under the fleet's state directory, or the system's
-// temporary one without it.
+// openSkills writes p's skills to a folder of their own, so a later apply doesn't change a run that has started.
 func (s *Server) openSkills(p *preparedRun) (*runSkills, error) {
 	if len(p.agent.Skills) == 0 {
 		return nil, nil
@@ -36,8 +33,7 @@ func (s *Server) openSkills(p *preparedRun) (*runSkills, error) {
 	return &runSkills{dir: dir, guestPath: p.cli.SkillsPath(), names: skill.Names(p.agent.Skills)}, nil
 }
 
-// mounts mounts each skill's folder at its own folder in the guest, so skills
-// already in the image keep working.
+// mounts mounts each skill's folder at its own folder in the guest, so skills already in the image keep working.
 func (r *runSkills) mounts() []runner.Mount {
 	if r == nil {
 		return nil

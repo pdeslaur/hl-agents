@@ -1,5 +1,4 @@
-// Package dispatcher coordinates agent run requests, daily quota enforcement,
-// git worktrees, scheduled sweeps, and the local Unix socket API.
+// Package dispatcher decides when agents run, starts and follows their runs, and serves the API of hl-agentd.
 package dispatcher
 
 import (
@@ -42,24 +41,18 @@ type DispatchRequest struct {
 	Command []string `json:"command,omitempty"`
 	Async   bool     `json:"async,omitempty"`
 
-	// interactive is the session of an interactive run.
 	interactive *interactiveSession
 	// prompt goes after the command, for runs that have one.
 	prompt string
 	// attemptKey counts the run against its work item's dailyAttempts.
 	attemptKey string
 	// group is the Rex session the run shares, nil when it gets its own.
-	group *runner.Group
-	// itemURL and pullRequest are those of the run's work item, empty and zero
-	// when it has none.
+	group       *runner.Group
 	itemURL     string
 	pullRequest int
-	// issue is the issue the run was started for, zero when there's none.
-	issue int
-	// hooks are what the run's trigger does around it, nil for none.
-	hooks reconcile.Hooks
-	// branch is the existing remote branch to check out when checkoutExisting
-	// is set.
+	issue       int
+	hooks       reconcile.Hooks
+	// branch is the remote branch to check out when checkoutExisting is set.
 	branch           string
 	checkoutExisting bool
 }
@@ -78,16 +71,14 @@ type RunRecord struct {
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 
-	// CLI is the program the run uses, empty for a run started before
-	// hl-agentd saved it.
+	// CLI is the program the run uses, empty for a run started before hl-agentd saved it.
 	CLI string `json:"cli,omitempty"`
 	// Model is the CLI's model when the run started, empty when it had none.
 	Model string `json:"model,omitempty"`
 
 	// TranscriptDir is the host folder holding the run's session transcripts.
 	TranscriptDir string `json:"transcriptDir,omitempty"`
-	// ContainerName is the run's Podman container, which its terminal logs
-	// in the journal are tagged with.
+	// ContainerName also tags the run's terminal logs in the journal.
 	ContainerName string `json:"containerName,omitempty"`
 }
 
@@ -96,8 +87,7 @@ type AgentStatus struct {
 	fleet.Agent
 	UsedToday int  `json:"usedToday"`
 	Running   bool `json:"running"`
-	// Paused is set while scheduled runs wait after a run failed before the
-	// agent started.
+	// Paused is set while scheduled runs wait after a run failed before the agent started.
 	Paused *Pause `json:"paused,omitempty"`
 }
 
@@ -121,38 +111,29 @@ type Server struct {
 	ProxyHost  string
 	ProxyURL   string
 
-	// Questions keeps the questions agents asked on their issues. Agents can
-	// only ask with it and a questionIdentity.
+	// Questions keeps the questions agents asked on their issues. Agents need it and a questionIdentity to ask.
 	Questions *githubissues.QuestionStore
-	// ToolBinary is hl-agentd's own binary on the host, a static Linux one.
-	// It's mounted read-only in the guest of a run with MCP tools, to serve
-	// them there.
+	// ToolBinary is hl-agentd's own binary on the host, a static Linux one. Runs with MCP tools mount it read-only.
 	ToolBinary string
 	// GitHub is the client that triggers use, one for github.com when nil.
 	GitHub *github.Client
-	// SessionOpen reports whether a Rex session is open. Interactive runs left
-	// by an earlier hl-agentd can't be found without it.
+	// SessionOpen reports whether a Rex session is open. Interactive runs left by a restart can't be found without it.
 	SessionOpen func(ctx context.Context, id string) (bool, error)
-	// TabOpen reports whether a run's tab is open, CloseTab closes it,
-	// RemoveContainer removes a run's container and Containers lists the
-	// user's. None fails for one that's already gone. Runs left behind aren't
-	// cleaned up without them and SessionOpen.
+	// TabOpen reports whether a run's tab is open, and Containers lists the user's containers. None of these fails for
+	// what's already gone. Runs left behind aren't cleaned up without them and SessionOpen.
 	TabOpen         func(ctx context.Context, tab runner.Tab) (bool, error)
 	CloseTab        func(ctx context.Context, tab runner.Tab) error
 	RemoveContainer func(ctx context.Context, name string) error
 	Containers      func(ctx context.Context) ([]string, error)
-	// SessionAlive reports whether a Rex session opened at a given time still
-	// runs its agent, and WaitRun waits on such a run. Runs can't be picked up
-	// after a restart without them.
+	// SessionAlive reports whether a Rex session opened at a given time still runs its agent, and WaitRun waits on such
+	// a run. Runs can't be picked up after a restart without them.
 	SessionAlive func(ctx context.Context, id string, opened time.Time) (bool, error)
 	WaitRun      func(ctx context.Context, tab runner.Tab, req runner.RunRequest) (runner.RunResult, error)
-	// OpenGroups returns the keys of the groups whose session is open, and
-	// CloseGroup closes a group's session unless idle returns false. Shared
-	// sessions stay open without them.
+	// OpenGroups returns the keys of the groups whose session is open, and CloseGroup closes a group's session unless
+	// idle returns false. Shared sessions stay open without them.
 	OpenGroups func(ctx context.Context) ([]string, error)
 	CloseGroup func(ctx context.Context, key string, idle func() bool) (closed bool, err error)
-	// triggerPoll is how often a trigger looks at a run that's going, the
-	// trigger's own default when zero.
+	// triggerPoll is how often a trigger looks at a run that's going, the trigger's own default when zero.
 	triggerPoll time.Duration
 
 	runs      runHistory
@@ -162,8 +143,7 @@ type Server struct {
 	lookups   agentLocks
 
 	mu sync.Mutex
-	// schedCtx is done when hl-agentd is stopping, nil before RestoreRuns or
-	// StartScheduler.
+	// schedCtx is done when hl-agentd is stopping, nil before RestoreRuns or StartScheduler.
 	schedCtx context.Context
 	// queue and router are nil before RunQueue.
 	queue  *workqueue.Queue
@@ -172,14 +152,11 @@ type Server struct {
 	// activeTranscripts holds the transcript folders of runs still going.
 	activeTranscripts map[string]bool
 
-	// savedRuns holds the runs saved on disk, by container name: those going,
-	// and those whose microVM is still to be removed.
+	// savedRuns holds the runs saved on disk, by container name: those going, and those whose microVM is still there.
 	savedRuns map[string]*savedRun
-	// heldRuns holds the container names of interrupted runs that aren't
-	// cleaned up yet. No other run can take their label.
+	// heldRuns holds the container names of interrupted runs still to clean up. No other run can take their label.
 	heldRuns map[string]bool
 
-	// triggers is what the triggers of all agents share.
 	triggers triggers
 	// restoreHooks, when set, replaces hooksFrom.
 	restoreHooks func(agentName string, agent fleet.Agent, repo string, issue int, state json.RawMessage) (reconcile.Hooks, error)
@@ -188,13 +165,11 @@ type Server struct {
 
 	// groupsMu is held while a group's list of runs is changed on disk.
 	groupsMu sync.Mutex
-	// closeWarned has the keys of the groups whose last check failed, so that
-	// it's logged once. Only closeGroups uses it.
+	// closeWarned has the keys of the groups whose last check failed, to log it once. Only closeGroups uses it.
 	closeWarned map[string]bool
 }
 
-// StartScheduler starts background tickers for agents with a duration Schedule
-// and no Trigger. RunQueue starts those with one.
+// StartScheduler starts the schedules of agents without a trigger. RunQueue starts those with one.
 func (s *Server) StartScheduler(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -203,17 +178,13 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	s.updateSchedulesLocked(s.intervalsLocked(ctx))
 }
 
-// updateSchedulesLocked makes intervals the only schedules, of the agents
-// without a trigger.
 func (s *Server) updateSchedulesLocked(intervals map[string]time.Duration) {
 	alone := maps.Clone(intervals)
 	maps.DeleteFunc(alone, func(name string, _ time.Duration) bool { return s.Config.Agents[name].Trigger != nil })
 	s.schedules.update(s.schedCtx, alone)
 }
 
-// UpdateAgents atomically replaces the active agent definitions, and updates
-// scheduled loops and what is polled and queued without interrupting in-flight
-// microVM runs.
+// UpdateAgents replaces the agents, and updates their schedules and what is polled and queued. Runs in progress go on.
 func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent) {
 	copied := make(map[string]fleet.Agent, len(agents))
 	for k, v := range agents {
@@ -233,8 +204,6 @@ func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent
 	clog.FromContext(ctx).Info("reloaded agent config", "agents", len(copied))
 }
 
-// intervalsLocked returns the intervals of the agents that have a valid
-// schedule.
 func (s *Server) intervalsLocked(ctx context.Context) map[string]time.Duration {
 	intervals := map[string]time.Duration{}
 	for name, agent := range s.Config.Agents {
@@ -258,7 +227,6 @@ func (s *Server) agentConfig(name string) (fleet.Agent, bool) {
 	return a, ok
 }
 
-// runScheduled performs one scheduled sweep for agentName and logs the outcome.
 func (s *Server) runScheduled(ctx context.Context, agentName string) {
 	log := clog.FromContext(ctx)
 	if pause, ok := s.paused(agentName); ok {
@@ -291,9 +259,7 @@ func logCompleted(ctx context.Context, msg string, rec RunRecord) {
 	clog.FromContext(ctx).Info(msg, append(attrs, "cli", rec.CLI)...)
 }
 
-// Reconcile polls an agent's configured work source (such as labeled GitHub
-// issues) and dispatches a microVM run only when actionable work is found.
-// It returns (nil, nil) when no work is pending or the agent is already running.
+// Reconcile starts a run on an agent's next work. It returns nil when there's none or the agent is already running.
 func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*RunRecord, error) {
 	p, err := s.prepareNext(ctx, agentName)
 	if p == nil || err != nil {
@@ -309,8 +275,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	return &rec, nil
 }
 
-// prepareNext prepares a run on the agent's next work, or returns nil when
-// there's none or the agent is already running.
+// prepareNext returns nil when there's no work or the agent is already running.
 func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRun, error) {
 	unlock, err := s.lookups.lock(ctx, agentName)
 	if err != nil {
@@ -375,7 +340,6 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 	return s.prepare(ctx, req)
 }
 
-// triggerSource returns the source of an agent with a trigger.
 func (s *Server) triggerSource(agentName string, agent fleet.Agent) (reconcile.Source, error) {
 	if agent.Prompt == "" {
 		return nil, fmt.Errorf("agent %q sets a trigger but has no prompt template", agentName)
@@ -393,7 +357,6 @@ func (s *Server) triggerSource(agentName string, agent fleet.Agent) (reconcile.S
 	return src, nil
 }
 
-// tokenFor mints tokens of agent's stsIdentity. It's nil when there's none.
 func (s *Server) tokenFor(agent fleet.Agent) reconcile.TokenFunc {
 	if agent.STSIdentity == "" || s.GitHubAuth == nil {
 		return nil
@@ -403,7 +366,6 @@ func (s *Server) tokenFor(agent fleet.Agent) reconcile.TokenFunc {
 	}
 }
 
-// itemRequest returns the request for agentName's run on item.
 func itemRequest(agentName string, agent fleet.Agent, item *reconcile.WorkItem) (DispatchRequest, error) {
 	prompt, err := reconcile.RenderPrompt(agent.Prompt, reconcile.PromptData{
 		Agent:    agentName,
@@ -452,7 +414,6 @@ func issueNumber(item *reconcile.WorkItem) int {
 	return item.Issue.Number
 }
 
-// sessionGroup returns the Rex session that item's run shares, nil for none.
 func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	g := &runner.Group{Tab: agentName}
 	issue := issueNumber(item)
@@ -479,8 +440,7 @@ func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	return g
 }
 
-// groupItem returns the repository and the issue or pull request in a key that
-// sessionGroup made. Both numbers are zero for audits.
+// groupItem parses a key that sessionGroup made. Both numbers are zero for audits.
 func groupItem(key string) (repo string, issue, pullRequest int) {
 	repo, item, _ := strings.Cut(key, " ")
 	if n, ok := strings.CutPrefix(item, "#"); ok {
@@ -503,10 +463,9 @@ type preparedRun struct {
 	repo      string
 	label     string
 	cli       harness.CLI
-	// opts are what the agent's settings ask of its CLI.
-	opts    harness.Options
-	command []string
-	// prompt goes after command, empty for runs without one.
+	opts      harness.Options
+	command   []string
+	// prompt goes after command.
 	prompt    string
 	workDir   string
 	memoryMiB int
@@ -518,22 +477,17 @@ type preparedRun struct {
 	hooks            reconcile.Hooks
 	branch           string
 	checkoutExisting bool
-	// guestToken is the GitHub token the microVM gets. It's empty when there's
-	// none and for a picked-up run.
+	// guestToken is the GitHub token the microVM gets, unknown for a picked-up run.
 	guestToken string
-	// attemptKey counted the run on attemptDay, empty when it counts no
-	// attempt.
+	// attemptKey counted the run on attemptDay, empty when it counts no attempt.
 	attemptKey string
 	attemptDay string
 	// record is shared with Server.runs, which guards what changes in it.
 	record *RunRecord
-	// saved is the run as saved on disk, nil when the fleet has no state
-	// directory.
+	// saved is nil when the fleet has no state directory.
 	saved *savedRun
-	// transcripts is the run's transcript folder, nil when the fleet has no
-	// state directory.
+	// transcripts is nil when the fleet has no state directory.
 	transcripts *transcript.Run
-	// interactive is the session of an interactive run, nil for others.
 	interactive *interactiveSession
 	// resumes is set when interactive had a run before.
 	resumes bool
@@ -607,8 +561,8 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 			return nil, fmt.Errorf("%w: agent %q reached dailyCap %d", ErrQuotaExceeded, req.Agent, agent.DailyCap)
 		}
 		if req.attemptKey != "" {
-			// Taken before the attempt is counted, so if the day changes in
-			// between, it isn't given back rather than taken off the wrong day.
+			// Before the attempt is counted, so if the day changes in between, it isn't given back rather than taken
+			// off the wrong day.
 			attemptDay = s.Quotas.Day()
 			if _, _, err := s.Quotas.TryConsume(req.attemptKey, 0); err != nil {
 				return nil, fmt.Errorf("count attempt: %w", err)
@@ -681,7 +635,6 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	return p, nil
 }
 
-// proxyURL is the egress proxy that agent's microVMs go through.
 func (s *Server) proxyURL(agent string) string {
 	if s.ProxyURL != "" {
 		return s.ProxyURL
@@ -693,13 +646,11 @@ func (s *Server) proxyURL(agent string) string {
 	return fmt.Sprintf("http://%s:x@%s:%d", agent, host, s.Config.ProxyPort)
 }
 
-// oauthMount is c's sign-in token mount, nil when it has none.
 func oauthMount(c fleet.CLI) *runner.Mount {
 	if c.OAuth == nil || c.OAuth.HostPath == "" || c.OAuth.GuestPath == "" {
 		return nil
 	}
-	// Shared label: microVMs of the same agent mount the file at the same
-	// time, so a private one would be taken from under the others.
+	// Shared label: other microVMs of the agent mount the file at the same time, and a private one would break them.
 	return &runner.Mount{
 		Name:      "sign-in file",
 		HostPath:  path.Clean(c.OAuth.HostPath),
@@ -721,7 +672,6 @@ func (s *Server) resetAttempts(agent, repo, label string) error {
 	return s.Quotas.Reset(attemptKey(agent, repo, label))
 }
 
-// attemptsUsed reports whether agent already used its dailyAttempts on a work item.
 func (s *Server) attemptsUsed(ctx context.Context, name string, agent fleet.Agent, repo, label string) bool {
 	if s.Quotas == nil || agent.DailyAttempts <= 0 {
 		return false
@@ -769,10 +719,8 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	})
 }
 
-// follow has wait wait for p's run while its trigger watches it, and records
-// its result. wait closes the run's tab once its channel is closed. A run
-// that's still going when hl-agentd stops is left for the next start to pick
-// up.
+// follow records the result of p's run, which wait waits for while its trigger watches it. wait closes the run's tab
+// once done is closed. A run that's still going when hl-agentd stops is left for the next start to pick up.
 func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-chan struct{}) (runner.RunResult, error)) {
 	log := clog.FromContext(ctx)
 	var done <-chan struct{}
@@ -812,8 +760,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-ch
 		return
 	}
 	if res.Closed {
-		// Closing ends the process with an error of its own, but the agent
-		// was done.
+		// Closing ends the process with an error of its own, but the agent was done.
 		log.Info("closed tab of finished agent", "agent", p.record.Agent, "label", p.label, "after", p.keepOpen.String())
 		s.afterRun(ctx, p, reconcile.End{Result: reconcile.Succeeded, ExitCode: res.ExitCode})
 		s.finish(ctx, p, "succeeded", 0, nil)
@@ -828,8 +775,7 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-ch
 	s.finish(ctx, p, "succeeded", 0, nil)
 }
 
-// openFinish creates p's finish folder, private to its run, or returns ""
-// when p is interactive. It needs the fleet's state directory.
+// openFinish creates p's finish folder, private to its run, or returns "" when p doesn't use one.
 func (s *Server) openFinish(p *preparedRun) (string, error) {
 	if p.interactive != nil || s.Config.StateDir == "" {
 		return "", nil

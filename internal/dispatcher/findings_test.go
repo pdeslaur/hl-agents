@@ -33,7 +33,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	gh.Push("commit-1", githubtest.TreeEntry{Path: auditPath, Type: "tree", SHA: "sha-disp-1"})
 	managedLbl := githubpaths.ManagedLabel(agentName, auditPath)
 
-	// Seed two prior open managed issues: one will be resolved, one updated.
+	// The agent resolves the first finding and updates the second.
 	prior1 := reportfindings.Finding{ID: "stale-finding", Title: "Old bug", Body: "Fixed now.", Path: auditPath}
 	t1, b1, err := githubpaths.RenderIssue(prior1)
 	if err != nil {
@@ -68,7 +68,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 			if m, ok := mountAt(req, reportfindings.GuestDir); ok {
 				gotFindingsDir = m.HostPath
 				gotPriorJSON, _ = os.ReadFile(filepath.Join(m.HostPath, githubpaths.PriorFindingsFileName))
-				// Agent writes updated + new finding (omitting stale-finding).
+				// Omitting stale-finding resolves it.
 				out := `{
 					"findings": [
 						{"id": "keep-finding", "title": "Still present", "body": "Updated body.", "path": "internal/dispatcher"},
@@ -105,7 +105,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		t.Errorf("MCP config = %q, want only report_findings", gotMCP)
 	}
 
-	// 1. Guest env must NEVER contain the issuesIdentity token.
+	// The guest must never get the issuesIdentity token.
 	if gotExtraEnv["GH_TOKEN"] != "tok-"+stsIdentity {
 		t.Fatalf("guest GH_TOKEN = %q, want %q", gotExtraEnv["GH_TOKEN"], "tok-"+stsIdentity)
 	}
@@ -115,7 +115,6 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 2. Prior findings reached both the prompt (.Data.Prior) and prior.json.
 	if gotPrompt != "Audit internal/dispatcher. Prior: stale-finding keep-finding" {
 		t.Fatalf("prompt = %q", gotPrompt)
 	}
@@ -129,7 +128,6 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		t.Fatalf("prior.json findings = %+v", priorDoc.Findings)
 	}
 
-	// 3. Findings folder was cleaned up after run.
 	if gotFindingsDir == "" {
 		t.Fatal("expected FindingsDir to be set")
 	}
@@ -137,7 +135,6 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		t.Fatalf("expected findings folder %s to be removed, stat err = %v", gotFindingsDir, err)
 	}
 
-	// 4. All requests for issues used the host-only issuesIdentity token.
 	issueRequests := slices.DeleteFunc(gh.Requests(), func(r githubtest.Request) bool {
 		return !strings.Contains(r.Path, "/issues") && !strings.Contains(r.Path, "/labels")
 	})
@@ -150,7 +147,6 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 5. GitHub issues match the report: num1 closed, num2 updated (preserving triage label), num3 created with only configured labels + managed label.
 	if got := gh.Issue(num1).State; got != "closed" {
 		t.Errorf("stale finding #%d is %s, want closed", num1, got)
 	}
@@ -173,7 +169,6 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		t.Errorf("created labels = %v, want %v (no default needs-human)", created.Labels, wantLabels)
 	}
 
-	// 6. Tree SHA was recorded after successful reconcile, so next poll skips it.
 	st, err := githubpaths.OpenStore(githubpaths.PathsFile(stateDir, agentName))
 	if err != nil {
 		t.Fatal(err)

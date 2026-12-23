@@ -40,15 +40,12 @@ func newRunSetup(s *Server, p *preparedRun) *runSetup {
 	return r
 }
 
-// steps does each step of the setup, up to the first that fails. A step
-// registers its own cleanup as soon as there's something to clean up.
+// steps stops at the first step that fails. A step registers its cleanup as soon as there's something to clean up.
 func (r *runSetup) steps(ctx context.Context) error {
 	for _, step := range []func(context.Context) error{
-		// First, so even a run that fails before it boots has the folder its
-		// record names.
+		// First, so even a run that fails before it boots has the folder its record names.
 		r.openTranscripts,
-		// Before the run has any file, so a crash never leaves one that can't
-		// be found.
+		// Before the run has any file, so a crash never leaves one that can't be found.
 		r.save,
 		r.mintToken,
 		r.openWorkDir,
@@ -74,8 +71,7 @@ func (r *runSetup) onCleanUp(f func()) {
 	r.cleanups = append(r.cleanups, f)
 }
 
-// cleanUp undoes the steps, last one first. Call it once the run's outcome is
-// recorded: triggers read their folders until then.
+// cleanUp undoes the steps, last one first. Call it once the outcome is recorded: triggers need their folders for that.
 func (r *runSetup) cleanUp() {
 	for _, f := range r.cleanups {
 		defer f()
@@ -209,8 +205,7 @@ func (r *runSetup) mountSignIn(context.Context) error {
 	return nil
 }
 
-// openUsage mounts the folder that runs on the same plan share, so it stays
-// after the run.
+// openUsage mounts the folder that runs on the same plan share, so it stays after the run.
 func (r *runSetup) openUsage(context.Context) error {
 	if r.p.opts.UsagePlan == "" {
 		return nil
@@ -253,8 +248,7 @@ func (r *runSetup) askTrigger(ctx context.Context) error {
 	}
 	if len(extras.Tools) > 0 {
 		r.opts.MCPServers = []harness.MCPServer{tool.Server(extras.Tools...)}
-		// Not relabeled: it's hl-agentd's own binary, and other runs mount it
-		// at the same time.
+		// Not relabeled: it's hl-agentd's own binary, and other runs mount it at the same time.
 		r.mounts = append(r.mounts, runner.Mount{
 			Name:      "MCP tools",
 			HostPath:  r.s.ToolBinary,
@@ -330,8 +324,7 @@ func (r *runSetup) openGuestFiles(ctx context.Context) error {
 	return nil
 }
 
-// saveReady saves the run again, with its folders and all that a restart needs
-// to pick it up.
+// saveReady saves the run again, with its folders and all that a restart needs to pick it up.
 func (r *runSetup) saveReady(context.Context) error {
 	p := r.p
 	if p.saved == nil {
@@ -357,8 +350,7 @@ func (r *runSetup) saveReady(context.Context) error {
 	return r.s.saveRun(p.saved)
 }
 
-// run runs the agent with what the steps got ready. The run's tab closes once
-// done is closed.
+// run runs the agent with what the steps got ready. The run's tab closes once done is closed.
 func (r *runSetup) run(ctx context.Context, done <-chan struct{}) (runner.RunResult, error) {
 	s, p := r.s, r.p
 	return s.Runner.Run(ctx, runner.RunRequest{

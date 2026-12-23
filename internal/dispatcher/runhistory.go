@@ -7,19 +7,16 @@ import (
 
 const maxRunHistory = 100
 
-// runHistory knows the last maxRunHistory runs, and how many runs each agent
-// has going. The zero value is empty and ready to use.
+// runHistory knows the last maxRunHistory runs, and how many runs each agent has going. The zero value is ready to use.
 type runHistory struct {
 	mu sync.Mutex
 	// runs are oldest first. A run can drop out while it's still going.
 	runs []*RunRecord
-	// running counts each agent's runs until end, which is later than their
-	// status says: it includes the cleanup.
+	// running counts each agent's runs until end, which is later than their status says: it includes the cleanup.
 	running map[string]int
 }
 
-// start adds rec. From then on, change it with update and read what can change
-// with copyOf.
+// start adds rec. From then on, change it with update and read what can change with copyOf.
 func (h *runHistory) start(rec *RunRecord) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -33,7 +30,6 @@ func (h *runHistory) start(rec *RunRecord) {
 	}
 }
 
-// end stops counting rec's run as going.
 func (h *runHistory) end(rec *RunRecord) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -42,8 +38,7 @@ func (h *runHistory) end(rec *RunRecord) {
 	}
 }
 
-// update calls change with rec, which may have dropped out of the history.
-// change can't use the history.
+// update calls change with rec, which may have dropped out of the history. change can't use the history.
 func (h *runHistory) update(rec *RunRecord, change func(*RunRecord)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -68,7 +63,6 @@ func (h *runHistory) list() []RunRecord {
 	return out
 }
 
-// bySession returns a copy of the run in the Rex session id.
 func (h *runHistory) bySession(id string) (RunRecord, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

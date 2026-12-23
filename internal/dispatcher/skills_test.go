@@ -57,7 +57,6 @@ func TestDispatchSkills(t *testing.T) {
 		seen["/root/.claude/skills/pr"]["SKILL.md"] != "Open PRs like this." {
 		t.Errorf("skills seen by the run = %v, want only triage's issue and pr", seen)
 	}
-	// The run's copy is removed once it's over.
 	for _, m := range mountsNamed(fr.lastReq, "skill folder") {
 		if _, err := os.Stat(m.HostPath); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("skill folder %s left after the run: %v", m.HostPath, err)
@@ -73,7 +72,6 @@ func TestDispatchSkills(t *testing.T) {
 		t.Errorf("skills after apply = %v, want only issue v2", seen)
 	}
 
-	// Without skills, nothing is mounted.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{"plain": agent(nil), "bad": agent(skill.Skills{"issue": {"notes.md": "x"}})})
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "plain"}); err != nil {
 		t.Fatal(err)
@@ -82,7 +80,6 @@ func TestDispatchSkills(t *testing.T) {
 		t.Errorf("skills of an agent without any = %v, want none", skills)
 	}
 
-	// A skill without SKILL.md is refused before the run.
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "bad"}); !errors.Is(err, errInvalidRequest) {
 		t.Errorf("Dispatch() with a skill without SKILL.md = %v, want errInvalidRequest", err)
 	}

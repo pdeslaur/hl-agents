@@ -18,8 +18,7 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// newPauseServer returns a server whose "worker" agent has one attempt a day
-// on issue 7, with its clock at *now.
+// newPauseServer returns a server whose "worker" agent has one attempt a day on issue 7, with its clock at *now.
 func newPauseServer(t *testing.T, r runner.Runner, now *time.Time) (*Server, *quota.Store) {
 	t.Helper()
 	iss := &reconcile.Issue{Number: 7, Title: "Fix it"}
@@ -144,7 +143,6 @@ func TestPauseGrowsAndClears(t *testing.T) {
 		t.Fatalf("second pause = %+v, want 20 minutes after 2 failures", pause)
 	}
 
-	// GET /agents shows it.
 	w := httptest.NewRecorder()
 	s.Handler(ctx).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agents", nil))
 	var agents map[string]AgentStatus
@@ -155,8 +153,7 @@ func TestPauseGrowsAndClears(t *testing.T) {
 		t.Fatalf("GET /agents paused = %+v", p)
 	}
 
-	// Once the pause is over, the schedule runs, and a run that starts
-	// clears it.
+	// Once the pause is over, the schedule runs, and a run that starts clears it.
 	now = now.Add(20 * time.Minute)
 	fr.result, fr.err = runner.RunResult{SessionID: "session:2"}, nil
 	s.runScheduled(ctx, "worker")

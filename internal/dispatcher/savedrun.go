@@ -21,22 +21,20 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/usage"
 )
 
-// runCheckInterval is how often the runs whose microVM is still there are
-// looked at.
+// runCheckInterval is how often the runs whose microVM is still there are looked at.
 const runCheckInterval = time.Minute
 
 // cleanupTimeout bounds closing one run's tab and removing its container.
 const cleanupTimeout = 30 * time.Second
 
-// savedRun is what it takes to pick a run up or clean up after it. It's on disk from before
-// the run has any file until its microVM and tab are gone. It never has a secret.
+// savedRun is what it takes to pick a run up or clean up after it. It's on disk from before the run has any file until
+// its microVM and tab are gone. It never has a secret.
 type savedRun struct {
 	Agent string `json:"agent"`
 	Repo  string `json:"repo,omitempty"`
 	Label string `json:"label"`
-	// Issue is the issue the run works on, zero when it isn't on one.
-	Issue int `json:"issue,omitempty"`
-	// Group is the key of the run's group, empty when it has none.
+	Issue int    `json:"issue,omitempty"`
+	// Group is the key of the run's group.
 	Group         string `json:"group,omitempty"`
 	ContainerName string `json:"containerName"`
 	// SessionID is empty until the run's Rex tab is open.
@@ -48,8 +46,7 @@ type savedRun struct {
 	EndsAt time.Time `json:"endsAt,omitzero"`
 	// KeepOpen is how long the tab stays open once the agent exits.
 	KeepOpen time.Duration `json:"keepOpen,omitempty"`
-	// Ended is set once the agent is done or the run reached its ttl, so its
-	// microVM has to go. Its tab goes too, at CloseAt if that's set.
+	// Ended is set once the agent is done or the run reached its ttl. Its microVM has to go, its tab at CloseAt if set.
 	Ended   bool      `json:"ended,omitempty"`
 	CloseAt time.Time `json:"closeAt,omitzero"`
 	// Interactive runs outlive hl-agentd, and keep their clone.
@@ -58,30 +55,24 @@ type savedRun struct {
 	Clone bool `json:"clone,omitempty"`
 	// Folders are the run's temporary folders.
 	Folders []string `json:"folders,omitempty"`
-	// Wait is nil once the run is over, and for a run that's never picked up.
-	// Until the run's folders are ready, it only has Hooks.
+	// Wait is nil once the run is over, and if it's never picked up. Until the folders are ready, it only has Hooks.
 	Wait *savedWait `json:"wait,omitempty"`
 
-	// going is set until this process is done with the run. Server.mu guards
-	// it.
+	// going is set until this process is done with the run. Server.mu guards it.
 	going bool
-	// interrupted is set for a run that an earlier hl-agentd left, unless it's
-	// interactive.
+	// interrupted is set for a run that an earlier hl-agentd left, unless it's interactive.
 	interrupted bool
-	// started is set once the microVM was seen. One that's missing before then
-	// may still be pulling its image.
+	// started is set once the microVM was seen. One that's missing before then may still be pulling its image.
 	started bool
 	// warned is set once a failed cleanup was logged.
 	warned bool
-	// hooks are the trigger's hooks of a run that an earlier hl-agentd left,
-	// nil once it's picked up.
+	// hooks are the trigger's hooks of a run that an earlier hl-agentd left, nil once it's picked up.
 	hooks reconcile.Hooks
 }
 
 // savedWait is what it takes to wait on a run again and record its result.
 type savedWait struct {
-	// BlockID and OpenedAt, which the TTL counts from, are empty until the
-	// run's Rex tab is open.
+	// BlockID and OpenedAt, which the TTL counts from, are empty until the run's Rex tab is open.
 	BlockID       string        `json:"blockId,omitempty"`
 	OpenedAt      time.Time     `json:"openedAt,omitzero"`
 	TTL           time.Duration `json:"ttl"`
@@ -93,8 +84,7 @@ type savedWait struct {
 	AttemptDay    string        `json:"attemptDay,omitempty"`
 	// CloseAfter is what an hl-agentd that didn't save KeepOpen saved instead.
 	CloseAfter time.Duration `json:"closeAfter,omitempty"`
-	// Hooks is the JSON object with the trigger's own keys, saved next to the
-	// keys above. Once read, it has those too.
+	// Hooks has the trigger's own keys, saved next to the keys above. Once read, it has those too.
 	Hooks json.RawMessage `json:"-"`
 }
 
@@ -128,7 +118,6 @@ func (r *savedRun) tab() runner.Tab {
 	return tab
 }
 
-// logAttrs names the run in the log.
 func (r *savedRun) logAttrs(more ...any) []any {
 	attrs := []any{"agent", r.Agent, "label", r.Label}
 	if r.Repo != "" {
@@ -140,8 +129,7 @@ func (r *savedRun) logAttrs(more ...any) []any {
 	return append(attrs, more...)
 }
 
-// setEnded records how the run ended, if res tells. A run that worked,
-// as its trigger says, has nothing left to do. A nil run is ignored.
+// setEnded records how the run ended, if res tells. A run that worked, as its trigger says, has nothing left to do.
 func (r *savedRun) setEnded(res runner.RunResult, worked bool) {
 	if r == nil {
 		return
@@ -167,8 +155,7 @@ func (s *Server) savedRunFile(container string) string {
 	return filepath.Join(s.savedRunsRoot(), container+".json")
 }
 
-// EnvDir returns the folder for the files that hand runs their environment,
-// GitHub token included.
+// EnvDir returns the folder for the files that hand runs their environment, GitHub token included.
 func EnvDir(stateDir string) string {
 	return filepath.Join(stateDir, "env")
 }
@@ -183,8 +170,7 @@ func tempRoots(stateDir string) []string {
 	)
 }
 
-// saveNewRun saves run as going, or returns nil when the fleet has no state
-// directory. Call runOver once it's over.
+// saveNewRun saves run as going, or returns nil when the fleet has no state directory. Call runOver once it's over.
 func (s *Server) saveNewRun(run savedRun) (*savedRun, error) {
 	if s.Config.StateDir == "" {
 		return nil, nil
@@ -213,16 +199,15 @@ func (s *Server) keepRun(run *savedRun) {
 	s.savedRuns[run.ContainerName] = run
 }
 
-// stopping reports whether hl-agentd is stopping. Runs then leave their files:
-// their agents may still be working, and the next start picks them up.
+// stopping reports whether hl-agentd is stopping. Runs then leave their files: their agents may still be working, and
+// the next start picks them up.
 func (s *Server) stopping() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.Config.StateDir != "" && s.schedCtx != nil && s.schedCtx.Err() != nil
 }
 
-// removeRunFolder deletes a temporary folder of a run that's over, unless
-// hl-agentd is stopping. os.RemoveAll doesn't follow symlinks.
+// removeRunFolder deletes a run's temporary folder, unless hl-agentd is stopping. os.RemoveAll doesn't follow symlinks.
 func (s *Server) removeRunFolder(ctx context.Context, dir string) {
 	if s.stopping() {
 		return
@@ -232,9 +217,8 @@ func (s *Server) removeRunFolder(ctx context.Context, dir string) {
 	}
 }
 
-// runOver forgets run, whose files are deleted, if its microVM is gone too.
-// Otherwise, such as for a run whose starter stopped waiting, checkRuns removes
-// the microVM later. A nil run is ignored.
+// runOver forgets run, whose files are deleted, if its microVM is gone too. Otherwise, such as for a run whose starter
+// stopped waiting, checkRuns removes the microVM later.
 func (s *Server) runOver(ctx context.Context, run *savedRun) {
 	if run == nil || s.stopping() {
 		return
@@ -243,8 +227,7 @@ func (s *Server) runOver(ctx context.Context, run *savedRun) {
 	if err := s.removeEnvFiles(run); err != nil {
 		clog.FromContext(ctx).Warn("delete run's environment failed", run.logAttrs("err", err)...)
 	}
-	// The run's context can be done, such as when the person who started it
-	// stopped waiting.
+	// The run's context can be done, such as when the person who started it stopped waiting.
 	if s.endRun(context.WithoutCancel(ctx), run) {
 		return
 	}
@@ -261,8 +244,7 @@ func (s *Server) runOver(ctx context.Context, run *savedRun) {
 	}
 }
 
-// closeOnTime ends run, whose agent has exited, at its CloseAt. It takes the
-// run over from checkRuns, which would be up to a minute late.
+// closeOnTime ends run, whose agent has exited, at its CloseAt. checkRuns, which had the run, could be a minute late.
 func (s *Server) closeOnTime(ctx context.Context, run *savedRun) {
 	s.mu.Lock()
 	run.going = true
@@ -286,13 +268,12 @@ func (s *Server) closeOnTime(ctx context.Context, run *savedRun) {
 	}()
 }
 
-// canCleanUp reports whether s can close tabs and remove containers.
 func (s *Server) canCleanUp() bool {
 	return s.SessionOpen != nil && s.TabOpen != nil && s.CloseTab != nil && s.RemoveContainer != nil && s.Containers != nil
 }
 
-// endRun removes run's microVM and files and forgets it, and reports whether
-// it did. It leaves everything as it is while the agent may still work.
+// endRun removes run's microVM and files and forgets it, and reports whether it did. It leaves everything as it is
+// while the agent may still work.
 func (s *Server) endRun(ctx context.Context, run *savedRun) bool {
 	if s.canCleanUp() {
 		ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
@@ -314,8 +295,7 @@ func (s *Server) endRun(ctx context.Context, run *savedRun) bool {
 	return true
 }
 
-// endMicroVM reports whether run's microVM is gone, removing it if it should
-// be.
+// endMicroVM reports whether run's microVM is gone, removing it if it should be.
 func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ error) {
 	switch {
 	case run.SessionID == "":
@@ -359,8 +339,7 @@ func (s *Server) endMicroVM(ctx context.Context, run *savedRun) (gone bool, _ er
 	return true, nil
 }
 
-// forgetRun deletes what's left of run's files, then the saved run. A run that
-// was never picked up has failed.
+// forgetRun deletes what's left of run's files, then the saved run. A run that was never picked up has failed.
 func (s *Server) forgetRun(ctx context.Context, run *savedRun) {
 	callAfter(ctx, run.hooks, reconcile.End{Result: reconcile.Failed})
 	log := clog.FromContext(ctx)
@@ -390,8 +369,7 @@ func (s *Server) removeEnvFiles(run *savedRun) error {
 	})
 }
 
-// removeEntries deletes what's in dir, except the names that keep returns true
-// for. A missing dir is empty.
+// removeEntries deletes what's in dir, except the names that keep returns true for. A missing dir is empty.
 func removeEntries(dir string, keep func(name string) bool) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -406,8 +384,7 @@ func removeEntries(dir string, keep func(name string) bool) error {
 	return errors.Join(errs...)
 }
 
-// held reports whether an interrupted run of agent on label isn't cleaned up
-// yet, so its agent may still be working.
+// held reports whether an interrupted run of agent on label isn't cleaned up yet, so its agent may still be working.
 func (s *Server) held(agent, label string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -428,8 +405,7 @@ func (s *Server) hold(container string) {
 	s.heldRuns[container] = true
 }
 
-// readRuns returns the saved runs it can read. unreadable has the container
-// names of the others, and err says why.
+// readRuns returns the saved runs it can read, and the container names of the others. err says why.
 func (s *Server) readRuns() (runs []*savedRun, unreadable []string, err error) {
 	entries, err := os.ReadDir(s.savedRunsRoot())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -474,7 +450,6 @@ func readRun(file, container string) (*savedRun, error) {
 	return &run, nil
 }
 
-// readHooks restores the trigger's hooks of run, if it has any.
 func (s *Server) readHooks(run *savedRun) error {
 	if run.Wait == nil {
 		return nil
@@ -495,13 +470,10 @@ func (s *Server) readHooks(run *savedRun) error {
 	return nil
 }
 
-// RestoreRuns picks up the runs that an earlier hl-agentd left, and cleans up
-// after those that it can't: it closes their tabs, removes their microVMs
-// and deletes their files. Interactive runs that are still open are only closed
-// at their ttl. Call it before anything can start a run.
+// RestoreRuns picks up the runs that an earlier hl-agentd left, and cleans up after those that it can't. Interactive
+// runs that are still open are only closed at their ttl. Call it before anything can start a run.
 //
-// It deletes nothing when a saved run can't be read, since that run's agent
-// may still be using any of the files.
+// It deletes nothing when a saved run can't be read, since that run's agent may still be using any of the files.
 func (s *Server) RestoreRuns(ctx context.Context) {
 	if s.Config.StateDir == "" || !s.canCleanUp() {
 		return
@@ -567,9 +539,8 @@ func (s *Server) RestoreRuns(ctx context.Context) {
 
 var errRexUnavailable = errors.New("can't reach Rex")
 
-// pickUp takes over a run that an earlier hl-agentd left, and returns the
-// function that follows it to its end. Its error says why it can't, and is
-// errRexUnavailable when trying again later can help.
+// pickUp takes over a run that an earlier hl-agentd left, and returns the function that follows it to its end. Its
+// error is errRexUnavailable when trying again later can help.
 func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ error) {
 	if run.SessionID == "" || run.Wait == nil || s.SessionAlive == nil || s.WaitRun == nil {
 		return nil, errors.New("there's nothing to wait on")
@@ -653,8 +624,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	return func() { s.followPickedUp(ctx, p, clone) }, nil
 }
 
-// followPickedUp is what execute does once a run has started. clone is the
-// run's clone, empty when it has none.
+// followPickedUp is what execute does once a run has started. clone is empty when the run has none.
 func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone string) {
 	defer s.runs.end(p.record)
 	defer s.closeTranscripts(ctx, p.label, p.record.TranscriptDir)
@@ -672,8 +642,7 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 	tab := run.tab()
 	s.follow(ctx, p, func(done <-chan struct{}) (runner.RunResult, error) {
 		return s.WaitRun(ctx, tab, runner.RunRequest{
-			// Rex refuses a wait that isn't positive. This still gets the
-			// result of an agent that ended before its time limit.
+			// Rex refuses a wait that isn't positive. This still gets the result of an agent that ended before its ttl.
 			TTL:           max(time.Until(run.EndsAt), time.Second),
 			KeepOpen:      run.KeepOpen,
 			FinishDir:     wait.FinishDir,
@@ -692,8 +661,7 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 	}
 }
 
-// closeClone lets go of the clone of a picked-up run, and deletes it unless
-// the run is interactive.
+// closeClone lets go of the clone of a picked-up run, and deletes it unless the run is interactive.
 func (s *Server) closeClone(ctx context.Context, p *preparedRun, clone string) {
 	if s.stopping() {
 		return
@@ -710,9 +678,8 @@ func (s *Server) closeClone(ctx context.Context, p *preparedRun, clone string) {
 	}
 }
 
-// removeStrays removes the microVMs and temporary files that no saved run
-// accounts for, such as those of an hl-agentd that didn't save its runs. It
-// deletes no file unless it's sure that no microVM uses it.
+// removeStrays removes the microVMs and temporary files that no saved run accounts for, such as those of an hl-agentd
+// that didn't save its runs. It deletes no file unless it's sure that no microVM uses it.
 func (s *Server) removeStrays(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
@@ -790,9 +757,8 @@ func (s *Server) StartRunCheck(ctx context.Context) {
 	}()
 }
 
-// checkRuns ends the runs that this process no longer waits on once their
-// tab has closed or they reach their ttl, and tries again to pick up or
-// clean up after the runs that an earlier hl-agentd left.
+// checkRuns ends the runs that this process no longer waits on once their tab has closed or they reach their ttl, and
+// tries again to pick up or clean up after the runs that an earlier hl-agentd left.
 func (s *Server) checkRuns(ctx context.Context) {
 	s.mu.Lock()
 	var runs []*savedRun

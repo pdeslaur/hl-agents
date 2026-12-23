@@ -42,7 +42,6 @@ func writeClaudeReport(t *testing.T, s *Server, raw string) {
 // twoPlans is a server whose agent, worker, prefers Claude Code to agy.
 type twoPlans struct {
 	*Server
-	// googlePercent is what the Google check reports.
 	googlePercent int
 	// checks and runs are the images of the microVMs that were started.
 	checks, runs []string

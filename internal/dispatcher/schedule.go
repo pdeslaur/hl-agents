@@ -8,8 +8,7 @@ import (
 	"github.com/chainguard-dev/clog"
 )
 
-// schedules runs agents at their intervals, one scheduled run at a time per
-// agent. The zero value has none: set isRunning and run before update.
+// schedules runs agents at their intervals, one scheduled run at a time per agent. Set isRunning and run before update.
 type schedules struct {
 	// isRunning reports whether agent has a run going, scheduled or not.
 	isRunning func(agent string) bool
@@ -18,8 +17,8 @@ type schedules struct {
 
 	mu    sync.Mutex
 	loops map[string]scheduleLoop
-	// sweeping has the agents whose scheduled run is going. An agent's old loop
-	// can still be in its run when the new one ticks, so they share it.
+	// sweeping has the agents whose scheduled run is going. An agent's old loop can still be in its run when the new
+	// one ticks, so they share it.
 	sweeping map[string]bool
 }
 
@@ -28,8 +27,7 @@ type scheduleLoop struct {
 	cancel   context.CancelFunc
 }
 
-// update makes intervals, by agent, the only schedules. It doesn't interrupt
-// runs: only ctx, which has to be the same in every call, cancels them.
+// update makes intervals, by agent, the only schedules. Only ctx, which has to be the same in every call, cancels runs.
 func (s *schedules) update(ctx context.Context, intervals map[string]time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -80,16 +78,13 @@ func (s *schedules) loop(loopCtx, runCtx context.Context, agent string, interval
 			if loopCtx.Err() != nil {
 				return
 			}
-			// The ticker keeps one tick pending while the run is in progress, so a
-			// run longer than the interval would otherwise start another sweep
-			// right away. Reset drops that tick and waits a full interval.
+			// Drops the tick that a run longer than the interval leaves pending, or another sweep would start at once.
 			ticker.Reset(interval)
 		}
 	}
 }
 
-// begin reports whether a scheduled run of agent can start. If so, no other
-// can until end.
+// begin reports whether a scheduled run of agent can start. If so, no other can until end.
 func (s *schedules) begin(agent string) bool {
 	if !s.claim(agent) {
 		return false

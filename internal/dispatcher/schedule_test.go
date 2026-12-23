@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// scheduleRuns records when runs of one agent start and end, from when it was
-// made. Each takes delay.
+// scheduleRuns records when runs of one agent start and end, from when it was made. Each takes delay.
 type scheduleRuns struct {
 	began       time.Time
 	delay       time.Duration
