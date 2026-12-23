@@ -14,6 +14,8 @@ Questions are off by default. They work with Claude Code and `agy`.
 1. Set `questionIdentity` on the agent, next to `stsIdentity`. It must differ from `stsIdentity`, and `hl check` refuses it without a `githubIssues` trigger:
 
    ```cue
+   sources: github: observerIdentity: "hl-agents-reader"
+
    agents: "issues": {
    	clis: [{
    		image:   "ghcr.io/example/agent-claude:latest"

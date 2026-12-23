@@ -39,8 +39,11 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		if err := f.Sources.CheckAgent(name, a); err != nil {
 			return err
 		}
+		if err := f.Sources.checkTrigger(name, a); err != nil {
+			return err
+		}
 	}
-	if err := f.Sources.checkPollInterval(); err != nil {
+	if _, err := f.Sources.GitHubPollInterval(); err != nil {
 		return err
 	}
 

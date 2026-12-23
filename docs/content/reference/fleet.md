@@ -44,7 +44,7 @@ Run `hl check` to validate a spec. It rejects fields that don't exist and values
 
 ## `#Fleet`
 
-The settings for a host. All of them are optional.
+The settings for a host. All of them are optional, except that `sources` is required when an agent has a [`trigger`]({{< relref "/reference/triggers#trigger" >}}).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -59,7 +59,7 @@ The settings for a host. All of them are optional.
 | `tailscaleHostname` | string | `"<host>-agents"` | The name of the Rex server's device on your tailnet. It has no effect when `tailscale` is `false`. |
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
-| `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents |
+| `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents. An agent with a `trigger` needs [`github.observerIdentity`](#githubsource). |
 | `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}), counted from when the run started. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
@@ -113,9 +113,11 @@ sources: github: {
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `observerIdentity` | string, not the same as any agent's `stsIdentity` | None | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#turn-on-tokens" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
-| `pollInterval` | string, a Go duration above zero | None | The time between polls, such as `"2m"` |
+| `observerIdentity` | string, not the same as any agent's `stsIdentity` | None. *Required* when an agent has a `trigger`. | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
+| `pollInterval` | string, a Go duration above zero | `"2m"` | The time between polls |
 
 **These settings don't change how agents poll.** Each agent with a [`trigger`]({{< relref "/reference/triggers" >}}) polls on its own `schedule`, with its own [`stsIdentity`]({{< relref "/reference/agent#agent" >}}).
+
+**`hl check` and `hl apply` refuse a fleet that has an agent with a `trigger` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself.
 
 **`hl check` can't compare the identities of an agent that's deployed on its own.** `hl-agentd` refuses to start its runs when its `stsIdentity` is the fleet's `observerIdentity`.

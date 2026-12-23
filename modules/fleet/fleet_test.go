@@ -349,7 +349,7 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": tc.agent}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("Render() err = %v, want %q", err, tc.want)
@@ -385,7 +385,7 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": tc.agent}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("Render() err = %v, want %q", err, tc.want)
@@ -421,7 +421,7 @@ func TestRenderChecksChecksIdentity(t *testing.T) {
 			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": tc.agent}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("Render() err = %v, want %q", err, tc.want)
@@ -577,7 +577,7 @@ func TestRenderChecksTrigger(t *testing.T) {
 			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": a}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("Render() err = %v, want %q", err, tc.want)
@@ -620,6 +620,52 @@ func TestRenderChecksSources(t *testing.T) {
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Errorf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderRequiresObserverIdentityForTriggers(t *testing.T) {
+	const missing = `agent "fixer": trigger needs the fleet's sources.github.observerIdentity`
+	trigger := &Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}
+	for name, tc := range map[string]struct {
+		trigger *Trigger
+		sources *Sources
+		want    string
+	}{
+		"no sources":              {trigger, nil, missing},
+		"no GitHub":               {trigger, &Sources{}, missing},
+		"no identity":             {trigger, &Sources{GitHub: &GitHubSource{PollInterval: "2m"}}, missing},
+		"identity":                {trigger, &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, ""},
+		"no trigger, no sources":  {nil, nil, ""},
+		"no trigger, no identity": {nil, &Sources{GitHub: &GitHubSource{}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixer := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Fix it"}
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: tc.sources, Agents: map[string]Agent{"fixer": fixer}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestGitHubPollInterval(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sources *Sources
+		want    time.Duration
+	}{
+		"no sources": {nil, 2 * time.Minute},
+		"no GitHub":  {&Sources{}, 2 * time.Minute},
+		"unset":      {&Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, 2 * time.Minute},
+		"set":        {&Sources{GitHub: &GitHubSource{PollInterval: "5m"}}, 5 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := tc.sources.GitHubPollInterval(); err != nil || got != tc.want {
+				t.Errorf("GitHubPollInterval() = %v, %v, want %v", got, err, tc.want)
 			}
 		})
 	}
@@ -710,6 +756,16 @@ func TestSourcesCUESchema(t *testing.T) {
 				t.Errorf("validate sources: got %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestPollIntervalCUEDefault(t *testing.T) {
+	var source GitHubSource
+	if err := moduletest.Definition(t, cueModule(t), "#GitHubSource").Decode(&source); err != nil {
+		t.Fatal(err)
+	}
+	if source.PollInterval != "2m" {
+		t.Errorf("default pollInterval = %q, want 2m", source.PollInterval)
 	}
 }
 

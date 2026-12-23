@@ -10,6 +10,8 @@ An agent is a CLI in a container image, with the repositories it works on and th
 This agent works on open issues labeled `agent`, at most four times a day:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "issues": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"
@@ -48,7 +50,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `checksIdentity` | string, not the same as `stsIdentity` | None | The name of the octo-sts trust policy that `hl-agentd` uses to publish the agent's review as a check. A [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) trigger requires it, and it can't be set with another one. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
-| `trigger` | [`#Trigger`]({{< relref "/reference/triggers#trigger" >}}) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
+| `trigger` | [`#Trigger`]({{< relref "/reference/triggers#trigger" >}}) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. It needs [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}) on the fleet. |
 | `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
 | `skills` | map of skill name to a map of file name to text | None | The [skills](#skills) that the agent can use |
 

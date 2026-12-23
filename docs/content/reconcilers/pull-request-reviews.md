@@ -8,6 +8,8 @@ The pull request reviews reconciler picks open pull requests whose latest commit
 These two agents work together on `agent/` pull requests in `example/app`:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: {
 	"reviewer": {
 		clis: [{

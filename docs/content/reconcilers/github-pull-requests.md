@@ -10,6 +10,8 @@ The GitHub pull requests reconciler picks open pull requests that have failed CI
 This agent checks `example/app` every 15 minutes for open `agent/` pull requests that need fixing:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "pr-fixer": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"

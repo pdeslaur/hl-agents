@@ -19,6 +19,8 @@ A **reconciler** is the loop that lets an agent pick up work on its own: find wo
 This agent polls `example/app` every 15 minutes for open issues labeled `agent`:
 
 ```cue
+sources: github: observerIdentity: "hl-agents-reader"
+
 agents: "issues": {
 	clis: [{
 		image:   "ghcr.io/example/agent-claude:latest"
@@ -44,6 +46,8 @@ At each [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) interv
 **`prompt` is required when `trigger` is set.** `hl-agentd` renders it as a Go template with the work item's fields and passes it as the last argument to `command`.
 
 **GitHub access uses `stsIdentity`.** With [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}), `hl-agentd` mints a token to poll GitHub and another for the run; the trust policy must allow both. Without it, sweeps only work on public repositories with GitHub's unauthenticated rate limit, and the run gets no token.
+
+**A fleet with a `trigger` needs `observerIdentity`.** It names a [read-only trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}) that all agents on the host share. `hl check` fails without it, even when the repositories are public.
 
 **Every agent needs model credentials.** The examples in this section leave them out. Mount them with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
 

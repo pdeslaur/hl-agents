@@ -93,7 +93,41 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
 
    Its branch is `agent/` followed by the run's `label`.
 
-To start the agent without a command, [run it on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}) or give it a [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}). For the variables that a run gets with its token, see [Guest files and variables]({{< relref "/reference/guest-files-and-variables#github-and-proxy-variables" >}}).
+To start the agent without a command, [run it on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}) or give it a [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}), which needs [one more identity](#add-a-read-only-identity-for-triggers). For the variables that a run gets with its token, see [Guest files and variables]({{< relref "/reference/guest-files-and-variables#github-and-proxy-variables" >}}).
+
+## Add a read-only identity for triggers
+
+A fleet that has an agent with a [`trigger`]({{< relref "/reference/triggers#trigger" >}}) also needs an `observerIdentity`, a trust policy that can only read. All agents on the host share it, and its token stays on the host.
+
+1. Add the policy to the owner's `.github` repository, next to the first one. For `example/app`, create `.github/chainguard/hl-agents-reader.sts.yaml` in `example/.github`:
+
+   ```yaml
+   issuer: https://spire.example.com
+   subject: spiffe://lab.example.com/host/srv01/agents
+
+   permissions:
+     contents: read
+     issues: read
+     pull_requests: read
+
+   repositories:
+     - app
+   ```
+
+   In `repositories`, list those of every agent with a `trigger`. If they have different owners, add the policy for each owner.
+
+2. Set `observerIdentity` on the [fleet]({{< relref "/reference/fleet#githubsource" >}}) to the policy's file name without `.sts.yaml`. It must differ from every agent's `stsIdentity`:
+
+   ```cue
+   sources: github: observerIdentity: "hl-agents-reader"
+   ```
+
+3. Check the spec, then apply the host:
+
+   ```bash
+   hl check
+   hl host apply srv01
+   ```
 
 ## If minting fails
 

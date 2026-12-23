@@ -331,7 +331,7 @@ func exampleSource(block docBlock) (string, error) {
 	case "modules":
 		open, end = fleetImport+`hosts: srv01: {`, "}"
 	case "trigger", "prompt":
-		open = fleetOpen + `agents: "example": {clis: [{image: "ghcr.io/example/agent:latest"}], prompt: *"Work." | string, `
+		open = fleetOpen + `sources: github: observerIdentity: "hl-agents-reader", agents: "example": {clis: [{image: "ghcr.io/example/agent:latest"}], prompt: *"Work." | string, `
 		end = "}}"
 	default:
 		open, end = fleetOpen, "}"
