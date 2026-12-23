@@ -15,7 +15,7 @@ Add the `agents.fleet` module and its on-host binaries to a custom `hl` binary y
    go get github.com/pdeslaur/hl-agents@latest
    ```
 
-2. Import `github.com/pdeslaur/hl-agents/standard` next to the modules you already use:
+2. Import `github.com/pdeslaur/hl-agents/modules/standard` next to the modules you already use:
 
    ```go
    package main
@@ -24,7 +24,7 @@ Add the `agents.fleet` module and its on-host binaries to a custom `hl` binary y
    	"github.com/pdeslaur/hl/cli"
    	_ "github.com/pdeslaur/hl/modules/standard"
 
-   	_ "github.com/pdeslaur/hl-agents/standard"
+   	_ "github.com/pdeslaur/hl-agents/modules/standard"
    )
 
    func main() { cli.Main() }
