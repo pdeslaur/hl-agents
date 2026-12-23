@@ -1,0 +1,334 @@
+package workqueue
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// fixture runs a queue whose work goes on until the test finishes it.
+type fixture struct {
+	t        *testing.T
+	path     string
+	q        *Queue
+	perAgent int
+	results  map[string]chan error
+	stop     func()
+
+	mu      sync.Mutex
+	started []string
+}
+
+// newFixture opens a queue that doesn't run yet. Call it in a synctest bubble.
+func newFixture(t *testing.T) *fixture {
+	f := &fixture{t: t, path: filepath.Join(t.TempDir(), "workqueue.json"), results: map[string]chan error{}}
+	f.open()
+	return f
+}
+
+func (f *fixture) open() {
+	f.t.Helper()
+	q, err := Open(f.path)
+	if err != nil {
+		f.t.Fatalf("Open() error = %v", err)
+	}
+	f.q = q
+}
+
+func (f *fixture) run() {
+	ctx, cancel := context.WithCancel(f.t.Context())
+	starts := make(chan string)
+	stopped := make(chan struct{})
+	for _, agent := range []string{"a", "b"} {
+		for _, key := range []string{"1", "2", "3"} {
+			f.results[agent+key] = make(chan error, 1)
+		}
+	}
+	results := f.results
+	go func() {
+		defer close(starts)
+		f.q.Run(ctx, f.perAgent, func(ctx context.Context, key WorkKey) error {
+			name := key.Agent + key.Key
+			starts <- name
+			select {
+			case err := <-results[name]:
+				return err
+			case <-ctx.Done():
+				return nil
+			}
+		})
+	}()
+	go func() {
+		defer close(stopped)
+		for name := range starts {
+			f.mu.Lock()
+			f.started = append(f.started, name)
+			f.mu.Unlock()
+		}
+	}()
+	f.stop = func() {
+		cancel()
+		<-stopped
+	}
+	f.t.Cleanup(f.stop)
+}
+
+func (f *fixture) enqueue(name string, priority int) {
+	f.t.Helper()
+	if err := f.q.Enqueue(WorkKey{Agent: name[:1], Source: "test", Key: name[1:]}, priority); err != nil {
+		f.t.Fatalf("Enqueue(%s) error = %v", name, err)
+	}
+	time.Sleep(time.Millisecond) // so that no two keys are equally old
+}
+
+func (f *fixture) finish(name string, err error) {
+	f.results[name] <- err
+}
+
+// checkStarted checks which work started since the last check, in order.
+func (f *fixture) checkStarted(want ...string) {
+	f.t.Helper()
+	synctest.Wait()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.Equal(f.started, want) {
+		f.t.Fatalf("started work = %q, want %q", f.started, want)
+	}
+	f.started = nil
+}
+
+func TestKeyWaitsOnceWithHighestPriority(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.enqueue("a1", 0)
+		f.enqueue("a2", 1)
+		f.enqueue("a1", 2)
+		f.enqueue("a1", 0)
+		f.run()
+		f.checkStarted("a1")
+		f.finish("a1", nil)
+		f.checkStarted("a2")
+		f.finish("a2", nil)
+		f.checkStarted()
+	})
+}
+
+func TestOldestGoesFirstWithinPriority(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.enqueue("a3", 0)
+		f.enqueue("a1", 0)
+		f.enqueue("a2", 5)
+		f.enqueue("a3", 0) // finding it again doesn't move it back
+		f.run()
+		f.checkStarted("a2")
+		f.finish("a2", nil)
+		f.checkStarted("a3")
+		f.finish("a3", nil)
+		f.checkStarted("a1")
+	})
+}
+
+func TestKeyFoundWhileProcessedGetsAnotherTurn(t *testing.T) {
+	for name, result := range map[string]error{
+		"done":      nil,
+		"failed":    errors.New("broken"),
+		"postponed": RequeueAfter(time.Hour),
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				f.perAgent = 2
+				f.run()
+				f.enqueue("a1", 0)
+				f.enqueue("a1", 0)
+				f.enqueue("a1", 0)
+				f.checkStarted("a1")
+				f.finish("a1", result)
+				f.checkStarted("a1")
+				f.finish("a1", nil)
+				time.Sleep(2 * time.Hour)
+				f.checkStarted()
+			})
+		})
+	}
+}
+
+func TestFailedWorkIsDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a1", 0)
+		f.checkStarted("a1")
+		f.finish("a1", errors.New("broken"))
+		time.Sleep(24 * time.Hour)
+		f.checkStarted()
+	})
+}
+
+func TestPostponedWorkWaitsWithoutBlocking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a1", 5)
+		f.enqueue("a2", 0)
+		f.checkStarted("a1")
+		f.finish("a1", fmt.Errorf("agent paused: %w", RequeueAfter(time.Hour)))
+		f.checkStarted("a2")
+		f.finish("a2", nil)
+		time.Sleep(time.Hour - time.Second)
+		f.checkStarted()
+		time.Sleep(time.Second)
+		f.checkStarted("a1")
+	})
+}
+
+func TestFindingPostponedWorkBringsItForward(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a1", 0)
+		f.checkStarted("a1")
+		f.finish("a1", RequeueAfter(time.Hour))
+		f.checkStarted()
+		f.enqueue("a1", 0)
+		f.checkStarted("a1")
+		f.finish("a1", nil)
+		time.Sleep(2 * time.Hour)
+		f.checkStarted()
+	})
+}
+
+func TestLimitPerAgent(t *testing.T) {
+	for _, tt := range []struct {
+		perAgent int
+		want     []string
+	}{
+		{perAgent: 0, want: []string{"a1", "b1"}},
+		{perAgent: 2, want: []string{"a1", "a2", "b1"}},
+	} {
+		t.Run(fmt.Sprint(tt.perAgent), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t)
+				f.perAgent = tt.perAgent
+				f.run()
+				for _, name := range []string{"a1", "a2", "a3", "b1"} {
+					f.enqueue(name, 0)
+				}
+				f.checkStarted(tt.want...)
+			})
+		})
+	}
+}
+
+func TestRestartKeepsWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a1", 0)
+		f.finish("a1", RequeueAfter(time.Hour))
+		f.enqueue("a2", 1)
+		f.enqueue("a3", 0)
+		f.enqueue("b1", 0)
+		f.finish("b1", nil)
+		f.checkStarted("a1", "a2", "b1")
+
+		f.stop() // a2 returns nil because of it
+		f.open()
+		f.run()
+		f.checkStarted("a2")
+		f.finish("a2", nil)
+		f.checkStarted("a3")
+		f.finish("a3", nil)
+		f.checkStarted()
+		time.Sleep(time.Hour)
+		f.checkStarted("a1")
+	})
+}
+
+func TestCrashKeepsWorkInProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a1", 0)
+		f.enqueue("b1", 0)
+		f.checkStarted("a1", "b1")
+		f.finish("b1", nil)
+		synctest.Wait()
+
+		saved, err := os.ReadFile(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		crashed := newFixture(t)
+		if err := os.WriteFile(crashed.path, saved, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		crashed.open()
+		crashed.run()
+		crashed.checkStarted("a1")
+	})
+}
+
+func TestRunWaitsForWorkWhenStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.enqueue("a1", 0)
+		f.enqueue("a2", 0)
+		ctx, cancel := context.WithCancel(t.Context())
+		cleanedUp := 0
+		go func() {
+			time.Sleep(time.Minute)
+			cancel()
+		}()
+		f.q.Run(ctx, 1, func(ctx context.Context, _ WorkKey) error {
+			<-ctx.Done()
+			time.Sleep(time.Second)
+			cleanedUp++
+			return ctx.Err()
+		})
+		if cleanedUp != 1 {
+			t.Errorf("work that ended before Run returned = %d, want 1", cleanedUp)
+		}
+	})
+}
+
+func TestEnqueueFailedSaveChangesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.enqueue("a1", 0)
+		f.enqueue("a2", 1)
+		// A directory at the temporary path makes the save fail.
+		if err := os.Mkdir(f.path+".tmp", 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"1", "3"} {
+			if err := f.q.Enqueue(WorkKey{Agent: "a", Source: "test", Key: key}, 9); err == nil {
+				t.Errorf("Enqueue(a%s) succeeded, want an error", key)
+			}
+		}
+		f.run()
+		f.checkStarted("a2")
+		f.finish("a2", nil)
+		f.checkStarted("a1")
+		f.finish("a1", nil)
+		f.checkStarted()
+	})
+}
+
+func TestOpenRefusesBrokenFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workqueue.json")
+	if err := os.WriteFile(path, []byte("{"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil {
+		t.Error("Open() of a broken file succeeded, want an error")
+	}
+}

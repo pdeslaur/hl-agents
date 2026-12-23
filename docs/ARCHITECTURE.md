@@ -106,6 +106,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`skill`](../internal/skill) | Writes the skills that a run gets |
 | [`untrusted`](../internal/untrusted) | Reads files from the guest, and makes text safe to put in prompts and on GitHub |
 | [`statefile`](../internal/statefile) | Writes JSON state files atomically |
+| [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. Nothing uses it. |
 | [`proxy`](../internal/proxy) | Blocks private addresses, and hosts that an agent may not reach |
 
 ## Glossary
