@@ -105,6 +105,14 @@ var operations = map[string]func(context.Context, *Client, string) error{
 		_, err := c.ListOldestOpenIssues(ctx, token, "o/r", "")
 		return err
 	},
+	"ListAllOpenIssues": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListAllOpenIssues(ctx, token, "o/r")
+		return err
+	},
+	"ListAllOpenPullRequests": func(ctx context.Context, c *Client, token string) error {
+		_, err := c.ListAllOpenPullRequests(ctx, token, "o/r")
+		return err
+	},
 	"ListPullRequests": func(ctx context.Context, c *Client, token string) error {
 		_, err := c.ListPullRequests(ctx, token, "o/r", PullRequestQuery{State: "open"})
 		return err
@@ -356,6 +364,14 @@ func TestListPages(t *testing.T) {
 		out, err := c.ListComments(ctx, "secret-tok", "o/r", 7, time.Time{})
 		return len(out), err
 	}
+	listAllIssues := func(ctx context.Context, c *Client) (int, error) {
+		out, err := c.ListAllOpenIssues(ctx, "secret-tok", "o/r")
+		return len(out), err
+	}
+	listAllPRs := func(ctx context.Context, c *Client) (int, error) {
+		out, err := c.ListAllOpenPullRequests(ctx, "secret-tok", "o/r")
+		return len(out), err
+	}
 	file := func(n int) string { return fmt.Sprintf(`{"filename":"f%d"}`, n) }
 	listFiles := func(ctx context.Context, c *Client) (int, error) {
 		out, err := c.ListPullRequestFiles(ctx, "secret-tok", "o/r", 7)
@@ -372,6 +388,8 @@ func TestListPages(t *testing.T) {
 		"issues":                {total: 250, item: issue, list: listIssues, want: 248},
 		"issues at limit":       {total: 2000, item: issue, list: listIssues, want: 1980},
 		"issues over limit":     {total: 2500, item: issue, list: listIssues, want: 1980, wantWarn: true},
+		"all issues":            {total: 2500, item: issue, list: listAllIssues, want: 2475},
+		"all pull requests":     {total: 2500, item: issue, list: listAllPRs, want: 2500},
 		"comments":              {total: 250, item: comment, list: listComments, want: 250},
 		"comments at limit":     {total: 1000, item: comment, list: listComments, want: 1000},
 		"comments over limit":   {total: 1500, item: comment, list: listComments, want: 1000, wantWarn: true},
@@ -399,5 +417,26 @@ func TestListPages(t *testing.T) {
 				t.Errorf("%d requests, want at most one past the limit", *requests)
 			}
 		})
+	}
+}
+
+func TestListIssuesSendsCursor(t *testing.T) {
+	c := newTestClient("https://api.example", func(w http.ResponseWriter, r *http.Request) {
+		page := r.URL.Query().Get("page")
+		if page != "" && r.URL.Query().Get("after") != "cursor-"+page {
+			http.Error(w, "Pagination with the page parameter is not supported", http.StatusUnprocessableEntity)
+			return
+		}
+		switch page {
+		case "":
+			w.Header().Set("Link", `<https://api.example/issues?page=2&after=cursor-2>; rel="next"`)
+		case "2":
+			w.Header().Set("Link", `<https://api.example/issues?page=3&after=cursor-3>; rel="next"`)
+		}
+		_, _ = w.Write([]byte(`[{"number":1}]`))
+	})
+	got, err := c.ListAllOpenIssues(context.Background(), "tok", "o/r")
+	if err != nil || len(got) != 3 {
+		t.Errorf("ListAllOpenIssues() = %d issues, %v, want one from each of 3 pages", len(got), err)
 	}
 }

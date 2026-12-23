@@ -332,3 +332,80 @@ func TestOpenRefusesBrokenFile(t *testing.T) {
 		t.Error("Open() of a broken file succeeded, want an error")
 	}
 }
+
+func (f *fixture) add(names ...string) error {
+	var keys []WorkKey
+	for _, name := range names {
+		keys = append(keys, WorkKey{Agent: name[:1], Source: "test", Key: name[1:]})
+	}
+	return f.q.Add(keys)
+}
+
+func (f *fixture) mustAdd(names ...string) {
+	f.t.Helper()
+	if err := f.add(names...); err != nil {
+		f.t.Fatalf("Add(%q) error = %v", names, err)
+	}
+}
+
+func TestAddKeepsOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.mustAdd("a3", "a1", "a2", "a3")
+		f.run()
+		for _, name := range []string{"a3", "a1", "a2"} {
+			time.Sleep(time.Millisecond)
+			f.checkStarted(name)
+			f.finish(name, nil)
+		}
+		f.checkStarted()
+	})
+}
+
+func TestAddLeavesQueuedKeysAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a1", 0)
+		f.finish("a1", RequeueAfter(time.Hour))
+		f.enqueue("a2", 0)
+		f.checkStarted("a1", "a2")
+		saved, err := os.Stat(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		f.mustAdd("a1", "a2") // one is postponed, the other is being processed
+		if now, err := os.Stat(f.path); err != nil || !os.SameFile(saved, now) {
+			t.Errorf("Add() of queued keys wrote the file, err = %v", err)
+		}
+		f.finish("a2", nil)
+		time.Sleep(59 * time.Minute)
+		f.checkStarted()
+		time.Sleep(time.Minute)
+		f.checkStarted("a1")
+		f.finish("a1", nil)
+		synctest.Wait()
+
+		f.mustAdd("a1") // its work is over, so it's new again
+		f.checkStarted("a1")
+	})
+}
+
+func TestAddFailedSaveChangesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.enqueue("a1", 0)
+		// A directory at the temporary path makes the save fail.
+		if err := os.Mkdir(f.path+".tmp", 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.add("a1", "a2"); err == nil {
+			t.Error("Add() succeeded, want an error")
+		}
+		f.run()
+		f.checkStarted("a1")
+		f.finish("a1", nil)
+		f.checkStarted()
+	})
+}

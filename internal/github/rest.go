@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 
@@ -12,6 +13,9 @@ import (
 
 // perPage is how many items list calls ask for per page, GitHub's maximum.
 const perPage = 100
+
+// noPageLimit has readPages read every page.
+const noPageLimit = math.MaxInt
 
 // rest returns a go-github client that uses token when non-empty.
 func (c *Client) rest(token string) (*gogithub.Client, error) {

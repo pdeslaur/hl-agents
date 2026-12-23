@@ -63,6 +63,14 @@ type Client struct {
 	HTTPClient *http.Client
 }
 
+// WithETags returns a client like c that remembers GitHub's answers with an
+// ETagTransport of its own. Keep it, as it holds the answers.
+func (c *Client) WithETags() *Client {
+	h := *c.httpClient()
+	h.Transport = &ETagTransport{Base: h.Transport}
+	return &Client{APIURL: c.APIURL, HTTPClient: &h}
+}
+
 // GraphQL sends a GraphQL query to APIURL/graphql using token when non-empty.
 // When out is non-nil and the response's data field is non-null, it is
 // unmarshaled into out.

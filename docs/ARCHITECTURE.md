@@ -55,7 +55,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 ## Add a trigger
 
 1. **Add the options.** In [`modules/fleet/fleet.cue`](../modules/fleet/fleet.cue), define them and add a field to `#Trigger`. In [`fleet.go`](../modules/fleet/fleet.go), mirror them in Go, add the field to the `Trigger` struct and check it in `checkTrigger`.
-2. **Find the work.** Create a folder in `internal/reconcile` with a type that implements `reconcile.Source`. It returns the next `WorkItem`, or nil when there's none. Add the GitHub calls it needs to `internal/github`.
+2. **Find the work.** Create a folder in `internal/reconcile` with a type that implements `reconcile.Source`. It returns the next `WorkItem`, or nil when there's none. Also implement `reconcile.Matcher`, which selects items from lists that agents share. Add the GitHub calls it needs to `internal/github`.
 3. **Add hooks, if the trigger acts around a run.** Implement `reconcile.Hooks`, or `reconcile.Watcher` to also act during the run, and set `Hooks` on the `WorkItem`. `State` returns what a restart needs to restore them.
 4. **Connect it to the dispatcher.** In [`internal/dispatcher/source.go`](../internal/dispatcher/source.go), create the source in `sourceFor`. With hooks, restore them in `hooksFrom`. If they create temporary folders, add the parent folder to `triggerRoots`.
 5. **Document it.** Add:
@@ -106,7 +106,8 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`skill`](../internal/skill) | Writes the skills that a run gets |
 | [`untrusted`](../internal/untrusted) | Reads files from the guest, and makes text safe to put in prompts and on GitHub |
 | [`statefile`](../internal/statefile) | Writes JSON state files atomically |
-| [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. Nothing uses it. |
+| [`discovery`](../internal/discovery) | Reads each repository once for all agents, and queues what their triggers want. Nothing uses it. |
+| [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. Only `discovery` uses it. |
 | [`proxy`](../internal/proxy) | Blocks private addresses, and hosts that an agent may not reach |
 
 ## Glossary

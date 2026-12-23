@@ -20,9 +20,6 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
-// ErrTreeTruncated means GitHub cut a recursive tree response short, so its directory SHAs can't be trusted.
-var ErrTreeTruncated = errors.New("git tree response truncated")
-
 // Work is the trigger data exposed as .Data for a githubPaths work item.
 type Work struct {
 	Path    string `json:"path"`
@@ -51,13 +48,6 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 	}
 	log := clog.FromContext(ctx)
 
-	type candidate struct {
-		repo      string
-		branch    string
-		work      Work
-		auditedAt time.Time
-	}
-
 	var candidates []candidate
 	var errs []error
 	polled := false
@@ -73,9 +63,9 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 				continue
 			}
 		}
-		head, err := s.readHead(ctx, repo, tok)
+		head, err := reconcile.ReadHead(ctx, s.Client, tok, repo)
 		if err != nil {
-			if errors.Is(err, ErrTreeTruncated) {
+			if errors.Is(err, reconcile.ErrTreeTruncated) {
 				return nil, err
 			}
 			log.Warn("githubPaths trigger: poll failed", "repo", repo, "err", err)
@@ -84,26 +74,14 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 		}
 		polled = true
 
-		matched, err := ExpandPaths(s.Paths, head.rootSHA, head.trees)
+		changed, err := s.changed(repo, head)
 		if err != nil {
 			return nil, fmt.Errorf("githubPaths trigger: %w", err)
 		}
-		for _, pw := range matched {
-			label := RunLabel(pw.Path)
-			if skip != nil && skip(repo, label) {
-				continue
+		for _, c := range changed {
+			if skip == nil || !skip(repo, RunLabel(c.work.Path)) {
+				candidates = append(candidates, c)
 			}
-			last := s.lastAudit(repo, pw.Path)
-			if last.TreeSHA == pw.TreeSHA {
-				continue
-			}
-			pw.Commit, pw.PreviousCommit = head.commit, last.Commit
-			candidates = append(candidates, candidate{
-				repo:      repo,
-				branch:    head.branch,
-				work:      pw,
-				auditedAt: last.AuditedAt,
-			})
 		}
 	}
 
@@ -114,14 +92,62 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 		return nil, nil
 	}
 
-	best := candidates[0]
-	for _, c := range candidates[1:] {
-		if c.auditedAt.Before(best.auditedAt) {
-			best = c
+	best := slices.MinFunc(candidates, byLastAudit)
+	return s.workItem(ctx, best.repo, best.branch, best.work)
+}
+
+// candidate is a folder that changed since its last completed audit.
+type candidate struct {
+	repo      string
+	branch    string
+	work      Work
+	auditedAt time.Time
+}
+
+func byLastAudit(a, b candidate) int { return a.auditedAt.Compare(b.auditedAt) }
+
+// changed returns the folders in head that match s.Paths and changed since their last audit, in the order of s.Paths.
+func (s *Source) changed(repo string, head reconcile.Head) ([]candidate, error) {
+	var trees []TreeEntry
+	for _, e := range head.Tree.Entries {
+		if e.Type == "tree" {
+			trees = append(trees, TreeEntry{Path: e.Path, SHA: e.SHA})
 		}
 	}
+	matched, err := ExpandPaths(s.Paths, head.Tree.SHA, trees)
+	if err != nil {
+		return nil, err
+	}
+	var out []candidate
+	for _, work := range matched {
+		last := s.lastAudit(repo, work.Path)
+		if last.TreeSHA == work.TreeSHA {
+			continue
+		}
+		work.Commit, work.PreviousCommit = head.Commit, last.Commit
+		out = append(out, candidate{repo: repo, branch: head.Branch, work: work, auditedAt: last.AuditedAt})
+	}
+	return out, nil
+}
 
-	return s.workItem(ctx, best.repo, best.branch, best.work)
+// Kinds implements reconcile.Matcher.
+func (s *Source) Kinds() reconcile.ItemKinds { return reconcile.ItemKinds{Head: true} }
+
+// Match implements reconcile.Matcher with the changed folders, the one audited longest ago first.
+func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
+	if items.Head == nil {
+		return nil, nil
+	}
+	changed, err := s.changed(repo, *items.Head)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(changed, byLastAudit)
+	var keys []string
+	for _, c := range changed {
+		keys = append(keys, reconcile.ItemKey(repo, RunLabel(c.work.Path)))
+	}
+	return keys, nil
 }
 
 func (s *Source) workItem(ctx context.Context, repo, branch string, work Work) (*reconcile.WorkItem, error) {
@@ -162,65 +188,17 @@ func (s *Source) resolve(ctx context.Context, repo, token, label string) (*recon
 	if !labelRe.MatchString(label) {
 		return nil, fmt.Errorf("%q is not the label of a folder", label)
 	}
-	head, err := s.readHead(ctx, repo, token)
+	head, err := reconcile.ReadHead(ctx, s.Client, token, repo)
 	if err != nil {
 		return nil, err
 	}
-	matched, err := ExpandPaths(s.Paths, head.rootSHA, head.trees)
+	changed, err := s.changed(repo, head)
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(matched, func(w Work) bool { return RunLabel(w.Path) == label })
+	i := slices.IndexFunc(changed, func(c candidate) bool { return RunLabel(c.work.Path) == label })
 	if i < 0 {
 		return nil, nil
 	}
-	work := matched[i]
-	last := s.lastAudit(repo, work.Path)
-	if last.TreeSHA == work.TreeSHA {
-		return nil, nil
-	}
-	work.Commit, work.PreviousCommit = head.commit, last.Commit
-	return s.workItem(ctx, repo, head.branch, work)
-}
-
-// repoHead is the last commit of a repository's default branch, with its folders.
-type repoHead struct {
-	branch  string
-	commit  string
-	rootSHA string
-	trees   []TreeEntry
-}
-
-func (s *Source) readHead(ctx context.Context, repo, token string) (repoHead, error) {
-	branch, err := s.Client.GetDefaultBranch(ctx, token, repo)
-	if err != nil {
-		return repoHead{}, err
-	}
-	commit, err := s.Client.GetBranchCommit(ctx, token, repo, branch)
-	if err != nil {
-		return repoHead{}, err
-	}
-	// Asking by the tree's own SHA would change the root folder's saved TreeSHA and audit it again.
-	rootSHA, trees, err := s.listTree(ctx, repo, commit, token)
-	if err != nil {
-		return repoHead{}, err
-	}
-	return repoHead{branch: branch, commit: commit, rootSHA: rootSHA, trees: trees}, nil
-}
-
-func (s *Source) listTree(ctx context.Context, repo, commit, token string) (string, []TreeEntry, error) {
-	tree, err := s.Client.GetTree(ctx, token, repo, commit)
-	if err != nil {
-		return "", nil, err
-	}
-	if tree.Truncated {
-		return "", nil, fmt.Errorf("git tree for %s (%s): %w", repo, commit, ErrTreeTruncated)
-	}
-	var out []TreeEntry
-	for _, e := range tree.Entries {
-		if e.Type == "tree" {
-			out = append(out, TreeEntry{Path: e.Path, SHA: e.SHA})
-		}
-	}
-	return tree.SHA, out, nil
+	return s.workItem(ctx, repo, head.Branch, changed[i].work)
 }

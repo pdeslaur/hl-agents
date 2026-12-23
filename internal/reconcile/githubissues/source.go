@@ -195,6 +195,29 @@ func (s *Source) resolve(ctx context.Context, repo, token, label string) (*recon
 	return s.workItem(repo, iss), nil
 }
 
+// Kinds implements reconcile.Matcher.
+func (s *Source) Kinds() reconcile.ItemKinds {
+	return reconcile.ItemKinds{Issues: true, PullRequests: true}
+}
+
+// Match implements reconcile.Matcher. It leaves out issues with an open pull request, or an open question of the agent.
+func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
+	openBranches := headBranches(items.PullRequests)
+	var keys []string
+	for _, item := range items.Issues {
+		if openBranches[BranchName(item.Number)] || !s.Filter.hasLabel(item) || s.Filter.match(item) == nil {
+			continue
+		}
+		if s.questions != nil {
+			if q, ok := s.questions.Store.Get(repo, item.Number); ok && q.Agent == s.agentName {
+				continue
+			}
+		}
+		keys = append(keys, reconcile.ItemKey(repo, RunLabel(item.Number)))
+	}
+	return keys, nil
+}
+
 // RunLabel returns the worktree/session label used for an issue number.
 func RunLabel(number int) string {
 	return fmt.Sprintf("issue-%d", number)
@@ -269,7 +292,7 @@ func (s *Source) listIssues(ctx context.Context, repo, token string) ([]reconcil
 	return out, nil
 }
 
-// hasLabel reports whether item has f.Label. Lists don't need it, because GitHub filters them.
+// hasLabel reports whether item has f.Label. A list that GitHub filtered by it doesn't need this.
 func (f Filter) hasLabel(item github.Issue) bool {
 	if f.Label == "" {
 		return true
@@ -354,11 +377,15 @@ func (s *Source) listOpenPRBranches(ctx context.Context, repo, token string) (ma
 	if err != nil {
 		return nil, err
 	}
+	return headBranches(prs), nil
+}
+
+func headBranches(prs []github.PullRequest) map[string]bool {
 	branches := make(map[string]bool, len(prs))
 	for _, pr := range prs {
 		branches[pr.Head.Ref] = true
 	}
-	return branches, nil
+	return branches
 }
 
 // hasMergedPR reports whether issue has a merged pull request from its BranchName. It lists only that branch's closed
