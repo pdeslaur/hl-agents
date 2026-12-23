@@ -1,13 +1,15 @@
 ---
 title: Run on a schedule
 weight: 2
+aliases:
+  - /guides/run-on-a-schedule/
 ---
 
 Set a [`schedule`]({{< relref "/reference/agent#agent" >}}) on an agent so `hl-agentd` runs it at a fixed interval without you starting each run. This guide assumes [What starts a run]({{< relref "/learn/what-starts-a-run" >}}).
 
 ## 1. Set `schedule` and `prompt`
 
-Add `schedule` and `prompt` to the agent in CUE. Include [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}) if the agent pushes branches or opens pull requests:
+Add `schedule` and `prompt` to the agent in CUE. Include [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) if the agent pushes branches or opens pull requests:
 
 ```cue
 agents: "deps": {

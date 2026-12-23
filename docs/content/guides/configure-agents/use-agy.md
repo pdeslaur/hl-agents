@@ -1,6 +1,8 @@
 ---
 title: Use agy
-weight: 5
+weight: 2
+aliases:
+  - /guides/use-agy/
 ---
 
 Run an agent on your Google AI plan, with the Antigravity CLI (`agy`) instead of Claude Code. The example compares a repository's README with its code.
@@ -68,9 +70,9 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
    sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile readme-check
    ```
 
-   Use `reconcile`, because [`hl-agentctl run` can't start an `agy` agent]({{< relref "/guides/start-a-run-by-hand#before-you-start" >}}).
+   Use `reconcile`, because [`hl-agentctl run` can't start an `agy` agent]({{< relref "/guides/give-agents-work/start-a-run-by-hand#before-you-start" >}}).
 
-5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) within 2 minutes to see what `agy` printed, or set a longer [`keepOpen`]({{< relref "/reference/agent#agent" >}}).
+5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/set-up/watch-runs-in-rex#open-a-session" >}}) within 2 minutes to see what `agy` printed, or set a longer [`keepOpen`]({{< relref "/reference/agent#agent" >}}).
 
 ## Choose what `agy` can do without asking
 
@@ -78,5 +80,5 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
 
 ## Next steps
 
-- [Run the agent on a schedule]({{< relref "/guides/run-on-a-schedule" >}}), or give it [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) to work on.
-- [Keep part of your subscription]({{< relref "/guides/keep-part-of-your-subscription" >}}) for yourself.
+- [Run the agent on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}), or give it [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) to work on.
+- [Keep part of your subscription]({{< relref "/guides/configure-agents/keep-part-of-your-subscription" >}}) for yourself.

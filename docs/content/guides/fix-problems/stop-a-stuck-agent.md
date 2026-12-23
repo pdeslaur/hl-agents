@@ -1,6 +1,8 @@
 ---
 title: Stop a stuck agent
-weight: 12
+weight: 2
+aliases:
+  - /guides/stop-a-stuck-agent/
 ---
 
 Close a hanging agent's Rex tab before its `ttl` does, which also removes its microVM, so it stops using compute, credentials and network access. This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) and [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}).

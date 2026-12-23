@@ -1,6 +1,8 @@
 ---
 title: Watch runs in Rex
 weight: 3
+aliases:
+  - /guides/watch-runs-in-rex/
 ---
 
 Connect Rex to a host's Rex server, open a run's tab to watch or type into an agent, and close tabs when you don't need them. This guide assumes [How a run works]({{< relref "/learn/how-a-run-works#session" >}}).
@@ -22,7 +24,7 @@ By default, [`tailscale`]({{< relref "/reference/fleet#fleet" >}}) is `true`, so
 
 **Only the Tailscale user who signed the device in can connect.** See [Remote Access](https://www.superlogical.com/rex/docs/linux/remote-access) in the Rex docs for other clients.
 
-**To use `hl agent run` from your own machine**, give the server the label `hl-agents` in `rex hosts`, or set `HL_AGENTS_REX_HOST`. See [Work With an Agent Yourself]({{< relref "/guides/interactive-runs" >}}).
+**To use `hl agent run` from your own machine**, give the server the label `hl-agents` in `rex hosts`, or set `HL_AGENTS_REX_HOST`. See [Work with an agent yourself]({{< relref "/guides/give-agents-work/interactive-runs" >}}).
 
 ## Open a session
 
@@ -51,4 +53,4 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
   /usr/local/bin/rex kill fix-login
 ```
 
-To close every tab as soon as its agent finishes, set `keepOpen: "0s"`. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab. To end a hanging agent sooner, see [Stop a stuck agent]({{< relref "/guides/stop-a-stuck-agent" >}}).
+To close every tab as soon as its agent finishes, set `keepOpen: "0s"`. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab. To end a hanging agent sooner, see [Stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}).

@@ -2,12 +2,13 @@
 title: Start a run by hand
 weight: 1
 aliases:
+  - /guides/start-a-run-by-hand/
   - /guides/dispatching-runs/
 ---
 
 Give an agent one task from the host, wait for it to finish and read its answer. The example runs a repository's tests and explains any failure.
 
-This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}). For a session that you steer, see [Work With an Agent Yourself]({{< relref "/guides/interactive-runs" >}}).
+This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}). For a session that you steer, see [Work with an agent yourself]({{< relref "/guides/give-agents-work/interactive-runs" >}}).
 
 ## Before you start
 
@@ -67,9 +68,9 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
    run-tests  claude  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
    ```
 
-   `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/watch-runs-in-rex#open-a-session" >}}) before [`keepOpen`]({{< relref "/reference/agent#agent" >}}) closes it.
+   `succeeded` means that the agent finished, not that the tests passed. For its answer, open the `run-tests` session [in Rex]({{< relref "/guides/set-up/watch-runs-in-rex#open-a-session" >}}) before [`keepOpen`]({{< relref "/reference/agent#agent" >}}) closes it.
 
-   If it's `failed`, see [Read a past run]({{< relref "/guides/read-a-past-run" >}}).
+   If it's `failed`, see [Read a past run]({{< relref "/guides/fix-problems/read-a-past-run" >}}).
 
 ## Choose a repository
 
@@ -77,4 +78,4 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
 
 **With several repositories, a run without `-repo` gets none.** It isn't refused: `/work` has no clone, and the run gets no GitHub token. The same happens for an agent without `repos`. `/work` is then a host folder named after the label, which isn't deleted, so another run with the same label gets its files.
 
-**A private repository needs a GitHub token.** See [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}).
+**A private repository needs a GitHub token.** See [Let an agent push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}).

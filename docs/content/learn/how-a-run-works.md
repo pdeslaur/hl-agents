@@ -15,7 +15,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude \
 ```
 
 1. **Accept the run.** `hl-agentd` checks that the agent may use `example/app`, picks the first of its [`clis`]({{< relref "/reference/agent#agent" >}}) that is under its `usageLimit`, then counts the run against [`dailyCap`]({{< relref "/reference/agent#agent" >}}). If any check fails or no CLI has room, the run is refused.
-2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/agent#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) for `example/app`.
+2. **Mint a GitHub token.** With [`stsIdentity`]({{< relref "/reference/agent#agent" >}}), `hl-agentd` mints a short-lived [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for `example/app`.
 3. **Prepare the clone and branch.** `hl-agentd` updates a host-side bare mirror, creates the [clone](#clone) and checks out the [branch](#branch).
 4. **Open the session and microVM.** `hl-agentd` opens a [Rex session](#session) named `fix-login` that starts the [microVM](#microvm) with `/work`, proxy settings and the token, if any.
 5. **Wait for the run to end.** `hl-agentd` waits for the agent to exit, up to [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), or closes the tab of a finished Claude Code.
@@ -29,7 +29,7 @@ Every run gets a **label** that names its clone and branch, and its session if y
 
 ## Clone
 
-Each run on a repository gets a fresh, self-contained **clone** mounted at `/work`. When the run ends or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), `hl-agentd` deletes the clone, so the agent must commit and push before then. [Transcripts]({{< relref "/guides/read-a-past-run" >}}) are kept.
+Each run on a repository gets a fresh, self-contained **clone** mounted at `/work`. When the run ends or hits [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}), `hl-agentd` deletes the clone, so the agent must commit and push before then. [Transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept.
 
 **Two cases keep `/work`.** An [interactive run]({{< relref "/reference/http-api#post-interactive" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
 
@@ -69,7 +69,7 @@ Each run lives in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **s
 | Any other pull request | The pull request is closed or merged |
 | Path audits | The last audit ended |
 
-It can take a few minutes longer. The session stays open while it has a run in progress or a tab that waits for `keepOpen`, and when you reopen the issue in time. It also stays open while `hl-agentd` can't read the issue or pull request on GitHub, which it does as an agent that worked on it. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/read-a-past-run" >}}) are kept.
+It can take a few minutes longer. The session stays open while it has a run in progress or a tab that waits for `keepOpen`, and when you reopen the issue in time. It also stays open while `hl-agentd` can't read the issue or pull request on GitHub, which it does as an agent that worked on it. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept.
 
 If you close the session yourself, it stays closed until the next run. If you only closed the Overview, the session closes with its last run's tab. A run with a session to itself takes the session with it.
 

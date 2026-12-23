@@ -1,7 +1,8 @@
 ---
 title: Let an agent push
-weight: 4
+weight: 1
 aliases:
+  - /guides/let-an-agent-push/
   - /guides/github-tokens/
 ---
 
@@ -92,7 +93,7 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
 
    Its branch is `agent/` followed by the run's `label`.
 
-To start the agent without a command, [run it on a schedule]({{< relref "/guides/run-on-a-schedule" >}}) or give it a [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}). For the variables that a run gets with its token, see [Guest files and variables]({{< relref "/reference/guest-files-and-variables#github-and-proxy-variables" >}}).
+To start the agent without a command, [run it on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}) or give it a [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}). For the variables that a run gets with its token, see [Guest files and variables]({{< relref "/reference/guest-files-and-variables#github-and-proxy-variables" >}}).
 
 ## If minting fails
 

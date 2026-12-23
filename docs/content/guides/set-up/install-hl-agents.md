@@ -2,12 +2,13 @@
 title: Install hl-agents
 weight: 1
 aliases:
+  - /guides/install-hl-agents/
   - /getting-started/installation/
 ---
 
 Build an `hl` binary that includes hl-agents so `hl` can install and configure everything your hosts need. You build `hl` once on the machine you deploy from, and again when you upgrade.
 
-If you already build a custom `hl` binary, follow [Add it to your own hl]({{< relref "/guides/add-to-your-own-hl" >}}) instead.
+If you already build a custom `hl` binary, follow [Add it to your own hl]({{< relref "/guides/set-up/add-to-your-own-hl" >}}) instead.
 
 ## Requirements
 

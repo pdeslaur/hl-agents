@@ -29,7 +29,7 @@ agents: "issues": {
 
 **`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.State`, or one that another reconciler sets, such as `.PR.Number` in this prompt, passes the check. It then fails at each sweep, before a run starts. Try a prompt with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}).
 
-**The prompt doesn't decide whether Claude Code exits when it's done.** That depends on `-p` in `command`. See [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}), and [Keep part of your subscription]({{< relref "/guides/keep-part-of-your-subscription" >}}) for its effect on usage limits.
+**The prompt doesn't decide whether Claude Code exits when it's done.** That depends on `-p` in `command`. See [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}), and [Keep part of your subscription]({{< relref "/guides/configure-agents/keep-part-of-your-subscription" >}}) for its effect on usage limits.
 
 ## Every prompt
 
@@ -55,7 +55,7 @@ These are set with any `trigger`, and without one:
 
 **A scheduled prompt without a `trigger` can only use `.Agent`, `.Repo`, `.Label` and `.Branch`.** The same goes for `hl-agentctl reconcile` on that agent.
 
-**`.Repo` is empty unless the agent has exactly one repository.** The run then has no clone, so the branch in `.Branch` doesn't exist. See [Run on a schedule]({{< relref "/guides/run-on-a-schedule" >}}).
+**`.Repo` is empty unless the agent has exactly one repository.** The run then has no clone, so the branch in `.Branch` doesn't exist. See [Run on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}).
 
 ## GitHub issues
 

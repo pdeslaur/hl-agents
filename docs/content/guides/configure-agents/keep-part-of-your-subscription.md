@@ -1,7 +1,8 @@
 ---
 title: Keep part of your subscription
-weight: 7
+weight: 4
 aliases:
+  - /guides/keep-part-of-your-subscription/
   - /guides/schedules-and-quotas/
 ---
 
@@ -63,13 +64,13 @@ This guide assumes [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limi
    sudo ls -l /var/lib/hl-agents/state/usage/claude/usage.json
    ```
 
-Once the plan is at the limit, `reconcile` fails with `usage limit reached` and scheduled runs are skipped. See [Why didn't my agent run?]({{< relref "/guides/why-didnt-my-agent-run" >}}) to find the reason in the log.
+Once the plan is at the limit, `reconcile` fails with `usage limit reached` and scheduled runs are skipped. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) to find the reason in the log.
 
 Repeat step 1 for every agent on the plan. One without a `usageLimit` keeps starting runs.
 
 ## Limit a Google AI plan
 
-Set up the agent as in [Use agy]({{< relref "/guides/use-agy" >}}), then add a limit with plan `"google"` to its CLI:
+Set up the agent as in [Use agy]({{< relref "/guides/configure-agents/use-agy" >}}), then add a limit with plan `"google"` to its CLI:
 
 ```cue {partial=true}
 agents: "readme-check": clis: [{

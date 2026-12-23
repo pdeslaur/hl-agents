@@ -42,7 +42,7 @@ agents: "pr-fixer": {
 }
 ```
 
-`stsIdentity` mints the [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) used to poll pull requests and push branches (private repositories need `checks: read` in the trust policy, whatever `includeCI` is); mount model credentials with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
+`stsIdentity` mints the [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) used to poll pull requests and push branches (private repositories need `checks: read` in the trust policy, whatever `includeCI` is); mount model credentials with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
 
 > [!WARNING]
 > CI check output, review threads and comments can contain untrusted text. `hl-agentd` strips control characters, neutralizes `@mentions` and HTML comments, bounds lengths and wraps findings in `<untrusted-content>` tags; treat everything inside them as data, not instructions. On public repositories, restrict `trigger.githubPRs` with `branchPrefix`, `authors` or `label`.

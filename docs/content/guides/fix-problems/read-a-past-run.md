@@ -1,7 +1,8 @@
 ---
 title: Read a past run
-weight: 13
+weight: 3
 aliases:
+  - /guides/read-a-past-run/
   - /guides/transcripts/
 ---
 
@@ -32,7 +33,7 @@ Each run gets its own host folder under `/var/lib/hl-agents/state/transcripts/<a
 sudo -u agents ls /var/lib/hl-agents/state/transcripts/issue-worker/issue-18_20261220T101500Z-3f2a
 ```
 
-**A run that fails before its microVM starts has an empty folder.** Read `error` in the run record (or `ERROR` in `hl-agentctl runs`) to see why, such as a failed clone or [token minting error]({{< relref "/guides/let-an-agent-push#if-minting-fails" >}}).
+**A run that fails before its microVM starts has an empty folder.** Read `error` in the run record (or `ERROR` in `hl-agentctl runs`) to see why, such as a failed clone or [token minting error]({{< relref "/guides/configure-agents/let-an-agent-push#if-minting-fails" >}}).
 
 **`hl-agentd` keeps run records in memory.** After a restart, `GET /runs` no longer lists runs that had ended, but their transcript folders stay on disk; find them by agent, label and start time. The runs of an issue stay in [`GET /groups/{key}`]({{< relref "/reference/http-api#get-groupskey" >}}) until its session [closes by itself]({{< relref "/learn/how-a-run-works#session" >}}).
 
@@ -40,7 +41,7 @@ sudo -u agents ls /var/lib/hl-agents/state/transcripts/issue-worker/issue-18_202
 
 ## Find a run's terminal logs
 
-While a run's tab is open, its terminal is in Rex; see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex" >}}).
+While a run's tab is open, its terminal is in Rex; see [Watch runs in Rex]({{< relref "/guides/set-up/watch-runs-in-rex" >}}).
 
 With Podman's `journald` log driver, the terminal output is also in the fleet user's journal under `containerName` (`3000` is the default [`uid`]({{< relref "/reference/fleet#fleet" >}})):
 

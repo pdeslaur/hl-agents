@@ -136,8 +136,8 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `cli` | string | The `cli` of the entry in the agent's [`clis`]({{< relref "/reference/agent#agent" >}}) that the run uses. Left out if the run started before `hl-agentd` recorded it. |
 | `model` | string | The `model` of that entry when the run started. Left out if it had none. |
 | `finishedAt` | string, a UTC time | When the run ended. Left out while it's going, and for a run that a restart interrupted. |
-| `transcriptDir` | string | The host folder that keeps the run's [transcripts]({{< relref "/guides/read-a-past-run" >}}). |
-| `containerName` | string | The name of the run's container, which its [terminal logs]({{< relref "/guides/read-a-past-run#find-a-runs-terminal-logs" >}}) are tagged with in the journal. |
+| `transcriptDir` | string | The host folder that keeps the run's [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}). |
+| `containerName` | string | The name of the run's container, which its [terminal logs]({{< relref "/guides/fix-problems/read-a-past-run#find-a-runs-terminal-logs" >}}) are tagged with in the journal. |
 
 **Use `status`, not `exitCode`, to tell whether a run worked.** If the Rex session can't start, the run is `failed` but its `exitCode` is `0`.
 
@@ -254,7 +254,7 @@ The response is a [run record](#run-record), once the Rex session is open.
 
 **The clone is kept when the run ends.** Resuming starts a new microVM with the same files and conversation, and a new GitHub token. If the session is still open, the response is its record and nothing starts.
 
-**A session is deleted 7 days after you last used it**, with its clone. Its [transcripts]({{< relref "/guides/read-a-past-run" >}}) are kept as long as any other run's.
+**A session is deleted 7 days after you last used it**, with its clone. Its [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept as long as any other run's.
 
 **`keepOpen` doesn't apply.** An interactive run still ends at the agent's `ttl`, and counts towards its `dailyCap` each time it starts.
 

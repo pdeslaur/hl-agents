@@ -11,7 +11,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 |---|---|
 | The clone at `/work` | Read and write. Fresh copy, deleted after the run, except interactive runs keep it for 7 days after last use and runs with no repository keep their `/work` folder. See [Clone]({{< relref "/learn/how-a-run-works#clone" >}}). |
 | The file mounted with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}) | Read only |
-| Its own [transcript]({{< relref "/guides/read-a-past-run" >}}) folder | Read and write. Kept after the run. Includes earlier runs of an interactive session when resumed. |
+| Its own [transcript]({{< relref "/guides/fix-problems/read-a-past-run" >}}) folder | Read and write. Kept after the run. Includes earlier runs of an interactive session when resumed. |
 | Other runs' transcripts | Not mounted |
 | The usage folder, with [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}) on the `claude` plan | Read and write. Shared by every agent on that plan. |
 | Its own question folder, with [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) on an issue run | Read and write. What it writes there can be posted on its issue. Deleted after the run. |
@@ -20,7 +20,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | The `issuesIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own finish folder, except for interactive runs | Read and write. Signals a finished turn. Deleted after the run. |
 | [Skills]({{< relref "/reference/agent#skills" >}}), CLI config files and the `ask_question` tool | Read only |
-| The GitHub token, with [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}) | Full use, until it expires |
+| The GitHub token, with [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) | Full use, until it expires |
 | The public internet | Open by default, through `hl-agents-proxy` |
 | Private, loopback, link-local, multicast, Tailscale and unspecified addresses | Blocked by the proxy |
 | The rest of the host's files | Not mounted |
@@ -59,7 +59,7 @@ The proxy always refuses these addresses, for every agent:
 
 **Any port is allowed.** A `CONNECT` tunnel isn't limited to HTTPS, so an agent can also reach services such as SSH on public hosts. `allowHosts` doesn't limit ports either.
 
-**`allowHosts` is not a hard boundary.** The proxy identifies an agent by the username in its proxy URL, which code in the microVM can change or omit. Without a username it knows, the proxy allows every public host. Private addresses are blocked either way. Use [`allowHosts`]({{< relref "/guides/limit-network-access" >}}) to keep a well-behaved agent on track, not to contain a hostile one.
+**`allowHosts` is not a hard boundary.** The proxy identifies an agent by the username in its proxy URL, which code in the microVM can change or omit. Without a username it knows, the proxy allows every public host. Private addresses are blocked either way. Use [`allowHosts`]({{< relref "/guides/configure-agents/limit-network-access" >}}) to keep a well-behaved agent on track, not to contain a hostile one.
 
 **An allowed host can still receive your data.** An agent that can reach `github.com` can send what it reads to any repository its credentials can write to.
 
@@ -73,7 +73,7 @@ The proxy always refuses these addresses, for every agent:
 
 **Always list `repositories`.** Without it, the token covers every repository of that owner that the octo-sts app can access.
 
-**All agents on a host share one identity.** A policy can't tell them apart. Use a separate policy and [`stsIdentity`]({{< relref "/guides/let-an-agent-push" >}}) for each set of permissions, but don't rely on the policy to check which agent is asking.
+**All agents on a host share one identity.** A policy can't tell them apart. Use a separate policy and [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each set of permissions, but don't rely on the policy to check which agent is asking.
 
 **The token isn't renewed.** GitHub makes these tokens expire after one hour. If an agent works longer than that, it can't push any more, whatever its `ttl`.
 
@@ -85,7 +85,7 @@ The proxy always refuses these addresses, for every agent:
 
 **The `claude` usage folder is shared.** With [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}) on the `claude` plan, the usage folder is mounted read and write for every agent on that plan, so one agent can change the report that decides whether the others may run.
 
-**Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
+**Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/fix-problems/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
 
 **Questions and findings are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}), an audit agent's findings are filed as GitHub issues. `hl-agentd` neutralizes mentions and HTML comments and refuses a question or findings that contain the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
 

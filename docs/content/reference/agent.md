@@ -35,13 +35,13 @@ An agent and the limits on its runs. Only `clis` is always required.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `clis` | list of one or more [`#CLI`](#cli) | *required* | The CLIs that the agent can run, in order of preference. Each run uses the first one whose plan is [under its `usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). |
-| `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/start-a-run-by-hand#choose-a-repository" >}}). |
+| `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/give-agents-work/start-a-run-by-hand#choose-a-repository" >}}). |
 | `memory` | string, a whole number of `m` or `g`, `"256m"` or more | `"2g"` | The memory of each run's microVM, written as for `podman run --memory`. A program that needs more is killed. |
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}). |
 | `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day. See [Daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). |
 | `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. |
 | `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}). `"0s"` closes it right away. |
-| `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
+| `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` trigger. |
 | `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns filing issues off | The name of the octo-sts trust policy that `hl-agentd` uses to turn an audit's [findings]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) into GitHub issues. It needs a `githubPaths` trigger. |
 | `issues` | [`#Issues`](#issues) | None | Settings for the issues filed from an audit's findings. It needs `issuesIdentity`. |
@@ -88,12 +88,12 @@ A CLI that an agent can run, and the settings that depend on it. Only `image` is
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `image` | [image]({{< relref "/reference/fleet#images" >}}) | *required* | The agent's container image. Each run pulls it again if there's a newer one. |
-| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/use-agy" >}}). [Some settings depend on it](#settings-that-depend-on-cli). |
+| `cli` | `"claude"` or `"agy"` | `"claude"` | The program that the image runs: Claude Code or the [Antigravity CLI]({{< relref "/guides/configure-agents/use-agy" >}}). [Some settings depend on it](#settings-that-depend-on-cli). |
 | `model` | string, not empty and not starting with `-` | None, which uses the CLI's default | The [model](#models) for every run with this CLI. |
 | `command` | list of strings | `[]` | The command to run. When it's empty, the run uses the image's default. |
 | `usageLimit` | [`#UsageLimit`](#usagelimit) | None | Stop using this CLI for new runs once its model subscription is used beyond a percentage. Every entry of `clis` but the last needs one, because the entries after it would never be used. |
 | `oauth` | [`#OAuthMount`](#oauthmount) | None | A credential file to mount in the microVM |
-| `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/read-a-past-run" >}}). |
+| `transcriptPath` | string, an absolute path with no `:` or `,` | Where `cli` writes them: `"/root/.claude/projects"` for Claude Code, `"/root/.gemini/antigravity-cli/brain"` for `agy` | Where the agent writes its session transcripts in the microVM. Each run gets a new host folder there, which is [kept after the run]({{< relref "/guides/fix-problems/read-a-past-run" >}}). |
 
 ### Settings that depend on `cli`
 
@@ -152,7 +152,7 @@ How `hl-agentd` files an audit's findings as GitHub issues. See [Repository path
 
 ## Skills
 
-`skills` maps each skill's name to its files, by file name. The agent gets them read-only, [where its `cli` looks for skills]({{< relref "/guides/add-skills#where-the-agent-finds-its-skills" >}}):
+`skills` maps each skill's name to its files, by file name. The agent gets them read-only, [where its `cli` looks for skills]({{< relref "/guides/configure-agents/add-skills#where-the-agent-finds-its-skills" >}}):
 
 ```cue {partial=true}
 agents: "issue-triage": skills: "issue-format": "SKILL.md": """
@@ -165,7 +165,7 @@ agents: "issue-triage": skills: "issue-format": "SKILL.md": """
 	"""
 ```
 
-To load skills from files, see [Add skills]({{< relref "/guides/add-skills" >}}). `hl check` fails if a skill breaks one of these limits:
+To load skills from files, see [Add skills]({{< relref "/guides/configure-agents/add-skills" >}}). `hl check` fails if a skill breaks one of these limits:
 
 | Part | Limit |
 |---|---|
@@ -181,7 +181,7 @@ To load skills from files, see [Add skills]({{< relref "/guides/add-skills" >}})
 
 ## `#UsageLimit`
 
-How much of a model subscription can be used before the agent stops starting runs on it. See [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) for how the limit works, and [Keep part of your subscription]({{< relref "/guides/keep-part-of-your-subscription" >}}) to set one up.
+How much of a model subscription can be used before the agent stops starting runs on it. See [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) for how the limit works, and [Keep part of your subscription]({{< relref "/guides/configure-agents/keep-part-of-your-subscription" >}}) to set one up.
 
 | Field | Type | Default | Description |
 |---|---|---|---|

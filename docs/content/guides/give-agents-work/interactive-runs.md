@@ -1,6 +1,8 @@
 ---
-title: Work With an Agent Yourself
-weight: 2
+title: Work with an agent yourself
+weight: 3
+aliases:
+  - /guides/interactive-runs/
 ---
 
 `hl agent run` gives you an agent in its own microVM, with a clone of your repository, in a Rex session on your machine. Use it for one-off work that you want to steer.
@@ -19,8 +21,8 @@ Select it in the Rex app.
 
 ## Before you start
 
-- Your `hl` binary includes the hl-agents modules, as in [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
-- The Rex app is running on your machine and is [connected to the agents' Rex server]({{< relref "/guides/watch-runs-in-rex#connect-to-the-rex-server" >}}).
+- Your `hl` binary includes the hl-agents modules, as in [Install hl-agents]({{< relref "/guides/set-up/install-hl-agents" >}}).
+- The Rex app is running on your machine and is [connected to the agents' Rex server]({{< relref "/guides/set-up/watch-runs-in-rex#connect-to-the-rex-server" >}}).
 - That server's label in `rex hosts` is `hl-agents`. For another label, set `HL_AGENTS_REX_HOST`.
 
 `hl agent run` reaches `hl-agentd` through Rex, so it doesn't use SSH.

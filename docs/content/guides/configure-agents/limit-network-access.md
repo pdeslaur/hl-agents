@@ -1,7 +1,8 @@
 ---
 title: Limit network access
-weight: 8
+weight: 5
 aliases:
+  - /guides/limit-network-access/
   - /security/network-access/
 ---
 

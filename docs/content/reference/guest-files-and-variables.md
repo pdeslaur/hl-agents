@@ -7,7 +7,7 @@ weight: 5
 
 ## GitHub and proxy variables
 
-A run gets these variables when the agent has a [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) and the run has a repository. See [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}) to set it up.
+A run gets these variables when the agent has a [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) and the run has a repository. See [Let an agent push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) to set it up.
 
 | Variable | Value |
 |---|---|

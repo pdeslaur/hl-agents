@@ -9,7 +9,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
 
 ## Prerequisites
 
-- An `hl` binary that includes hl-agents, a host and a container image with Claude Code. See [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
+- An `hl` binary that includes hl-agents, a host and a container image with Claude Code. See [Install hl-agents]({{< relref "/guides/set-up/install-hl-agents" >}}).
 - Rex for Mac and a [Tailscale](https://tailscale.com) account with MagicDNS and HTTPS certificates enabled.
 
 ## Steps
@@ -54,7 +54,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    srv01: 9 files, 5 units
    ```
 
-   If it prints `7 files`, your `hl` binary doesn't embed `hl-agentd` and `hl-agentctl`; rebuild it as shown in [Install hl-agents]({{< relref "/guides/install-hl-agents" >}}).
+   If it prints `7 files`, your `hl` binary doesn't embed `hl-agentd` and `hl-agentctl`; rebuild it as shown in [Install hl-agents]({{< relref "/guides/set-up/install-hl-agents" >}}).
 
 3. **Plan and apply the host.**
 
@@ -72,7 +72,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
      /usr/local/bin/rex server tailscale login
    ```
 
-   See [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex#connect-to-the-rex-server" >}}) for other clients and `hl agent run` setup.
+   See [Watch runs in Rex]({{< relref "/guides/set-up/watch-runs-in-rex#connect-to-the-rex-server" >}}) for other clients and `hl agent run` setup.
 
 5. **Start a run on the host.** List your agents with [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}), then start a [run]({{< relref "/learn/how-a-run-works" >}}) with [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}):
 
@@ -89,7 +89,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    sudo -u agents /var/lib/hl-agents/bin/hl-agentctl run claude -label first-run -async
    ```
 
-   It prints the run's JSON record with `"status": "running"`. To start a session from your own machine instead, see [Work With an Agent Yourself]({{< relref "/guides/interactive-runs" >}}).
+   It prints the run's JSON record with `"status": "running"`. To start a session from your own machine instead, see [Work with an agent yourself]({{< relref "/guides/give-agents-work/interactive-runs" >}}).
 
 6. **Check that it's running.**
 
@@ -111,7 +111,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
 
    Open the `first-run` session on `srv01-agents` in Rex, follow Claude Code's sign-in prompts, ask `Summarize what this repository does.` and enter `/exit` when it answers. Leaving Claude Code idle for 2 minutes also closes the session and marks the run `succeeded`; see [Closing finished sessions]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}).
 
-   An interactive sign-in lasts for one [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}). For unattended credentials, see [`#OAuthMount`]({{< relref "/reference/agent#oauthmount" >}}); for pushing to GitHub, see [Let an agent push]({{< relref "/guides/let-an-agent-push" >}}).
+   An interactive sign-in lasts for one [microVM]({{< relref "/learn/how-a-run-works#microvm" >}}). For unattended credentials, see [`#OAuthMount`]({{< relref "/reference/agent#oauthmount" >}}); for pushing to GitHub, see [Let an agent push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}).
 
 8. **Check the result and close the session.**
 
@@ -124,7 +124,7 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    first-run  claude  claude  -      example/app  succeeded  0     session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1
    ```
 
-   If you exited with `/exit`, the [session]({{< relref "/learn/how-a-run-works#session" >}}) stays open for 2 more minutes. To close it sooner, end it on the host (see [Watch runs in Rex]({{< relref "/guides/watch-runs-in-rex#close-a-tab" >}})):
+   If you exited with `/exit`, the [session]({{< relref "/learn/how-a-run-works#session" >}}) stays open for 2 more minutes. To close it sooner, end it on the host (see [Watch runs in Rex]({{< relref "/guides/set-up/watch-runs-in-rex#close-a-tab" >}})):
 
    ```bash
    sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \

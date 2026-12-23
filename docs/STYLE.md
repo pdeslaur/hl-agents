@@ -82,7 +82,7 @@ See [Why hl-agents]({{< relref "/learn/why-hl-agents" >}}).
 
 ## Adding, moving and deleting pages
 
-Create a Markdown file in the directory of its section, with a `title` and a `weight` that sets its position. A section shows up in the sidebar once its directory has a page. When you add the first page to a section, add an `_index.md` too, with a sentence or two about the section; its title and position are already set in [`hugo.yaml`](hugo.yaml).
+Create a Markdown file in the directory of its section, with a `title` and a `weight` that sets its position. A guide goes in the folder of its group, such as `content/guides/set-up/`, and its `weight` sets its position in that group. A section shows up in the sidebar once its directory has a page. When you add the first page to a section, add an `_index.md` too, with a sentence or two about the section; its title and position are already set in [`hugo.yaml`](hugo.yaml).
 
 Every published URL — including `/` and each section's `_index.md` — is listed in [`urls.txt`](urls.txt):
 
