@@ -95,7 +95,7 @@ fix-login  claude  claude  -       example/app  succeeded  0     session:01a2913
 | `SESSION` | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs for the same issue or pull request share. It's empty until the run's tab is open. |
 | `ERROR` | Why `hl-agentd` couldn't complete the run. It's empty when the agent itself exits with an error. |
 
-**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/learn/how-a-run-works#restarts" >}}).
+**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/reference/agent#after-a-restart" >}}).
 
 ## `watch`
 
@@ -127,7 +127,7 @@ pr-fixer  16:58    1m10s  running
 
 **A pull request shows up when the run that opened it ends.** `hl-agentd` looks it up by the issue's branch, with the agent's [`stsIdentity`]({{< relref "/reference/agent#agent" >}}). Without one, the pull request shows up when an agent works on it.
 
-**The list is kept when `hl-agentd` restarts.** A run that it can't [pick up]({{< relref "/learn/how-a-run-works#restarts" >}}) becomes `failed`. While `hl-agentd` is down, `watch` keeps the last list on screen and tries again. The list is deleted when `hl-agentd` [closes the session]({{< relref "/learn/how-a-run-works#session" >}}) of finished work.
+**The list is kept when `hl-agentd` restarts.** A run that it can't [pick up]({{< relref "/reference/agent#after-a-restart" >}}) becomes `failed`. While `hl-agentd` is down, `watch` keeps the last list on screen and tries again. The list is deleted when `hl-agentd` [closes the session]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) of finished work.
 
 **Runs that you start by hand aren't listed.** Use [`runs`](#runs) for those. For each run's transcript folder, see [`GET /groups/{key}`]({{< relref "/reference/http-api#get-groupskey" >}}).
 

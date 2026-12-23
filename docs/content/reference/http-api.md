@@ -113,7 +113,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 ]
 ```
 
-**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/learn/how-a-run-works#restarts" >}}).
+**The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/reference/agent#after-a-restart" >}}).
 
 | Status | Meaning |
 |---|---|
@@ -178,7 +178,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `pullRequest` | int | The number of the pull request. Left out while [none is known]({{< relref "/reference/hl-agentctl#watch" >}}). |
 | `runs` | list of objects | The [run records](#run-record), oldest first, or `[]` if there are none |
 
-**The list is kept on disk, in `<home>/state/groups/`.** Restarting `hl-agentd` doesn't clear it. It's deleted when `hl-agentd` [closes the session]({{< relref "/learn/how-a-run-works#session" >}}) of finished work.
+**The list is kept on disk, in `<home>/state/groups/`.** Restarting `hl-agentd` doesn't clear it. It's deleted when `hl-agentd` [closes the session]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) of finished work.
 
 | Status | Meaning |
 |---|---|

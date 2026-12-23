@@ -5,7 +5,7 @@ aliases:
   - /reference/configuration/
 ---
 
-An agent is a CLI in a container image, with the repositories it works on and the limits on its runs. Look up here the fields of one agent in a [fleet]({{< relref "/reference/fleet" >}})'s `agents`, except the options of its [`trigger`]({{< relref "/reference/triggers" >}}).
+An agent is a CLI in a container image, with the repositories it works on and the limits on its runs. Look up here the exact rules for its runs, and the fields of one agent in a [fleet]({{< relref "/reference/fleet" >}})'s `agents`, except the options of its [`trigger`]({{< relref "/reference/triggers" >}}).
 
 This agent works on open issues labeled `agent`, at most four times a day:
 
@@ -40,7 +40,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}). |
 | `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day. See [Daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). |
 | `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. |
-| `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}). `"0s"` closes it right away. |
+| `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes](#when-a-tab-closes). `"0s"` closes it right away. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` trigger. |
 | `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns filing issues off | The name of the octo-sts trust policy that `hl-agentd` uses to turn an audit's [findings]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) into GitHub issues. It needs a `githubPaths` trigger. |
@@ -55,7 +55,83 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 **`prompt` is added to the end of the CLI's `command`, as one argument.** Runs that you start with `hl-agentctl run` don't use it. See [Prompt variables]({{< relref "/reference/prompt-variables" >}}) for the variables it can use.
 
+### Labels, clones and branches
+
+**The default [label]({{< relref "/learn/how-a-run-works#label" >}}) is `<agent>-<Unix timestamp>`.** Pass `-label` to set another one. A reconciler sets its own, such as `issue-16`. Labels for runs on a repository can't contain spaces, `/` or `\`.
+
+**Two runs of the same agent can't share a label at once.** The second fails because the first holds the [clone]({{< relref "/learn/how-a-run-works#clone" >}}).
+
+**Each clone is self-contained.** `hl-agentd` makes it from a bare mirror of the repository on the host, which it updates first. It deletes the clone when the run ends or reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
+
+**Two kinds of run keep `/work`.** An [interactive run]({{< relref "/reference/http-api#post-interactive" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
+
+**A new [branch]({{< relref "/learn/how-a-run-works#branch" >}}) ignores the one on GitHub.** `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push. A `githubPRs` reconciler checks out the [pull request's existing branch]({{< relref "/reconcilers/github-pull-requests" >}}) instead.
+
+### Session names
+
+Runs for the same change share a [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), each in a tab named after its agent. Its first tab, **Overview**, shows the same list of runs as [`hl-agentctl watch`]({{< relref "/reference/hl-agentctl#watch" >}}).
+
+| Run for | Session name |
+|---|---|
+| Issue 118 in `example/app` | `app #118` and the issue's title |
+| A pull request from the branch `agent/issue-118` | The same session |
+| Any other pull request | `app PR #156` and its title |
+| A path audit | `app audits` |
+| A run started by hand, or by a schedule without a `trigger` | The run's label |
+
+**A run opens in the background.** The tab you're using keeps the focus.
+
+**A run can get a session of its own.** If `hl-agentd` can't use the shared session, it opens one named after the run's label.
+
+### When a tab closes
+
+By default, a run's tab [closes]({{< relref "/learn/how-a-run-works#closing-finished-sessions" >}}) 2 minutes after its agent finishes, and its output goes with it. Set `keepOpen` to keep it open for longer, or to `"0s"` to close it right away.
+
+| Agent | Finishes when | The run ends |
+|---|---|---|
+| Claude Code with `-p`, and `agy` | It exits | When it exits, so the agent can start its next run while you can still read the output |
+| Claude Code without `-p` | It ends its turn with no background or scheduled tasks, or exits | When `hl-agentd` closes the tab, or when it exits. The agent's next run waits until then. |
+
+**A run whose tab `hl-agentd` closes this way is marked `succeeded`.** For an agent that exits, `hl-agentd` records the result and removes the microVM and clone right away.
+
+**Activity restarts the wait; being attached does not.** Sending a prompt or running a tool keeps the tab open, but the Rex app attaches to every session, so `hl-agentd` can't tell if you're looking. Unsent input is lost when the tab closes.
+
+**Some tabs don't wait for `keepOpen`.** A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab, and one that asks a [question]({{< relref "/reconcilers/questions-and-answers" >}}) closes at once. The tab of an [interactive run]({{< relref "/guides/give-agents-work/interactive-runs" >}}) stays open while the agent is idle, and closes as soon as you exit.
+
+**The microVM is removed even if the tab stays open.** Podman removes it when the agent exits, and `hl-agentd` removes it when the tab closes during a run or the run reaches its `ttl`.
+
 **Claude Code reports when it finishes, for `keepOpen`.** `hl-agentd` mounts a folder at `/run/hl-agents/finish` and adds hooks to `--settings`. If a Claude Code build doesn't report background tasks to its `Stop` hook, its tab isn't closed until it exits. It isn't a security boundary: an agent can report that it finished early or never, but can only end its own run.
+
+### When a shared session closes
+
+**A shared session closes an hour after its work is over**, with its Overview:
+
+| Session for | Closes an hour after |
+|---|---|
+| An issue | The issue is closed |
+| Any other pull request | The pull request is closed or merged |
+| Path audits | The last audit ended |
+
+It can take a few minutes longer. The session stays open while it has a run in progress or a tab that waits for `keepOpen`, and when you reopen the issue in time. It also stays open while `hl-agentd` can't read the issue or pull request on GitHub, which it does as an agent that worked on it. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept.
+
+**If you close the session yourself, it stays closed until the next run.** If you only closed the Overview, the session closes with its last run's tab. A run with a session to itself takes the session with it.
+
+### After a restart
+
+When `hl-agentd` [starts again]({{< relref "/learn/how-a-run-works#restarts" >}}), and before it looks for work, it picks up each run whose session is still open: it closes the tab when the agent is done, posts its question and records its result. [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) still counts from when the tab opened, and no scheduled run of that agent starts in the meantime. You can keep working in an open interactive run, and runs that start later still join the open sessions.
+
+**A tab waiting for `keepOpen` still closes on time.** If its time passed while `hl-agentd` was down, it closes at the next start.
+
+**The result can be lost with `keepOpen: "0s"`.** If the agent exits while `hl-agentd` is down, Rex doesn't keep its exit code. The run is recorded as `failed` with the error `result unknown`.
+
+**Runs that can't be picked up are cleaned up.** `hl-agentd` closes the tab, removes the microVM, deletes the clone and temporary files, and logs `run interrupted by a restart` with the agent, issue and reason. A reconciler finds the work again at a later sweep. This happens when:
+
+- The session ended, such as when the host or the Rex server restarted.
+- The run had no tab yet, because it was still being set up.
+- The agent is no longer in the fleet's config.
+- The run's clone is gone.
+
+**A run that can't be cleaned up keeps its files.** `hl-agentd` tries again every minute, and starts no other run of that agent on the same label until it's done. Sessions and tabs that `hl-agentd` didn't open are never touched.
 
 ### Deploy an agent on its own
 
