@@ -12,8 +12,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 )
 
-// newETagGitHub returns a GitHub with open issues #1 to #issues, and a client
-// that remembers its answers.
+// newETagGitHub returns a GitHub with open issues #1 to #issues, and a client that remembers its answers.
 func newETagGitHub(t *testing.T, issues int) (*githubtest.ETags, *Client) {
 	t.Helper()
 	gh := &githubtest.ETags{GitHub: githubtest.New(t, "o/r", "")}

@@ -58,8 +58,7 @@ func ExitCode(err error) int {
 	return 0
 }
 
-// Exited reports whether the process that Wait waited on ended, given Wait's error. It didn't when the wait
-// itself failed or timed out.
+// Exited reports from Wait's error whether the process ended, rather than the wait itself failing or timing out.
 func Exited(err error) bool {
 	var failed *Error
 	return err == nil || errors.As(err, &failed) && failed.exited
@@ -76,9 +75,9 @@ type Session struct {
 	Output string
 }
 
-// New opens a session called name that runs command in a window called window, or one that Rex names when it's
-// empty. keepOpen keeps it open once the command exits.
-// The caller checks the IDs it needs. Output is also set when it can't be parsed.
+// New opens a session called name that runs command in a window called window, or one that Rex names when it's empty.
+// keepOpen keeps it open once the command exits. The caller checks the IDs it needs. Output is also set when it can't
+// be parsed.
 func (c Client) New(ctx context.Context, name, window string, keepOpen bool, command ...string) (Session, error) {
 	args := []string{"new", name, "--shell=none", "--json"}
 	if window != "" {
@@ -112,8 +111,7 @@ func (c Client) New(ctx context.Context, name, window string, keepOpen bool, com
 	return s, nil
 }
 
-// NewWindow opens a window called name that runs command in a session, as New does. The session's active window
-// stays active.
+// NewWindow runs command in a new window of a session, as New does. The session's active window stays active.
 func (c Client) NewWindow(ctx context.Context, sessionID, name string, keepOpen bool, command ...string) (Session, error) {
 	args := []string{"window", "new", name, "-s", sessionID, "--shell=none", "--focus=false", "--json"}
 	if keepOpen {
@@ -258,8 +256,7 @@ func (c Client) Apps(ctx context.Context) ([]App, error) {
 	return apps, nil
 }
 
-// SelectSession brings a session to the front in the app. It returns ErrRemoteControlOff if the app doesn't
-// allow that.
+// SelectSession brings a session to the front in the app, or returns ErrRemoteControlOff if the app doesn't allow it.
 func (c Client) SelectSession(ctx context.Context, appID, sessionID string) error {
 	_, err := c.run(ctx, "-C", appID, "do", "session.select", "session_id="+sessionID)
 	// Rex's exit status is the same for every failure.

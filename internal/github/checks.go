@@ -11,10 +11,7 @@ import (
 )
 
 const (
-	// maxCheckRunPages bounds how many pages of check runs one list call reads.
-	maxCheckRunPages = 20
-	// maxCheckSuitePages bounds how many pages of check suites one list call
-	// reads.
+	maxCheckRunPages   = 20
 	maxCheckSuitePages = 10
 )
 
@@ -48,8 +45,7 @@ func newCheckRun(r *gogithub.CheckRun) CheckRun {
 	}
 }
 
-// CheckRunRequest is what CreateCheckRun and UpdateCheckRun send. Name is
-// required, and other empty fields are left out.
+// CheckRunRequest is what CreateCheckRun and UpdateCheckRun send. Only Name is required, and empty fields are left out.
 type CheckRunRequest struct {
 	Name        string
 	Status      string
@@ -170,8 +166,7 @@ func checkRunOutput(o *CheckOutput) *gogithub.CheckRunOutput {
 	return out
 }
 
-// ListCheckRuns returns the latest run of each check on a commit. It reads up
-// to maxCheckRunPages pages, and logs a warning when there are more.
+// ListCheckRuns returns the latest run of each check on a commit. Past maxCheckRunPages pages, it only logs a warning.
 func (c *Client) ListCheckRuns(ctx context.Context, token, repo, sha string) ([]CheckRun, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
@@ -217,8 +212,7 @@ type CheckSuite struct {
 	CreatedAt time.Time
 }
 
-// ListCheckSuites returns the check suites of a commit. It reads up to
-// maxCheckSuitePages pages, and logs a warning when there are more.
+// ListCheckSuites returns the check suites of a commit. Past maxCheckSuitePages pages, it only logs a warning.
 func (c *Client) ListCheckSuites(ctx context.Context, token, repo, sha string) ([]CheckSuite, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {

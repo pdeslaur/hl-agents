@@ -1,6 +1,4 @@
-// Package githubtest is a fake GitHub for tests. It keeps issues, pull
-// requests, comments, labels and a file tree in memory, and answers the requests
-// of the real client without a network connection.
+// Package githubtest is an in-memory fake GitHub for tests. It answers the real client without a network connection.
 package githubtest
 
 import (
@@ -19,8 +17,7 @@ import (
 	"time"
 )
 
-// Transport returns a transport that answers requests with h in the calling
-// goroutine, without a network connection.
+// Transport returns a transport that answers requests with h in the calling goroutine, without a network connection.
 func Transport(h http.Handler) http.RoundTripper { return handlerTransport{h} }
 
 type handlerTransport struct{ h http.Handler }
@@ -37,7 +34,6 @@ const BotLogin = "hl-agents[bot]"
 // CheckApp is the slug of the app of the check runs that requests create.
 const CheckApp = "octo-sts"
 
-// defaultBranch is the name of the repository's default branch.
 const defaultBranch = "main"
 
 // Issue is an issue on the fake GitHub.
@@ -193,8 +189,7 @@ type Failure struct {
 	AfterEffect bool
 }
 
-// GitHub is a fake GitHub with one repository. It fails the test on a request
-// it doesn't know.
+// GitHub is a fake GitHub with one repository. It fails the test on a request it doesn't know.
 type GitHub struct {
 	t     testing.TB
 	repo  string
@@ -220,8 +215,7 @@ type waiter struct {
 	done         chan struct{}
 }
 
-// New returns a fake GitHub with an empty repo, in "owner/name" form. When
-// token isn't empty, requests without it get a 401.
+// New returns a fake GitHub with an empty repo, in "owner/name" form. Unless token is empty, requests need it.
 func New(t testing.TB, repo, token string) *GitHub {
 	g := &GitHub{
 		t:        t,
@@ -260,23 +254,19 @@ func New(t testing.TB, repo, token string) *GitHub {
 	return g
 }
 
-// HTTPClient returns a client whose requests all go to the fake, whatever
-// their host.
+// HTTPClient returns a client whose requests all go to the fake, whatever their host.
 func (g *GitHub) HTTPClient() *http.Client {
 	return &http.Client{Transport: Transport(g)}
 }
 
-// AddIssue adds an issue and returns its number. It picks the next number and
-// the state open when they aren't set. It replaces an issue that has
-// the same number.
+// AddIssue adds or replaces an issue and returns its number. Number defaults to the next one, and State to open.
 func (g *GitHub) AddIssue(issue Issue) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.addIssue(issue).Number
 }
 
-// AddComment adds a comment to an issue or pull request. It picks the next ID,
-// and uses CreatedAt for UpdatedAt, when they aren't set.
+// AddComment adds a comment to an issue or pull request. ID defaults to the next one, and UpdatedAt to CreatedAt.
 func (g *GitHub) AddComment(number int, c Comment) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -309,8 +299,7 @@ func (g *GitHub) Fail(f Failure) {
 	g.failures = append(g.failures, &f)
 }
 
-// Handled returns a channel that closes after the next request with this
-// method and path that doesn't fail because of Fail.
+// Handled returns a channel that closes after the next request with this method and path that Fail doesn't make fail.
 func (g *GitHub) Handled(method, path string) <-chan struct{} {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -319,8 +308,7 @@ func (g *GitHub) Handled(method, path string) <-chan struct{} {
 	return done
 }
 
-// Push points the default branch, main, to a commit with these files and
-// directories.
+// Push points the default branch to a commit with these files and directories.
 func (g *GitHub) Push(commit string, entries ...TreeEntry) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -377,8 +365,7 @@ func (g *GitHub) Writes() []Request {
 	return slices.DeleteFunc(g.Requests(), func(r Request) bool { return r.Method == http.MethodGet })
 }
 
-// ServeHTTP answers one request, so that a test can put its own handler in front
-// of the fake.
+// ServeHTTP lets a test put its own handler in front of the fake.
 func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -611,7 +598,6 @@ func (in checkRunRequest) apply(run *CheckRun) {
 	}
 }
 
-// replyChecks replies with the page that r asks for of the checks on its commit, in the field key.
 func (g *GitHub) replyChecks(w http.ResponseWriter, r *http.Request, key string, checks func(*Issue) []object) {
 	sha := r.PathValue("sha")
 	found := false
@@ -639,8 +625,6 @@ func (g *GitHub) listIssues(w http.ResponseWriter, r *http.Request) {
 	g.replyIssues(w, r, func(issue *Issue) bool { return hasLabels(issue, q.Get("labels")) }, g.issueJSON)
 }
 
-// replyIssues replies with the issues that match, in the state, order and page
-// that r asks for.
 func (g *GitHub) replyIssues(w http.ResponseWriter, r *http.Request, match func(*Issue) bool, toJSON func(*Issue) object) {
 	q := r.URL.Query()
 	state := cmp.Or(q.Get("state"), "open")
@@ -867,8 +851,6 @@ func (g *GitHub) findPullRequest(w http.ResponseWriter, r *http.Request) (*Issue
 	return pr, ok
 }
 
-// headRepo returns the repository that has a pull request's branch, and
-// nothing when it was deleted.
 func (g *GitHub) headRepo(pr *Issue) string {
 	if pr.HeadRepoDeleted {
 		return ""
@@ -1009,7 +991,6 @@ func copyIssue(issue *Issue) Issue {
 	return out
 }
 
-// hasLabels reports whether issue has every label in a comma-separated list.
 func hasLabels(issue *Issue, list string) bool {
 	if list == "" {
 		return true
@@ -1049,7 +1030,6 @@ func reply(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// replyPage replies with the page of items that r asks for, and links to the next one.
 func replyPage(w http.ResponseWriter, r *http.Request, items []object) {
 	reply(w, http.StatusOK, pageItems(w, r, items))
 }

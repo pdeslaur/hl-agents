@@ -91,8 +91,7 @@ func TestIntegrationNotStarted(t *testing.T) {
 	checkNoContainer(t, r, req)
 }
 
-// newRealRunner returns a runner that uses the real programs and a Rex server
-// of its own, and a context for the test's run.
+// newRealRunner returns a runner with a Rex server of its own, and a context for the test's run.
 func newRealRunner(t *testing.T) (*RexKrunRunner, context.Context) {
 	t.Helper()
 	runtime := os.Getenv("HL_TEST_RUNTIME")
@@ -126,8 +125,7 @@ func lookPath(t *testing.T, name string) string {
 	return p
 }
 
-// startRexServer starts a Rex server that every rex command of the test uses,
-// and stops it when the test ends.
+// startRexServer starts a Rex server that every rex command of the test uses.
 func startRexServer(t *testing.T, ctx context.Context, r *RexKrunRunner) {
 	t.Helper()
 	// t.TempDir can be too long for a socket's path.
@@ -185,8 +183,7 @@ func startRexServer(t *testing.T, ctx context.Context, r *RexKrunRunner) {
 	}
 }
 
-// realRequest returns a request that runs script in a container that's removed
-// when the test ends.
+// realRequest returns a request that runs script in a container that's removed when the test ends.
 func realRequest(t *testing.T, r *RexKrunRunner, script string) RunRequest {
 	t.Helper()
 	// hl-agentd removes the containers named hl-agents_* that it doesn't know.
@@ -209,8 +206,7 @@ func realRequest(t *testing.T, r *RexKrunRunner, script string) RunRequest {
 	}
 }
 
-// mountFinishDir mounts a new folder at FinishGuestDir and returns its path on
-// the host.
+// mountFinishDir returns the folder's path on the host.
 func mountFinishDir(t *testing.T, req *RunRequest) string {
 	t.Helper()
 	dir := t.TempDir()

@@ -444,8 +444,7 @@ func TestRexKrunRunnerWorkDirValidation(t *testing.T) {
 	}
 }
 
-// fakeRex plays a Rex server for one session whose process only ends when
-// the session is killed, or when exit is closed.
+// fakeRex plays a Rex server for one session whose process only ends when the session is killed or exit is closed.
 type fakeRex struct {
 	mu     sync.Mutex
 	calls  [][]string
@@ -594,8 +593,7 @@ func TestRexKrunRunnerClosesFinishedSessionRightAway(t *testing.T) {
 	})
 }
 
-// TestRexKrunRunnerClosesOnRequest closes the session as soon as Close is
-// closed, even with no finish folder, and not before.
+// Close works without a finish folder.
 func TestRexKrunRunnerClosesOnRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeRex()
@@ -775,8 +773,7 @@ func TestRexKrunRunnerKeepsEnvFileWhenCanceled(t *testing.T) {
 	}
 }
 
-// TestRexKrunRunnerRemovesContainer checks that a microVM doesn't outlive its
-// session: ending a Rex session leaves the container running.
+// Ending a Rex session leaves its container running.
 func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 	const (
 		created = `{"session_id":"session:abc","initial_windows":[{"window_id":"w","block_ids":["block:xyz"]}]}`
@@ -797,8 +794,7 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 		// out is what rex wait prints, and took how long it waits.
 		out  string
 		took time.Duration
-		// kill and want are whether the session is closed and the container
-		// removed.
+		// kill and want are whether the session is closed and the container removed.
 		kill, want bool
 	}{
 		{name: "session closed after the run", kill: true, want: true},
@@ -852,8 +848,7 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 	}
 }
 
-// TestRexKrunRunnerRemovesContainerOfFinishedAgent covers an agent whose CLI
-// waits for input once it's done, and so never exits by itself.
+// The agent's CLI waits for input once it's done, and so never exits by itself.
 func TestRexKrunRunnerRemovesContainerOfFinishedAgent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFakeRex()

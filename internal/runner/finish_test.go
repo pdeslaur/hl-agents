@@ -14,12 +14,10 @@ func TestFinishWatch(t *testing.T) {
 	start := time.Unix(1_700_000_000, 0)
 	at := func(d time.Duration) time.Time { return start.Add(d) }
 
-	// Working: no marker, never due.
 	if w.due(at(0)) || w.due(at(time.Hour)) {
 		t.Fatal("due without a marker")
 	}
 
-	// Finished: due once the marker has stayed for wait.
 	if err := os.WriteFile(marker, []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
 	}

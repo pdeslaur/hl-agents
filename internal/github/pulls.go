@@ -10,15 +10,11 @@ import (
 )
 
 const (
-	// maxPullRequestPages bounds how many pages of pull requests one list call
-	// reads.
 	maxPullRequestPages = 20
 	// GitHub lists at most 250 commits of a pull request.
 	maxCommitPages          = 3
 	maxPullRequestFilePages = MaxPullRequestFiles / perPage
-	// maxReviewThreadPages bounds how many pages of review threads one list call
-	// reads.
-	maxReviewThreadPages = 10
+	maxReviewThreadPages    = 10
 )
 
 // MaxPullRequestFiles is how many files of a pull request GitHub lists at most.
@@ -92,14 +88,12 @@ type PullRequestQuery struct {
 	OldestFirst bool
 }
 
-// ListPullRequests returns repo's pull requests that match query. It reads up
-// to maxPullRequestPages pages, and logs a warning when there are more.
+// ListPullRequests returns the pull requests that match query. Past maxPullRequestPages pages, it only logs a warning.
 func (c *Client) ListPullRequests(ctx context.Context, token, repo string, query PullRequestQuery) ([]PullRequest, error) {
 	return c.listPullRequests(ctx, token, repo, query, maxPullRequestPages)
 }
 
-// ListAllOpenPullRequests returns every open pull request of repo, oldest first.
-// Unlike ListPullRequests, it has no page limit.
+// ListAllOpenPullRequests returns every open pull request of repo, oldest first and without a page limit.
 func (c *Client) ListAllOpenPullRequests(ctx context.Context, token, repo string) ([]PullRequest, error) {
 	return c.listPullRequests(ctx, token, repo, PullRequestQuery{State: "open", OldestFirst: true}, noPageLimit)
 }
@@ -157,8 +151,7 @@ type Commit struct {
 	CommittedAt time.Time
 }
 
-// ListPullRequestCommits returns a pull request's commits, oldest first. GitHub
-// lists at most 250.
+// ListPullRequestCommits returns a pull request's commits, oldest first. GitHub lists at most 250.
 func (c *Client) ListPullRequestCommits(ctx context.Context, token, repo string, number int) ([]Commit, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
@@ -189,13 +182,11 @@ type PullRequestFile struct {
 	Path string
 	// PreviousPath is empty unless the file was renamed.
 	PreviousPath string
-	// Patch is the file's unified diff. It's empty for binary files and when the
-	// diff is too large.
+	// Patch is the file's unified diff. It's empty for binary files and when the diff is too large.
 	Patch string
 }
 
-// ListPullRequestFiles returns the files that a pull request changes. GitHub
-// lists at most MaxPullRequestFiles.
+// ListPullRequestFiles returns the files that a pull request changes. GitHub lists at most MaxPullRequestFiles.
 func (c *Client) ListPullRequestFiles(ctx context.Context, token, repo string, number int) ([]PullRequestFile, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
@@ -297,9 +288,8 @@ type reviewThreadsPage struct {
 	} `json:"repository"`
 }
 
-// ListReviewThreads returns a pull request's review threads, resolved ones
-// included. It reads up to maxReviewThreadPages pages, and logs a warning when
-// there are more.
+// ListReviewThreads returns a pull request's review threads, resolved ones included. Past maxReviewThreadPages pages,
+// it only logs a warning.
 func (c *Client) ListReviewThreads(ctx context.Context, token, repo string, number int) ([]ReviewThread, error) {
 	_, owner, name, err := c.repoClient(token, repo)
 	if err != nil {

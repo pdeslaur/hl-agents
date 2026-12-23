@@ -9,7 +9,6 @@ import (
 	gogithub "github.com/google/go-github/v93/github"
 )
 
-// maxCommentPages bounds how many pages of comments one list call reads.
 const maxCommentPages = 10
 
 // Comment is a comment on an issue.
@@ -68,9 +67,8 @@ func (c *Client) GetComment(ctx context.Context, token, repo string, id int64) (
 	return newComment(got), nil
 }
 
-// ListComments returns an issue's comments updated at or after since, or all
-// of them when since is zero. It reads up to maxCommentPages pages, and logs a
-// warning when there are more.
+// ListComments returns an issue's comments updated at or after since, or all of them when since is zero. Past
+// maxCommentPages pages, it only logs a warning.
 func (c *Client) ListComments(ctx context.Context, token, repo string, number int, since time.Time) ([]Comment, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {

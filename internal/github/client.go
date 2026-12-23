@@ -1,9 +1,5 @@
-// Package github is the one place that talks to GitHub's API. It has a method
-// per operation, built on go-github, and returns small types of its own, so
-// that no other package depends on the library. It only makes the calls: what
-// needs work, whom to trust and what to write is up to its callers.
-//
-// GraphQL sends queries that have no method of their own.
+// Package github is the one place that talks to GitHub's API, so that no other package depends on go-github. It only
+// makes the calls: what needs work, whom to trust and what to write is up to its callers.
 package github
 
 import (
@@ -38,7 +34,6 @@ type StatusError struct {
 	GraphQL    bool
 }
 
-// Error implements error.
 func (e *StatusError) Error() string {
 	if e.GraphQL {
 		return fmt.Sprintf("github graphql %s: %s", e.Status, e.Body)
@@ -49,31 +44,26 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("github api %s: %s", e.Status, e.Body)
 }
 
-// Is reports whether target matches e. A 404 or 410 REST StatusError matches
-// ErrNotFound.
+// Is makes a 404 or 410 from the REST API match ErrNotFound.
 func (e *StatusError) Is(target error) bool {
 	return !e.GraphQL && target == ErrNotFound &&
 		(e.StatusCode == http.StatusNotFound || e.StatusCode == http.StatusGone)
 }
 
-// Client calls GitHub's API. Every call takes the token to use. A zero Client
-// uses https://api.github.com and a 15 second timeout.
+// Client calls GitHub's API. The zero value uses https://api.github.com and a 15 second timeout.
 type Client struct {
 	APIURL     string
 	HTTPClient *http.Client
 }
 
-// WithETags returns a client like c that remembers GitHub's answers with an
-// ETagTransport of its own. Keep it, as it holds the answers.
+// WithETags returns a client like c with an ETagTransport of its own. Keep it, as it holds GitHub's answers.
 func (c *Client) WithETags() *Client {
 	h := *c.httpClient()
 	h.Transport = &ETagTransport{Base: h.Transport}
 	return &Client{APIURL: c.APIURL, HTTPClient: &h}
 }
 
-// GraphQL sends a GraphQL query to APIURL/graphql using token when non-empty.
-// When out is non-nil and the response's data field is non-null, it is
-// unmarshaled into out.
+// GraphQL sends a query that has no method of its own, and unmarshals the response's data into out when neither is nil.
 func (c *Client) GraphQL(ctx context.Context, token, query string, variables map[string]any, out any) error {
 	payload := struct {
 		Query     string         `json:"query"`

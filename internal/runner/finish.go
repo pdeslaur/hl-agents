@@ -7,19 +7,16 @@ import (
 	"time"
 )
 
-// FinishGuestDir is where a run's finish folder is mounted in the microVM.
-// The agent's CLI creates FinishFileName in this folder when it has nothing
-// left to do, and removes it when it starts again.
+// FinishGuestDir is where a run's FinishDir is mounted in the microVM.
 const FinishGuestDir = "/run/hl-agents/finish"
 
-// FinishFileName is the marker the CLI creates in FinishGuestDir once it's finished.
+// FinishFileName is the file the agent's CLI creates when it has nothing left to do, and removes when it starts again.
 const FinishFileName = "finished"
 
 // FinishGuestFile is the full path of the finish marker in the microVM.
 const FinishGuestFile = FinishGuestDir + "/" + FinishFileName
 
-// finishWatch tells when the marker in dir has stayed the same for wait. It's
-// not safe for concurrent use.
+// finishWatch tells when the marker in dir has stayed the same for wait. It isn't safe for concurrent use.
 type finishWatch struct {
 	dir  string
 	wait time.Duration
@@ -28,8 +25,7 @@ type finishWatch struct {
 	since time.Time
 }
 
-// finishMarker is what the host sees of the marker file. Every change to it,
-// such as the CLI writing it again, restarts the wait.
+// finishMarker changes when the CLI writes the file again, which restarts the wait.
 type finishMarker struct {
 	exists bool
 	mod    time.Time
@@ -37,8 +33,6 @@ type finishMarker struct {
 	ino    uint64
 }
 
-// due reports whether the run has been finished for wait at now: the marker
-// exists, and hasn't changed since.
 func (w *finishWatch) due(now time.Time) bool {
 	m := readFinishMarker(filepath.Join(w.dir, FinishFileName))
 	if m != w.seen || w.since.IsZero() {
@@ -48,8 +42,7 @@ func (w *finishWatch) due(now time.Time) bool {
 	return m.exists && now.Sub(w.since) >= w.wait
 }
 
-// readFinishMarker returns what's at p. Anything but a regular file counts as
-// no marker, and a symlink isn't followed.
+// readFinishMarker counts anything but a regular file as no marker, and doesn't follow a symlink.
 func readFinishMarker(p string) finishMarker {
 	fi, err := os.Lstat(p)
 	if err != nil || !fi.Mode().IsRegular() {
