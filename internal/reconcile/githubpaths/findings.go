@@ -1,11 +1,9 @@
 package githubpaths
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,12 +38,6 @@ const (
 	MaxFindingsSize = 256 << 10
 	// MaxFindings is the maximum number of findings allowed in one file.
 	MaxFindings = 50
-	// MaxFindingTitleSize is the longest finding title, in bytes.
-	MaxFindingTitleSize = 256
-	// MaxFindingBodySize is the longest finding body, in bytes.
-	MaxFindingBodySize = 32 << 10
-	// MaxFindingPathSize is the longest finding path, in bytes.
-	MaxFindingPathSize = 512
 )
 
 // ErrFindingsTooLarge is returned for a findings file over MaxFindingsSize.
@@ -95,16 +87,11 @@ func ReadFindings(dir string) ([]Finding, error) {
 	if raw == nil || err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	var doc struct {
 		Findings []Finding `json:"findings"`
 	}
-	if err := dec.Decode(&doc); err != nil {
+	if err := untrusted.DecodeJSON(raw, &doc); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", FindingsFileName, err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("parse %s: data after the object", FindingsFileName)
 	}
 	if doc.Findings == nil {
 		return nil, fmt.Errorf("parse %s: missing findings array", FindingsFileName)
@@ -124,30 +111,9 @@ func ReadFindings(dir string) ([]Finding, error) {
 		}
 		seen[f.ID] = struct{}{}
 
-		title := untrusted.Sanitize(f.Title)
-		switch {
-		case title == "":
-			return nil, fmt.Errorf("finding %q has an empty title", f.ID)
-		case strings.Contains(title, "\n"):
-			return nil, fmt.Errorf("finding %q has a multi-line title", f.ID)
-		case len(title) > MaxFindingTitleSize:
-			return nil, fmt.Errorf("finding %q title is longer than %d bytes", f.ID, MaxFindingTitleSize)
-		}
-
-		body := untrusted.Sanitize(f.Body)
-		switch {
-		case body == "":
-			return nil, fmt.Errorf("finding %q has an empty body", f.ID)
-		case len(body) > MaxFindingBodySize:
-			return nil, fmt.Errorf("finding %q body is longer than %d bytes", f.ID, MaxFindingBodySize)
-		}
-
-		path := untrusted.Sanitize(f.Path)
-		switch {
-		case strings.Contains(path, "\n"):
-			return nil, fmt.Errorf("finding %q has a multi-line path", f.ID)
-		case len(path) > MaxFindingPathSize:
-			return nil, fmt.Errorf("finding %q path is longer than %d bytes", f.ID, MaxFindingPathSize)
+		title, body, path := untrusted.Sanitize(f.Title), untrusted.Sanitize(f.Body), untrusted.Sanitize(f.Path)
+		if err := untrusted.CheckFinding(title, body, path); err != nil {
+			return nil, fmt.Errorf("finding %q %w", f.ID, err)
 		}
 
 		out = append(out, Finding{
@@ -208,15 +174,9 @@ func DecodeFinding(body string) (Finding, bool, error) {
 	if end < 0 {
 		return Finding{}, false, errors.New("unterminated finding comment")
 	}
-	payload := rest[:end]
-	dec := json.NewDecoder(strings.NewReader(payload))
-	dec.DisallowUnknownFields()
 	var f Finding
-	if err := dec.Decode(&f); err != nil {
+	if err := untrusted.DecodeJSON([]byte(rest[:end]), &f); err != nil {
 		return Finding{}, false, fmt.Errorf("decode finding: %w", err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return Finding{}, false, errors.New("decode finding: data after the object")
 	}
 	return f, true, nil
 }

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 func TestReadFindings(t *testing.T) {
@@ -191,16 +193,48 @@ func TestReadFindings(t *testing.T) {
 		"empty title":      `{"findings": [{"id": "a", "title": "   ", "body": "b"}]}`,
 		"control title":    `{"findings": [{"id": "a", "title": "\u0000", "body": "b"}]}`,
 		"multiline title":  `{"findings": [{"id": "a", "title": "line1\nline2", "body": "b"}]}`,
-		"oversized title":  `{"findings": [{"id": "a", "title": "` + strings.Repeat("t", MaxFindingTitleSize+1) + `", "body": "b"}]}`,
+		"oversized title":  `{"findings": [{"id": "a", "title": "` + strings.Repeat("t", untrusted.MaxTitleSize+1) + `", "body": "b"}]}`,
 		"empty body":       `{"findings": [{"id": "a", "title": "t", "body": "  \n "}]}`,
-		"oversized body":   `{"findings": [{"id": "a", "title": "t", "body": "` + strings.Repeat("b", MaxFindingBodySize+1) + `"}]}`,
+		"oversized body":   `{"findings": [{"id": "a", "title": "t", "body": "` + strings.Repeat("b", untrusted.MaxBodySize+1) + `"}]}`,
 		"multiline path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "a\nb"}]}`,
-		"oversized path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "` + strings.Repeat("p", MaxFindingPathSize+1) + `"}]}`,
+		"oversized path":   `{"findings": [{"id": "a", "title": "t", "body": "b", "path": "` + strings.Repeat("p", untrusted.MaxPathSize+1) + `"}]}`,
 	}
 	for name, content := range invalidCases {
 		t.Run(name, func(t *testing.T) {
 			if got, err := ReadFindings(write(t, []byte(content))); err == nil {
 				t.Fatalf("ReadFindings() = %+v, want error", got)
+			}
+		})
+	}
+}
+
+func TestReadFindingsErrors(t *testing.T) {
+	entry := func(title, body, path string) string {
+		return fmt.Sprintf(`{"findings": [{"id": "missing-lock", "title": %q, "body": %q, "path": %q}]}`, title, body, path)
+	}
+	for _, tt := range []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"malformed json", `{"findings": [`, "parse findings.json: unexpected EOF"},
+		{"unknown field", `{"findings": [], "extra": 1}`, `parse findings.json: json: unknown field "extra"`},
+		{"trailing data", `{"findings": []} {}`, "parse findings.json: data after the object"},
+		{"empty title", entry(" ", "b", ""), `finding "missing-lock" has an empty title`},
+		{"multi-line title", entry("a\nb", "b", ""), `finding "missing-lock" has a multi-line title`},
+		{"long title", entry(strings.Repeat("t", 257), "b", ""), `finding "missing-lock" title is longer than 256 bytes`},
+		{"empty body", entry("t", " ", ""), `finding "missing-lock" has an empty body`},
+		{"long body", entry("t", strings.Repeat("b", 32769), ""), `finding "missing-lock" body is longer than 32768 bytes`},
+		{"multi-line path", entry("t", "b", "a\nb"), `finding "missing-lock" has a multi-line path`},
+		{"long path", entry("t", "b", strings.Repeat("p", 513)), `finding "missing-lock" path is longer than 512 bytes`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, FindingsFileName), []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadFindings(dir); err == nil || err.Error() != tt.want {
+				t.Fatalf("ReadFindings() err = %v, want %s", err, tt.want)
 			}
 		})
 	}

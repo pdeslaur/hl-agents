@@ -1,11 +1,8 @@
 package askquestion
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
 	"strings"
 
@@ -60,14 +57,9 @@ func ReadJSON(dir string) (*Draft, error) {
 	if raw == nil || err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	var d Draft
-	if err := dec.Decode(&d); err != nil {
+	if err := untrusted.DecodeJSON(raw, &d); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", JSONFileName, err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("parse %s: data after the object", JSONFileName)
 	}
 	if err := d.Check(); err != nil {
 		return nil, err
