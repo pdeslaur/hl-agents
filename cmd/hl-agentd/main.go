@@ -26,6 +26,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
+	"github.com/pdeslaur/hl-agents/internal/workqueue"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -73,6 +74,15 @@ func main() {
 	questions, err := githubissues.OpenQuestions(githubissues.QuestionsFile(stateDir))
 	if err != nil {
 		log.Fatalf("open question store: %v", err)
+	}
+
+	queue, err := workqueue.Open(filepath.Join(stateDir, "workqueue.json"))
+	if err != nil {
+		log.Fatalf("open work queue: %v", err)
+	}
+	pollInterval, err := cfg.Sources.GitHubPollInterval()
+	if err != nil {
+		log.Fatalf("%v", err)
 	}
 
 	// The binary is mounted in the guest to serve the MCP tools there, and hl-agentctl is installed next to it.
@@ -135,6 +145,7 @@ func main() {
 	srv.StartRunCheck(ctx)
 	srv.StartGroupCloser(ctx)
 	srv.StartScheduler(ctx)
+	go srv.RunQueue(ctx, queue, pollInterval)
 	srv.StartTranscriptPruner(ctx)
 	go watchConfig(ctx, env.FleetConfig, srv)
 

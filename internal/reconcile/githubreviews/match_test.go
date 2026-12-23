@@ -43,7 +43,7 @@ func TestMatchSelectsWhatNextPicks(t *testing.T) {
 	}
 	pr7, pr8, pr9 := "o/r/pr-7-111111111111", "o/r/pr-8-222222222222", "o/r/pr-9-333333333333"
 
-	check := func(t *testing.T, trigger fleet.GitHubReviewsTrigger, want []string) {
+	check := func(t *testing.T, trigger fleet.GitHubReviewsTrigger, want, wantNext []string) {
 		t.Helper()
 		agent := reviewAgent()
 		agent.Trigger.GitHubReviews = &trigger
@@ -59,19 +59,20 @@ func TestMatchSelectsWhatNextPicks(t *testing.T) {
 			t.Errorf("Match() = %q, %v, want %q", got, err, want)
 		}
 		src.publish = nil // so that Next leaves the unpublished result alone
-		if got := keysOfNext(t, src, "o/r"); !slices.Equal(got, want) {
-			t.Errorf("Next() gives %q, want %q", got, want)
+		if got := keysOfNext(t, src, "o/r"); !slices.Equal(got, wantNext) {
+			t.Errorf("Next() gives %q, want %q", got, wantNext)
 		}
 	}
 	for name, tt := range map[string]struct {
-		trigger fleet.GitHubReviewsTrigger
-		want    []string
+		trigger        fleet.GitHubReviewsTrigger
+		want, wantNext []string
 	}{
-		"no filter":      {fleet.GitHubReviewsTrigger{}, []string{pr7, pr8}},
-		"assigned":       {fleet.GitHubReviewsTrigger{SkipAssigned: new(false)}, []string{pr7, pr8, pr9}},
-		"excluded label": {fleet.GitHubReviewsTrigger{ExcludeLabels: []string{"skip-review"}}, []string{pr7}},
+		"no filter": {fleet.GitHubReviewsTrigger{}, []string{pr7, pr8}, []string{pr7, pr8}},
+		"assigned":  {fleet.GitHubReviewsTrigger{SkipAssigned: new(false)}, []string{pr7, pr8, pr9}, []string{pr7, pr8, pr9}},
+		// Its lookup publishes the skipped check.
+		"excluded label": {fleet.GitHubReviewsTrigger{ExcludeLabels: []string{"skip-review"}}, []string{pr7, pr8}, []string{pr7}},
 	} {
-		t.Run(name, func(t *testing.T) { check(t, tt.trigger, tt.want) })
+		t.Run(name, func(t *testing.T) { check(t, tt.trigger, tt.want, tt.wantNext) })
 	}
 
 	t.Run("unpublished result", func(t *testing.T) {
@@ -82,6 +83,6 @@ func TestMatchSelectsWhatNextPicks(t *testing.T) {
 		if err := store.add(unpublishedResult{Repo: "o/r", Review: savedReview{CheckName: reviewName, Commit: sha1, PR: 7}}); err != nil {
 			t.Fatal(err)
 		}
-		check(t, fleet.GitHubReviewsTrigger{}, []string{pr8})
+		check(t, fleet.GitHubReviewsTrigger{}, []string{pr8}, []string{pr8})
 	})
 }

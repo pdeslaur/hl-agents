@@ -56,7 +56,7 @@ Which open issues in the agent's `repos` to work on. An issue must match every f
 
 ### How many issues a sweep reads
 
-In each repository it checks, a sweep reads at most:
+Polls read every open issue and pull request. In each repository it checks, [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) reads at most:
 
 - the oldest 2,000 open issues and pull requests that match `label`
 - the newest 2,000 open pull requests, to find those from `agent/issue-<n>`
@@ -122,9 +122,9 @@ These fields choose the [findings](#what-counts-as-a-finding):
 
 ### Which pull requests a sweep reads
 
-**A sweep reads at most the oldest 2,000 open pull requests per repository.** The limit applies before any filter.
+**`hl-agentctl reconcile` reads at most the oldest 2,000 open pull requests per repository.** The limit applies before any filter. Polls read every open pull request.
 
-**A read error stops the sweep of that repository.** If reading one pull request fails, later ones in the same repository aren't checked.
+**A read error stops `reconcile` for that repository.** If reading one pull request fails, later ones in the same repository aren't checked. On a `schedule`, only that pull request waits for the next interval.
 
 **Forks are checked twice.** `hl-agentd` skips a pull request if the list or the full pull request shows that it comes from a fork or a deleted repository.
 
@@ -183,11 +183,11 @@ A pull request that isn't reviewed because of `excludeLabels` or `paths` gets a 
 
 **A skipped check isn't a review.** When you remove the excluded label, the same commit is reviewed. A commit that already has a check named `checkName` doesn't get a skipped one, so a published review stays.
 
-**A sweep stops at the first pull request to review.** Later pull requests get their skipped check at a later sweep.
+**`hl-agentd` stops looking at the first pull request to review.** Later ones in the queue get their skipped check at a later interval of the `schedule`.
 
 ### Which commit is reviewed
 
-A sweep checks `repos` in order, and picks the oldest pull request that matches every filter and whose latest commit:
+`hl-agentd` reviews a pull request that matches every filter and whose latest commit:
 
 - can merge into its base without conflicts
 - passed all its other checks. Skipped and neutral ones count as passed, and checks of other reviewers count too, but commit statuses aren't read.
@@ -231,8 +231,10 @@ Which folders in the agent's `repos` to audit. [Repository paths]({{< relref "/r
 
 ### Which folder goes first
 
-`hl-agentd` checks every repository in `repos` before it chooses. Never-audited folders go first, then the one audited longest ago. Ties follow the order of `repos`, then of `paths`, then the folder's name.
+On a `schedule`, folders go in the order they were [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}). A poll queues the changed folders of one repository after the other, each time with never-audited ones first, then the one audited longest ago.
 
-**If reading a repository fails, the sweep goes on without it.** `hl-agentd` logs a warning and checks the rest.
+[`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) checks every repository in `repos` before it chooses. Never-audited folders go first, then the one audited longest ago. Ties follow the order of `repos`, then of `paths`, then the folder's name.
 
-**If GitHub truncates a repository's file tree, the whole sweep fails.** `hl-agentd` doesn't guess which folders changed.
+**If reading a repository fails, `hl-agentd` logs a warning and checks the rest.**
+
+**If GitHub truncates a repository's file tree, none of its folders are audited.** `hl-agentd` doesn't guess which folders changed. `hl-agentctl reconcile` fails then, whatever the other repositories have.

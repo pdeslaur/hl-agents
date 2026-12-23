@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -31,6 +30,8 @@ type queueFixture struct {
 	gh    *githubtest.GitHub
 	queue *workqueue.Queue
 	path  string
+	agent fleet.Agent
+	stop  func()
 	began time.Time
 	// runFor is how long each run takes.
 	runFor time.Duration
@@ -54,18 +55,28 @@ func newQueueFixture(t *testing.T, change func(*fleet.Agent)) *queueFixture {
 	if change != nil {
 		change(&agent)
 	}
-	f := &queueFixture{t: t, gh: githubtest.New(t, qRepo, ""), began: time.Now()}
+	f := &queueFixture{t: t, gh: githubtest.New(t, qRepo, ""), agent: agent, began: time.Now()}
 	for _, number := range []int{1, 2} {
 		f.gh.AddIssue(githubtest.Issue{Number: number, Title: "Fix it", Labels: []string{"agent"}})
 	}
-	stateDir := t.TempDir()
-	f.Server = newQuestionServer(t, stateDir, agent, f.gh, runnerFunc(f.run))
-	f.path = filepath.Join(stateDir, "workqueue.json")
+	f.path = filepath.Join(t.TempDir(), "workqueue.json")
+	f.open()
+	return f
+}
+
+// open makes the server, as if hl-agentd started again when there was one.
+func (f *queueFixture) open() {
+	f.t.Helper()
+	f.Server = newQuestionServer(f.t, filepath.Dir(f.path), f.agent, f.gh, runnerFunc(f.run))
 	var err error
 	if f.queue, err = workqueue.Open(f.path); err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	return f
+}
+
+// watch has the server poll GitHub.
+func (f *queueFixture) watch() {
+	f.Config.Sources = &fleet.Sources{GitHub: &fleet.GitHubSource{ObserverIdentity: "reader"}}
 }
 
 func (f *queueFixture) run(req runner.RunRequest) (runner.RunResult, error) {
@@ -105,12 +116,13 @@ func (f *queueFixture) start() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		f.RunQueue(ctx, f.queue)
+		f.RunQueue(ctx, f.queue, 2*time.Minute)
 	}()
-	f.t.Cleanup(func() {
+	f.stop = func() {
 		cancel()
 		<-done
-	})
+	}
+	f.t.Cleanup(f.stop)
 	synctest.Wait()
 }
 
@@ -148,6 +160,16 @@ func (f *queueFixture) checkStarts(want ...string) {
 	f.t.Helper()
 	if got := f.started(); !slices.Equal(got, want) {
 		f.t.Errorf("runs started: %q, want %q", got, want)
+	}
+}
+
+// checkOrder checks the first runs that started, in order.
+func (f *queueFixture) checkOrder(want ...string) {
+	f.t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if got := f.starts[:min(len(f.starts), len(want))]; !slices.Equal(got, want) {
+		f.t.Errorf("runs started: %q, want first %q", f.starts, want)
 	}
 }
 
@@ -238,18 +260,7 @@ func TestRoutineWorkStartsOncePerSchedule(t *testing.T) {
 		f.gh.AddIssue(githubtest.Issue{Number: 3, Title: "Answered", Labels: []string{"agent"}})
 		f.answered(3)
 		f.waitUntil(5 * time.Hour)
-
-		starts := f.started()
-		var times []string
-		for _, start := range starts {
-			_, at, _ := strings.Cut(start, " after ")
-			times = append(times, at)
-		}
-		slices.Sort(times)
-		// Issues 1 and 2 can go in either order.
-		if want := []string{"1h0m0s", "2h10m0s", "30m0s"}; !slices.Equal(times, want) || !slices.Contains(starts, "issue-3 after 30m0s") {
-			t.Errorf("runs started: %q, want issue-3 after 30m0s and the others after 1h0m0s and 2h10m0s", starts)
-		}
+		f.checkStarts("issue-1 after 1h0m0s", "issue-2 after 2h10m0s", "issue-3 after 30m0s")
 	})
 }
 

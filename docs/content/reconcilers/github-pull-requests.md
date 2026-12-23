@@ -7,7 +7,7 @@ aliases:
 
 The GitHub pull requests reconciler picks open pull requests that have failed CI, merge conflicts or review feedback, one at a time, and runs an agent on the pull request's branch to fix them.
 
-This agent checks `example/app` every 15 minutes for open `agent/` pull requests that need fixing:
+This agent fixes open `agent/` pull requests in `example/app`, and starts on one every 15 minutes at most:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"
@@ -53,9 +53,7 @@ agents: "pr-fixer": {
 
 ## What it picks
 
-**Repositories are checked in the order you list them.** `hl-agentd` stops at the first one with a pull request to fix, so a busy repository can hold up later ones.
-
-**The oldest matching open pull request with a finding goes first.** Drafts count too. By default, these are findings:
+**The matching open pull request that was queued first goes first, if it has a finding.** Those found by the same poll are [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) oldest first, one repository after the other. Drafts count too. By default, these are findings:
 
 - merge conflicts
 - failed CI check runs
@@ -73,11 +71,9 @@ The run's label is `pr-<n>`, and it continues the pull request's own branch inst
 - **Pull requests at a limit.** These have [`maxCommits`]({{< relref "/reference/triggers#githubprstrigger" >}}) non-merge commits or more, or reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
 - **Pull requests without findings.** They never boot a microVM.
 
-A sweep can also miss pull requests in a repository with [more than 2,000 open ones, or after a read error]({{< relref "/reference/triggers#which-pull-requests-a-sweep-reads" >}}).
-
 ## After the run
 
-**A later sweep looks at the pull request again.** `hl-agentd` posts nothing after a run. It picks the pull request up again while there are findings, until it reaches `dailyAttempts` or `maxCommits`, or stops matching your filters.
+**A later poll queues the pull request again.** `hl-agentd` posts nothing after a run. It picks the pull request up again while there are findings, until it reaches `dailyAttempts` or `maxCommits`, or stops matching your filters.
 
 **Reply to review threads so they stop triggering.** Even after you push a fix, a thread counts until someone resolves it or a bot replies last. Tell the agent in `prompt` to reply to each thread it addresses.
 

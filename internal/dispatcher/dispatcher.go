@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/discovery"
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
@@ -26,6 +28,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
+	"github.com/pdeslaur/hl-agents/internal/workqueue"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -162,6 +165,9 @@ type Server struct {
 	// schedCtx is done when hl-agentd is stopping, nil before RestoreRuns or
 	// StartScheduler.
 	schedCtx context.Context
+	// queue and router are nil before RunQueue.
+	queue  *workqueue.Queue
+	router *discovery.Router
 
 	// activeTranscripts holds the transcript folders of runs still going.
 	activeTranscripts map[string]bool
@@ -187,17 +193,27 @@ type Server struct {
 	closeWarned map[string]bool
 }
 
-// StartScheduler starts background tickers for agents with a duration Schedule.
+// StartScheduler starts background tickers for agents with a duration Schedule
+// and no Trigger. RunQueue starts those with one.
 func (s *Server) StartScheduler(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.schedCtx = ctx
 	s.schedules.isRunning, s.schedules.run = s.runs.isRunning, s.runScheduled
-	s.schedules.update(ctx, s.intervalsLocked(ctx))
+	s.updateSchedulesLocked(s.intervalsLocked(ctx))
 }
 
-// UpdateAgents atomically replaces the active agent definitions and reconciles
-// scheduled loops without interrupting in-flight microVM runs.
+// updateSchedulesLocked makes intervals the only schedules, of the agents
+// without a trigger.
+func (s *Server) updateSchedulesLocked(intervals map[string]time.Duration) {
+	alone := maps.Clone(intervals)
+	maps.DeleteFunc(alone, func(name string, _ time.Duration) bool { return s.Config.Agents[name].Trigger != nil })
+	s.schedules.update(s.schedCtx, alone)
+}
+
+// UpdateAgents atomically replaces the active agent definitions, and updates
+// scheduled loops and what is polled and queued without interrupting in-flight
+// microVM runs.
 func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent) {
 	copied := make(map[string]fleet.Agent, len(agents))
 	for k, v := range agents {
@@ -209,7 +225,10 @@ func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent
 	intervals := s.intervalsLocked(ctx)
 	s.pace.update(intervals, s.clock())
 	if s.schedCtx != nil {
-		s.schedules.update(s.schedCtx, intervals)
+		s.updateSchedulesLocked(intervals)
+	}
+	if s.queue != nil {
+		s.updateQueueLocked(ctx, intervals)
 	}
 	clog.FromContext(ctx).Info("reloaded agent config", "agents", len(copied))
 }
@@ -781,7 +800,9 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-ch
 		return
 	}
 	// The agent may have done some work, so the attempt counts.
-	s.pauses.clear(p.record.Agent)
+	if s.pauses.clear(p.record.Agent) {
+		s.retryQueued()
+	}
 	defer s.findPullRequest(ctx, p)
 
 	if worked {

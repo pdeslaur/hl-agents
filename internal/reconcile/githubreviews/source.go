@@ -94,9 +94,7 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 	if err != nil {
 		return nil, err
 	}
-	// Excluded pull requests that pass the other filters get a check too.
-	selector := s.Selector
-	selector.ExcludeLabels = nil
+	selector := s.inspected()
 	for _, listed := range prs {
 		if !selector.Selects(repo, listed) {
 			continue
@@ -106,70 +104,117 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 		if err != nil {
 			return nil, err
 		}
-		if !selector.Selects(repo, pr) {
-			continue
+		if item, err := s.workItem(ctx, repo, token, pr, skip); item != nil || err != nil {
+			return item, err
 		}
-		if s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
-			continue
-		}
-		skipped, err := s.skippedOutput(ctx, token, repo, pr)
-		if err != nil {
-			return nil, err
-		}
-		if skipped != nil {
-			if err := s.showSkipped(ctx, token, repo, pr.Head.SHA, *skipped); err != nil {
-				clog.FromContext(ctx).Warn("publish skipped review check failed", "repo", repo, "pr", pr.Number, "commit", pr.Head.SHA, "err", err)
-			}
-			continue
-		}
-		if !mergeable(pr) {
-			continue
-		}
-		label := runLabel(pr.Number, pr.Head.SHA)
-		if skip != nil && skip(repo, label) {
-			continue
-		}
-		ready, err := s.needsReview(ctx, token, repo, pr)
-		if err != nil {
-			return nil, err
-		}
-		if !ready {
-			continue
-		}
-		item := &reconcile.WorkItem{
-			Repo:             repo,
-			Label:            label,
-			Branch:           pr.Head.Ref,
-			CheckoutExisting: true,
-			PR: &reconcile.PullRequest{
-				Number:  pr.Number,
-				Title:   pr.Title,
-				Body:    pr.Body,
-				HTMLURL: pr.HTMLURL,
-				Author:  pr.Author,
-				Labels:  pr.Labels,
-				HeadRef: pr.Head.Ref,
-				HeadSHA: pr.Head.SHA,
-				BaseRef: pr.Base.Ref,
-				Draft:   pr.Draft,
-			},
-		}
-		if s.hooks != nil {
-			item.Hooks = s.hooks(repo, item.PR)
-		}
-		return item, nil
 	}
 	return nil, nil
+}
+
+// inspected selects the pull requests to look at: excluded ones that pass the other filters get a check too.
+func (s *Source) inspected() reconcile.PRSelector {
+	selector := s.Selector
+	selector.ExcludeLabels = nil
+	return selector
+}
+
+// workItem returns the review of pr, or nil when it needs none now. It publishes a skipped check when pr needs one. pr
+// has to be the full response, not one from a list.
+func (s *Source) workItem(ctx context.Context, repo, token string, pr github.PullRequest, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
+	if !s.inspected().Selects(repo, pr) || s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
+		return nil, nil
+	}
+	skipped, err := s.skippedOutput(ctx, token, repo, pr)
+	if err != nil {
+		return nil, err
+	}
+	if skipped != nil {
+		if err := s.showSkipped(ctx, token, repo, pr.Head.SHA, *skipped); err != nil {
+			clog.FromContext(ctx).Warn("publish skipped review check failed", "repo", repo, "pr", pr.Number, "commit", pr.Head.SHA, "err", err)
+		}
+		return nil, nil
+	}
+	if !mergeable(pr) {
+		return nil, nil
+	}
+	label := runLabel(pr.Number, pr.Head.SHA)
+	if skip != nil && skip(repo, label) {
+		return nil, nil
+	}
+	ready, err := s.needsReview(ctx, token, repo, pr)
+	if !ready || err != nil {
+		return nil, err
+	}
+	item := &reconcile.WorkItem{
+		Repo:             repo,
+		Label:            label,
+		Branch:           pr.Head.Ref,
+		CheckoutExisting: true,
+		PR: &reconcile.PullRequest{
+			Number:  pr.Number,
+			Title:   pr.Title,
+			Body:    pr.Body,
+			HTMLURL: pr.HTMLURL,
+			Author:  pr.Author,
+			Labels:  pr.Labels,
+			HeadRef: pr.Head.Ref,
+			HeadSHA: pr.Head.SHA,
+			BaseRef: pr.Base.Ref,
+			Draft:   pr.Draft,
+		},
+	}
+	if s.hooks != nil {
+		item.Hooks = s.hooks(repo, item.PR)
+	}
+	return item, nil
+}
+
+// FollowUp implements reconcile.FollowUp. It publishes the results of earlier reviews that aren't on GitHub yet.
+func (s *Source) FollowUp(ctx context.Context) []string {
+	if s.publish != nil {
+		s.publish(ctx)
+	}
+	return nil
+}
+
+// Resolver returns the Resolver for the pull requests in repos. A commit that isn't ready for a review needs no work
+// yet: look it up again later. It publishes skipped checks, as Next does.
+func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {
+	return reconcile.NewResolver(repos, tokenFor, s.resolve)
+}
+
+func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
+	var number int
+	if parts := strings.SplitN(label, "-", 3); len(parts) == 3 {
+		number = reconcile.PRNumber(parts[0] + "-" + parts[1])
+	}
+	if number == 0 {
+		return nil, fmt.Errorf("%q is not the label of a review: %w", label, reconcile.ErrNotAKey)
+	}
+	pr, err := s.Client.GetPullRequest(ctx, token, repo, number)
+	if errors.Is(err, github.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// A newer commit has a key of its own.
+	if !pr.ClosedAt.IsZero() || runLabel(number, pr.Head.SHA) != label {
+		return nil, nil
+	}
+	return s.workItem(ctx, repo, token, pr, nil)
 }
 
 // Kinds implements reconcile.Matcher.
 func (s *Source) Kinds() reconcile.ItemKinds { return reconcile.ItemKinds{PullRequests: true} }
 
-// Match implements reconcile.Matcher. Lists don't show the changed files, or whether CI passed or a review is done.
+// Match implements reconcile.Matcher. Lists don't show the changed files, or whether CI passed or a review is done. It
+// includes pull requests with an excluded label, because their lookup publishes the skipped check.
 func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
+	selector := s.inspected()
 	var keys []string
 	for _, pr := range items.PullRequests {
-		if !s.Selector.Selects(repo, pr) || s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
+		if !selector.Selects(repo, pr) || s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
 			continue
 		}
 		keys = append(keys, reconcile.ItemKey(repo, runLabel(pr.Number, pr.Head.SHA)))
@@ -278,7 +323,7 @@ func (s *Source) needsReview(ctx context.Context, token, repo string, pr github.
 	}
 	for _, run := range runs {
 		if run.App == checkApp && run.Name == s.CheckName {
-			// The dispatcher doesn't poll while the agent runs, so an unfinished review was abandoned.
+			// The dispatcher looks nothing up while the agent runs, so an unfinished review was abandoned.
 			if run.Status == StatusCompleted && run.Conclusion != ConclusionSkipped {
 				return false, nil
 			}

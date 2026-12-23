@@ -156,16 +156,16 @@ func (qs *Questions) tryPost(ctx context.Context, agent fleet.Agent, q *Question
 	return nil
 }
 
-// sweep returns the issues whose answers it recorded, keyed by repository and run label.
-func (qs *Questions) sweep(ctx context.Context, agentName string, agent fleet.Agent) map[string]bool {
-	answered := map[string]bool{}
+// sweep returns the item keys of the issues whose answers it recorded.
+func (qs *Questions) sweep(ctx context.Context, agentName string, agent fleet.Agent) []string {
+	var answered []string
 	for _, q := range qs.Store.List(agentName) {
 		ok, err := qs.sweepOne(ctx, agentName, agent, q)
 		if err != nil {
 			clog.FromContext(ctx).Warn("check question failed", "agent", agentName, "repo", q.Repo, "issue", q.Issue, "err", err)
 		}
 		if ok {
-			answered[q.Repo+" "+reconcile.IssueRunLabel(q.Issue)] = true
+			answered = append(answered, reconcile.ItemKey(q.Repo, reconcile.IssueRunLabel(q.Issue)))
 		}
 	}
 	return answered

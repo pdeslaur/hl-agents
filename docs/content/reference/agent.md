@@ -153,13 +153,13 @@ It can take a few minutes longer. The session stays open while it has a run in p
 
 ### After a restart
 
-When `hl-agentd` [starts again]({{< relref "/learn/how-a-run-works#restarts" >}}), and before it looks for work, it picks up each run whose session is still open: it closes the tab when the agent is done, posts its question and records its result. [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) still counts from when the tab opened, and no scheduled run of that agent starts in the meantime. You can keep working in an open interactive run, and runs that start later still join the open sessions.
+When `hl-agentd` [starts again]({{< relref "/learn/how-a-run-works#restarts" >}}), and before it looks for work, it picks up each run whose session is still open: it closes the tab when the agent is done, posts its question and records its result. [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) still counts from when the tab opened, and no scheduled run of that agent starts in the meantime. Work that was waiting for an agent is saved on disk, so it stays queued. You can keep working in an open interactive run, and runs that start later still join the open sessions.
 
 **A tab waiting for `keepOpen` still closes on time.** If its time passed while `hl-agentd` was down, it closes at the next start.
 
 **The result can be lost with `keepOpen: "0s"`.** If the agent exits while `hl-agentd` is down, Rex doesn't keep its exit code. The run is recorded as `failed` with the error `result unknown`.
 
-**Runs that can't be picked up are cleaned up.** `hl-agentd` closes the tab, removes the microVM, deletes the clone and temporary files, and logs `run interrupted by a restart` with the agent, issue and reason. A reconciler finds the work again at a later sweep. This happens when:
+**Runs that can't be picked up are cleaned up.** `hl-agentd` closes the tab, removes the microVM, deletes the clone and temporary files, and logs `run interrupted by a restart` with the agent, issue and reason. A reconciler finds the work again at a later poll. This happens when:
 
 - The session ended, such as when the host or the Rex server restarted.
 - The run had no tab yet, because it was still being set up.

@@ -47,4 +47,4 @@ sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
 
 **Interrupting `hl-agentctl` doesn't stop the agent.** Pressing Ctrl+C on [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) or [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) marks the run `failed` and deletes its clone, but the Rex tab and microVM keep running until the agent exits, the run reaches its `ttl` or you close the tab.
 
-**Reconcilers retry stopped work.** An issue, pull request or path whose run you stopped is picked again at a later sweep until it reaches [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}), unless you remove its label or stop it matching [`trigger`]({{< relref "/reference/triggers#trigger" >}}).
+**Reconcilers retry stopped work.** An issue, pull request or path whose run you stopped is picked again later until it reaches [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}), unless you remove its label or stop it matching [`trigger`]({{< relref "/reference/triggers#trigger" >}}).

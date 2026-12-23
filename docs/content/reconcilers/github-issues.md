@@ -7,7 +7,7 @@ aliases:
 
 The GitHub issues reconciler picks open issues that match your filters, one at a time, and runs an agent on a new `agent/issue-<n>` branch so it can open a pull request.
 
-This agent checks `example/app` every 15 minutes for open issues labeled `agent`:
+This agent works on open issues labeled `agent` in `example/app`, and starts on one every 15 minutes at most:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"
@@ -37,14 +37,14 @@ agents: "issues": {
 `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
 
 > [!WARNING]
-> The issue's author can edit its title and body after you label it. `hl-agentd` reads them again at each sweep, so only label issues from people you trust with everything the agent can access, including its GitHub token.
+> The issue's author can edit its title and body after you label it. `hl-agentd` reads them again before each run, so only label issues from people you trust with everything the agent can access, including its GitHub token.
 
 ## What it picks
 
-1. **An issue whose question you answered** since the last sweep, if it still matches your filters. This needs [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}).
-2. **The oldest matching open issue** in the first repository that has one.
+1. **An issue whose question you answered**, if it still matches your filters. This needs [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}).
+2. **The matching open issue that was queued first.** Issues found by the same poll are queued oldest first, one repository after the other.
 
-**Repositories are checked in the order you list them.** A busy repository can hold up later ones, even if their issues are older.
+**An older issue can wait behind newer ones.** An issue that matches later, such as when you label it, goes after those already [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}).
 
 The run's label is `issue-<n>` and its branch is `agent/issue-<n>`.
 
@@ -53,11 +53,10 @@ The run's label is `issue-<n>` and its branch is `agent/issue-<n>`.
 - **Issues with an open or merged pull request from `agent/issue-<n>`.** A merged one counts even if the issue stays open. One closed without merging doesn't count, nor does one from another branch, so tell the agent to push the branch it is on.
 - **Issues with open "blocked by" dependencies or open sub-issues.** Set [`includeBlocked: true`]({{< relref "/reference/triggers#githubissuestrigger" >}}) to pick them too.
 - **Issues waiting on a question or out of attempts.** They have an unanswered [question]({{< relref "/reconcilers/questions-and-answers" >}}) or reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
-- **Issues past the 2,000-item limit.** On a large repository, a sweep [doesn't read every issue]({{< relref "/reference/triggers#how-many-issues-a-sweep-reads" >}}).
 
 ## After the run
 
-**A run that ends without a pull request is tried again.** A later sweep picks the issue up until it reaches `dailyAttempts` or stops matching. Each attempt starts from a fresh [branch]({{< relref "/learn/how-a-run-works#branch" >}}) without earlier commits. To stop retries, close the issue or remove its label.
+**A run that ends without a pull request is tried again.** A later poll queues the issue again until it reaches `dailyAttempts` or stops matching. Each attempt starts from a fresh [branch]({{< relref "/learn/how-a-run-works#branch" >}}) without earlier commits. To stop retries, close the issue or remove its label.
 
 **With `questionIdentity`, a stuck agent can ask one question.** `hl-agentd` posts it on the issue, where anyone who can read the issue can see it, and skips the issue until you reply with `/answer`. A fresh run then starts from a new clone, with your answer in the issue's description. Questions are off by default. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}).
 

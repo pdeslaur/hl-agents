@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/discovery"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/workqueue"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -20,24 +24,140 @@ const (
 	// answerRetry is when to try again after an answered issue couldn't be
 	// looked up.
 	answerRetry = 10 * time.Minute
+	// urgent is the priority of an item that doesn't wait for the agent's
+	// schedule, such as an issue whose question was just answered.
+	urgent = 1
 )
 
-// RunQueue runs agents on the items in q until ctx ends, one at a time per
-// agent. An item with a priority above 0, such as an issue whose question was
-// just answered, doesn't wait for the agent's schedule. Call it after
-// RestoreRuns.
-func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue) {
+// RunQueue finds work for the agents with a trigger, and runs them on it until
+// ctx ends, one at a time per agent. It polls GitHub once per pollInterval, and
+// keeps the work in q. Call it once, after RestoreRuns.
+func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval time.Duration) {
+	router := discovery.NewRouter(q)
 	s.mu.Lock()
-	s.pace.update(s.intervalsLocked(ctx), s.clock())
+	s.queue, s.router = q, router
+	intervals := s.intervalsLocked(ctx)
+	s.pace.update(intervals, s.clock())
+	s.updateQueueLocked(ctx, intervals)
 	s.mu.Unlock()
-	q.Run(ctx, 1, s.runQueued)
+
+	var finders sync.WaitGroup
+	defer finders.Wait()
+	if identity := s.observerIdentity(); identity != "" {
+		poller := discovery.NewPoller(router, s.sharedTriggers().client, s.GitHubAuth, identity)
+		finders.Go(func() { poller.Run(ctx, pollInterval) })
+	}
+	finders.Go(func() { s.followUpAll(ctx, pollInterval) })
+	q.Run(ctx, 1, func(ctx context.Context, key workqueue.WorkKey, priority int) error {
+		return s.runQueued(ctx, key, priority, pollInterval)
+	})
+}
+
+// updateQueueLocked has the current agents with one of intervals look for work,
+// and checks the work that waits again: what it waits for may have changed.
+func (s *Server) updateQueueLocked(ctx context.Context, intervals map[string]time.Duration) {
+	if s.observerIdentity() == "" {
+		for _, name := range slices.Sorted(maps.Keys(s.Config.Agents)) {
+			if s.Config.Agents[name].Trigger != nil {
+				clog.FromContext(ctx).Error("not looking for work: the agent has a trigger, but the fleet has no sources.github.observerIdentity", "agent", name)
+			}
+		}
+	}
+	agents := maps.Clone(s.Config.Agents)
+	maps.DeleteFunc(agents, func(name string, _ fleet.Agent) bool { return intervals[name] == 0 })
+	s.router.SetAgents(ctx, agents, func(name string, agent fleet.Agent) (reconcile.Matcher, error) {
+		src, err := s.triggerSource(name, agent)
+		if err != nil {
+			return nil, err
+		}
+		m, ok := src.(reconcile.Matcher)
+		if !ok {
+			return nil, fmt.Errorf("the trigger of agent %q can't select work from lists", name)
+		}
+		return m, nil
+	})
+	s.queue.MakeReady()
+}
+
+// observerIdentity is empty when the fleet has none.
+func (s *Server) observerIdentity() string {
+	if s.Config.Sources == nil || s.Config.Sources.GitHub == nil {
+		return ""
+	}
+	return s.Config.Sources.GitHub.ObserverIdentity
+}
+
+// retryQueued checks the work that waits again.
+func (s *Server) retryQueued() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.queue != nil {
+		s.queue.MakeReady()
+	}
+}
+
+// followUpAll does the FollowUp of idle agents now and then once per interval,
+// until ctx ends.
+func (s *Server) followUpAll(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		s.mu.Lock()
+		names := slices.Sorted(maps.Keys(s.Config.Agents))
+		s.mu.Unlock()
+		for _, name := range names {
+			s.followUpIdle(ctx, name)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Server) followUpIdle(ctx context.Context, name string) {
+	unlock, err := s.lookups.lock(ctx, name)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	agent, ok := s.agentConfig(name)
+	_, scheduled := s.pace.of(name, "")
+	if ok && agent.Trigger != nil && scheduled && !s.runs.isRunning(name) {
+		s.followUp(ctx, name, agent)
+	}
+}
+
+// followUp does the FollowUp of an agent's trigger, and reports whether it
+// queued urgent work. The conditions of lookUp apply.
+func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) (found bool) {
+	src, err := s.triggerSource(name, agent)
+	if err != nil {
+		// Logged when the config was loaded.
+		return false
+	}
+	f, ok := src.(reconcile.FollowUp)
+	if !ok {
+		return false
+	}
+	s.pace.followedUp(name, s.clock())
+	for _, key := range f.FollowUp(ctx) {
+		if err := s.queue.Enqueue(workqueue.WorkKey{Agent: name, Source: discovery.Source, Key: key}, urgent); err != nil {
+			clog.FromContext(ctx).Error("queue urgent work failed, a poll has to find it", "agent", name, "key", key, "err", err)
+			continue
+		}
+		found = true
+	}
+	return found
 }
 
 // runQueued runs an agent on the item that key names, postpones the item, or
-// returns nil to drop it.
-func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority int) error {
-	routine := priority <= 0
-	p, err := s.prepareQueued(ctx, key, routine)
+// returns nil to drop it. Before routine work, it does a FollowUp that's older
+// than followUpEvery.
+func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority int, followUpEvery time.Duration) error {
+	routine := priority < urgent
+	p, err := s.prepareQueued(ctx, key, routine, followUpEvery)
 	if p == nil || err != nil {
 		return err
 	}
@@ -52,14 +172,14 @@ func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority 
 	logCompleted(ctx, "queued run completed", s.runs.copyOf(p.record))
 	// A run that started would have cleared the pause.
 	if pause, ok := s.paused(key.Agent); ok {
-		return postpone("agent paused: "+pause.Reason, pause.Until.Sub(s.clock()))
+		return postpone("agent paused: "+pause.Reason, pause.Until)
 	}
 	return nil
 }
 
 // prepareQueued prepares a run on the item that key names, or returns nil when
 // the item needs no work.
-func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routine bool) (*preparedRun, error) {
+func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routine bool, followUpEvery time.Duration) (*preparedRun, error) {
 	log := clog.FromContext(ctx).With("agent", key.Agent, "key", key.Key)
 	unlock, err := s.lookups.lock(ctx, key.Agent)
 	if err != nil {
@@ -85,6 +205,10 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 	if err := s.cantStart(key.Agent, agent, label, pacing, routine); err != nil {
 		return nil, err
 	}
+	// The agent can be busy each time followUpAll comes by.
+	if routine && s.clock().Sub(pacing.followedUp) >= followUpEvery && s.followUp(ctx, key.Agent, agent) {
+		return nil, postpone("urgent work goes first", s.clock())
+	}
 
 	item, err := s.lookUp(ctx, key, agent)
 	switch {
@@ -95,33 +219,34 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 		if !routine {
 			retry = min(retry, answerRetry)
 		}
-		return nil, postpone(err.Error(), retry)
+		return nil, postpone(err.Error(), s.clock().Add(retry))
 	case item == nil:
 		log.Info("dropping queued work: nothing to do")
 		return nil, nil
 	}
 	// After the lookup, because an answer resets them.
 	if s.attemptsUsed(ctx, key.Agent, agent, item.Repo, item.Label) {
-		return nil, postpone("daily attempts used", untilNextDay(s.clock()))
+		return nil, postpone("daily attempts used", nextDay(s.clock()))
 	}
 
 	req, err := itemRequest(key.Agent, agent, item)
 	if err != nil {
-		return nil, postpone(err.Error(), pacing.interval)
+		return nil, postpone(err.Error(), s.clock().Add(pacing.interval))
 	}
 	p, err := s.prepare(ctx, req)
+	now := s.clock()
 	switch {
 	case err == nil:
 		return p, nil
 	case ctx.Err() != nil:
 		return nil, err
 	case errors.Is(err, ErrQuotaExceeded):
-		return nil, postpone(err.Error(), untilNextDay(s.clock()))
+		return nil, postpone(err.Error(), nextDay(now))
 	case errors.Is(err, ErrUsageLimitReached):
 		// Not until the plan's reset: the limit rises before it.
-		s.pace.usageRefused(key.Agent, s.clock())
+		s.pace.usageRefused(key.Agent, now)
 	}
-	return nil, postpone(err.Error(), pacing.interval)
+	return nil, postpone(err.Error(), now.Add(pacing.interval))
 }
 
 // cantStart returns an error that postpones the item with label when its agent
@@ -129,22 +254,24 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing pacing, routine bool) error {
 	now := s.clock()
 	if pause, ok := s.paused(name); ok {
-		return postpone("agent paused: "+pause.Reason, pause.Until.Sub(now))
+		return postpone("agent paused: "+pause.Reason, pause.Until)
 	}
 	if s.Quotas != nil && agent.DailyCap > 0 && s.Quotas.Counts()[name] >= agent.DailyCap {
-		return postpone(ErrQuotaExceeded.Error(), untilNextDay(now))
+		return postpone(ErrQuotaExceeded.Error(), nextDay(now))
 	}
 	if now.Before(pacing.usageAt) {
-		return postpone(ErrUsageLimitReached.Error(), pacing.usageAt.Sub(now))
+		return postpone(ErrUsageLimitReached.Error(), pacing.usageAt)
 	}
 	if routine && now.Before(pacing.routineAt) {
-		return postpone("schedule isn't due", pacing.routineAt.Sub(now))
+		return postpone("schedule isn't due", pacing.routineAt)
 	}
+	// Whole minutes, so that all of the agent's items are ready at once and the first in line goes.
+	retry := now.Truncate(busyRetry).Add(busyRetry)
 	if s.runs.isRunning(name) {
-		return postpone("agent already running", busyRetry)
+		return postpone("agent already running", retry)
 	}
 	if s.held(name, label) {
-		return postpone("an interrupted run may still be working on it", busyRetry)
+		return postpone("an interrupted run may still be working on it", retry)
 	}
 	return nil
 }
@@ -167,11 +294,11 @@ func (s *Server) lookUp(ctx context.Context, key workqueue.WorkKey, agent fleet.
 	return r.Resolver(agent.Repos, s.tokenFor(agent)).Resolve(ctx, key.Key)
 }
 
-func postpone(reason string, d time.Duration) error {
-	return fmt.Errorf("%s: %w", reason, workqueue.RequeueAfter(d))
+func postpone(reason string, until time.Time) error {
+	return fmt.Errorf("%s: %w", reason, workqueue.RequeueAt(until))
 }
 
-// untilNextDay returns how long until midnight UTC, when the daily counts reset.
-func untilNextDay(now time.Time) time.Duration {
-	return now.Truncate(24 * time.Hour).Add(24 * time.Hour).Sub(now)
+// nextDay returns the next midnight UTC, when the daily counts reset.
+func nextDay(now time.Time) time.Time {
+	return now.Truncate(24 * time.Hour).Add(24 * time.Hour)
 }

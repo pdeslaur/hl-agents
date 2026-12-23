@@ -29,7 +29,7 @@ agents: "issues": {
 }
 ```
 
-**`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.State`, or one that another reconciler sets, such as `.PR.Number` in this prompt, passes the check. It then fails at each sweep, before a run starts. Try a prompt with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}).
+**`hl check` only finds syntax errors.** A field that doesn't exist, such as `.Issue.State`, or one that another reconciler sets, such as `.PR.Number` in this prompt, passes the check. It then fails each time, before a run starts. Try a prompt with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}).
 
 **The prompt doesn't decide whether Claude Code exits when it's done.** That depends on `-p` in `command`. See [When a tab closes]({{< relref "/reference/agent#when-a-tab-closes" >}}), and [Keep part of your subscription]({{< relref "/guides/configure-agents/keep-part-of-your-subscription" >}}) for its effect on usage limits.
 

@@ -88,6 +88,8 @@ func (f *fixture) enqueue(name string, priority int) {
 	time.Sleep(time.Millisecond) // so that no two keys are equally old
 }
 
+func postponeBy(d time.Duration) error { return RequeueAt(time.Now().Add(d)) }
+
 func (f *fixture) finish(name string, err error) {
 	f.results[name] <- err
 }
@@ -140,7 +142,7 @@ func TestKeyFoundWhileProcessedGetsAnotherTurn(t *testing.T) {
 	for name, result := range map[string]error{
 		"done":      nil,
 		"failed":    errors.New("broken"),
-		"postponed": RequeueAfter(time.Hour),
+		"postponed": postponeBy(time.Hour),
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -180,7 +182,7 @@ func TestPostponedWorkWaitsWithoutBlocking(t *testing.T) {
 		f.enqueue("a1", 5)
 		f.enqueue("a2", 0)
 		f.checkStarted("a1")
-		f.finish("a1", fmt.Errorf("agent paused: %w", RequeueAfter(time.Hour)))
+		f.finish("a1", fmt.Errorf("agent paused: %w", postponeBy(time.Hour)))
 		f.checkStarted("a2")
 		f.finish("a2", nil)
 		time.Sleep(time.Hour - time.Second)
@@ -196,7 +198,7 @@ func TestFindingPostponedWorkBringsItForward(t *testing.T) {
 		f.run()
 		f.enqueue("a1", 0)
 		f.checkStarted("a1")
-		f.finish("a1", RequeueAfter(time.Hour))
+		f.finish("a1", postponeBy(time.Hour))
 		f.checkStarted()
 		f.enqueue("a1", 0)
 		f.checkStarted("a1")
@@ -233,7 +235,7 @@ func TestRestartKeepsWork(t *testing.T) {
 		f := newFixture(t)
 		f.run()
 		f.enqueue("a1", 0)
-		f.finish("a1", RequeueAfter(time.Hour))
+		f.finish("a1", postponeBy(time.Hour))
 		f.enqueue("a2", 1)
 		f.enqueue("a3", 0)
 		f.enqueue("b1", 0)
@@ -367,7 +369,7 @@ func TestAddLeavesQueuedKeysAlone(t *testing.T) {
 		f := newFixture(t)
 		f.run()
 		f.enqueue("a1", 0)
-		f.finish("a1", RequeueAfter(time.Hour))
+		f.finish("a1", postponeBy(time.Hour))
 		f.enqueue("a2", 0)
 		f.checkStarted("a1", "a2")
 		saved, err := os.Stat(f.path)
@@ -420,7 +422,7 @@ func TestRunPassesPriority(t *testing.T) {
 		go f.q.Run(ctx, 1, func(_ context.Context, _ WorkKey, priority int) error {
 			got = append(got, priority)
 			if len(got) == 1 {
-				return RequeueAfter(time.Hour)
+				return postponeBy(time.Hour)
 			}
 			return nil
 		})
@@ -429,5 +431,52 @@ func TestRunPassesPriority(t *testing.T) {
 		if want := []int{3, 3}; !slices.Equal(got, want) {
 			t.Errorf("priorities = %v, want %v, also after the key was postponed", got, want)
 		}
+	})
+}
+
+func TestKeysPostponedToTheSameTimeKeepOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		at := time.Now().Add(time.Hour)
+		for _, name := range []string{"a2", "a3", "a1"} {
+			f.enqueue(name, 0)
+			f.checkStarted(name)
+			f.finish(name, RequeueAt(at))
+		}
+		f.stop()
+		f.open()
+		f.run()
+		time.Sleep(time.Hour)
+		for _, name := range []string{"a2", "a3", "a1"} {
+			f.checkStarted(name)
+			f.finish(name, nil)
+		}
+	})
+}
+
+func TestMakeReadyEndsDelays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a2", 0)
+		f.finish("a2", postponeBy(time.Hour))
+		f.enqueue("a1", 0)
+		f.enqueue("b1", 0)
+		f.finish("b1", postponeBy(time.Hour))
+		f.checkStarted("a2", "a1", "b1")
+
+		f.q.MakeReady()
+		f.checkStarted("b1")
+		// Its delay is for a reason from before MakeReady.
+		f.finish("a1", postponeBy(time.Hour))
+		f.checkStarted("a2")
+		f.finish("a2", nil)
+		f.checkStarted("a1")
+		f.finish("a1", postponeBy(time.Hour))
+		time.Sleep(time.Hour - time.Second)
+		f.checkStarted()
+		time.Sleep(time.Second)
+		f.checkStarted("a1")
 	})
 }

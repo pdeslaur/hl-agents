@@ -114,10 +114,10 @@ sources: github: {
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `observerIdentity` | string, not the same as any agent's `stsIdentity` | None. *Required* when an agent has a `trigger`. | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
-| `pollInterval` | string, a Go duration above zero | `"2m"` | The time between polls |
+| `pollInterval` | string, a Go duration above zero | `"2m"` | The time between polls, and between checks for [answers]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}) |
 
-**These settings don't change how agents poll.** Each agent with a [`trigger`]({{< relref "/reference/triggers" >}}) polls on its own `schedule`, with its own [`stsIdentity`]({{< relref "/reference/agent#agent" >}}).
+**Agents that watch the same repository share one poll.** `hl-agentd` polls the repositories of every agent with a [`trigger`]({{< relref "/reference/triggers" >}}) and a `schedule`, and queues what each trigger matches. Each agent [works on its queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) at the pace of its `schedule`.
 
-**`hl check` and `hl apply` refuse a fleet that has an agent with a `trigger` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself.
+**`hl check` and `hl apply` refuse a fleet that has an agent with a `trigger` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself. Without it, `hl-agentd` logs an error that names the agent and doesn't look for its work.
 
 **`hl check` can't compare the identities of an agent that's deployed on its own.** `hl-agentd` refuses to start its runs when its `stsIdentity` is the fleet's `observerIdentity`.
