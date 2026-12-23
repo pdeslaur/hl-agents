@@ -131,20 +131,20 @@ func (e *requeueError) Error() string { return fmt.Sprintf("try again after %s",
 // It can be wrapped, to add the reason.
 func RequeueAfter(d time.Duration) error { return &requeueError{delay: d} }
 
-// Run processes ready keys until ctx ends, then waits for the calls to process that
-// are still going. It works on up to perAgent keys of each agent at once, or 1 if
+// Run processes ready keys, with their priority, until ctx ends, then waits for the
+// calls to process that are still going. It works on up to perAgent keys of each agent at once, or 1 if
 // perAgent is lower. Only one Run may be active at a time.
 //
 // A key is done when process returns nil or any error but RequeueAfter, which is
 // only logged. Once ctx has ended, the key is kept whatever process returns, because
 // its work may not be over.
-func (q *Queue) Run(ctx context.Context, perAgent int, process func(context.Context, WorkKey) error) {
+func (q *Queue) Run(ctx context.Context, perAgent int, process func(ctx context.Context, key WorkKey, priority int) error) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	for ctx.Err() == nil {
-		key, readyAt, ok := q.next(max(perAgent, 1))
+		key, priority, readyAt, ok := q.next(max(perAgent, 1))
 		if ok {
-			workers.Go(func() { q.finish(ctx, key, process(ctx, key)) })
+			workers.Go(func() { q.finish(ctx, key, process(ctx, key, priority)) })
 			continue
 		}
 		var ready <-chan time.Time
@@ -161,7 +161,7 @@ func (q *Queue) Run(ctx context.Context, perAgent int, process func(context.Cont
 
 // next takes the key to process now. Without one, it returns when the first
 // postponed key is ready, or zero if there's none.
-func (q *Queue) next(perAgent int) (key WorkKey, readyAt time.Time, ok bool) {
+func (q *Queue) next(perAgent int) (key WorkKey, priority int, readyAt time.Time, ok bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -188,7 +188,7 @@ func (q *Queue) next(perAgent int) (key WorkKey, readyAt time.Time, ok bool) {
 		q.processing[key] = q.waiting[key]
 		delete(q.waiting, key)
 	}
-	return key, readyAt, ok
+	return key, q.processing[key].Priority, readyAt, ok
 }
 
 func (q *Queue) finish(ctx context.Context, key WorkKey, err error) {

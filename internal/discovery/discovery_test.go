@@ -69,7 +69,7 @@ func startWith(t *testing.T, h http.Handler, auth githubauth.Minter, agents map[
 	})
 	client := &github.Client{HTTPClient: &http.Client{Transport: githubtest.Transport(h)}}
 	go NewPoller(f.router, client, auth, "reader").Run(ctx, interval)
-	go queue.Run(ctx, 1, func(_ context.Context, key workqueue.WorkKey) error {
+	go queue.Run(ctx, 1, func(_ context.Context, key workqueue.WorkKey, _ int) error {
 		if key.Source != Source {
 			t.Errorf("source of %+v = %q, want %q", key, key.Source, Source)
 		}

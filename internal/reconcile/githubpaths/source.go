@@ -186,7 +186,7 @@ func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcil
 
 func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
 	if !labelRe.MatchString(label) {
-		return nil, fmt.Errorf("%q is not the label of a folder", label)
+		return nil, fmt.Errorf("%q is not the label of a folder: %w", label, reconcile.ErrNotAKey)
 	}
 	head, err := reconcile.ReadHead(ctx, s.Client, token, repo)
 	if err != nil {
