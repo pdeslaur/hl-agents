@@ -28,7 +28,7 @@ func (a Agent) Check(name string) error {
 		a.CheckQuestionIdentity,
 		a.CheckIssuesIdentity,
 		a.CheckChecksIdentity,
-		a.checkTrigger,
+		a.checkReconciler,
 		a.checkCLIs,
 		a.checkSkills,
 		func() error { _, err := a.MemoryMiB(); return err },
@@ -36,7 +36,7 @@ func (a Agent) Check(name string) error {
 		func() error { _, err := a.RateWindows(); return err },
 		a.checkLimits,
 		a.checkCLILimits,
-		a.checkTriggerLimits,
+		a.checkReconcilerLimits,
 	} {
 		if err := check(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
@@ -57,12 +57,12 @@ func (s *Sources) CheckAgent(name string, a Agent) error {
 	return nil
 }
 
-// checkTrigger is separate from CheckAgent, which hl-agentd also calls for runs that don't need the observerIdentity.
-func (s *Sources) checkTrigger(name string, a Agent) error {
-	if a.Trigger == nil || s != nil && s.GitHub != nil && s.GitHub.ObserverIdentity != "" {
+// checkReconciler is separate from CheckAgent, which hl-agentd also calls for runs that don't need the observerIdentity.
+func (s *Sources) checkReconciler(name string, a Agent) error {
+	if a.Reconciler == nil || s != nil && s.GitHub != nil && s.GitHub.ObserverIdentity != "" {
 		return nil
 	}
-	return fmt.Errorf("agent %q: trigger needs the fleet's sources.github.observerIdentity, the name of a read-only trust policy: add sources: github: observerIdentity: \"hl-agents-reader\"", name)
+	return fmt.Errorf("agent %q: reconciler needs the fleet's sources.github.observerIdentity, the name of a read-only trust policy: add sources: github: observerIdentity: \"hl-agents-reader\"", name)
 }
 
 // checkLimits rejects settings of a itself that are outside the limits in fleet.cue.
@@ -120,44 +120,44 @@ func (c CLI) checkLimits() error {
 	return nil
 }
 
-// checkTriggerLimits rejects a trigger without a prompt, or with settings outside the limits in fleet.cue.
-func (a Agent) checkTriggerLimits() error {
-	if a.Trigger == nil {
+// checkReconcilerLimits rejects a reconciler without a prompt, or with settings outside the limits in fleet.cue.
+func (a Agent) checkReconcilerLimits() error {
+	if a.Reconciler == nil {
 		return nil
 	}
 	if a.Prompt == "" {
-		return errors.New("trigger needs a prompt")
+		return errors.New("reconciler needs a prompt")
 	}
-	if t := a.Trigger.GitHubIssues; t != nil {
+	if t := a.Reconciler.GitHubIssues; t != nil {
 		if slices.Contains(t.ExcludeLabels, "") {
-			return errors.New("githubIssues trigger excludeLabels has an empty string")
+			return errors.New("githubIssues reconciler excludeLabels has an empty string")
 		}
 		if slices.Contains(t.Authors, "") {
-			return errors.New("githubIssues trigger authors has an empty string")
+			return errors.New("githubIssues reconciler authors has an empty string")
 		}
 		for i, rule := range t.Any {
 			if slices.Contains(rule.Authors, "") {
-				return fmt.Errorf("githubIssues trigger any[%d].authors has an empty string", i)
+				return fmt.Errorf("githubIssues reconciler any[%d].authors has an empty string", i)
 			}
 		}
 	}
-	if t := a.Trigger.GitHubPRs; t != nil {
+	if t := a.Reconciler.GitHubPRs; t != nil {
 		if slices.Contains(t.ExcludeLabels, "") {
-			return errors.New("githubPRs trigger excludeLabels has an empty string")
+			return errors.New("githubPRs reconciler excludeLabels has an empty string")
 		}
 		if slices.Contains(t.Authors, "") {
-			return errors.New("githubPRs trigger authors has an empty string")
+			return errors.New("githubPRs reconciler authors has an empty string")
 		}
 		if slices.Contains(t.Reviewers, "") {
-			return errors.New("githubPRs trigger reviewers has an empty string")
+			return errors.New("githubPRs reconciler reviewers has an empty string")
 		}
 	}
-	if t := a.Trigger.GitHubReviews; t != nil {
+	if t := a.Reconciler.GitHubReviews; t != nil {
 		if slices.Contains(t.ExcludeLabels, "") {
-			return errors.New("githubReviews trigger excludeLabels has an empty string")
+			return errors.New("githubReviews reconciler excludeLabels has an empty string")
 		}
 		if slices.Contains(t.Authors, "") {
-			return errors.New("githubReviews trigger authors has an empty string")
+			return errors.New("githubReviews reconciler authors has an empty string")
 		}
 	}
 	return nil

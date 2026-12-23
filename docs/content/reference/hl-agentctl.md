@@ -113,7 +113,7 @@ fix-login  claude  claude  -       example/app  succeeded  0     session:01a2913
 
 ## `watch`
 
-Show the runs that triggers started for an issue and its pull request, oldest first. The list updates every 2 seconds, until you press Ctrl+C. It has no options.
+Show the runs that reconcilers started for an issue and its pull request, oldest first. The list updates every 2 seconds, until you press Ctrl+C. It has no options.
 
 ```bash
 hl-agentctl watch "example/app #118"
@@ -166,7 +166,7 @@ hl-agentctl run claude -repo example/app -label fix-login -async
 
 **Put the options after the agent's name, and the command last.**
 
-**`run` ignores the agent's `trigger` and `prompt`.** Use [`reconcile`](#reconcile) to start a run with them.
+**`run` ignores the agent's `reconciler` and `prompt`.** Use [`reconcile`](#reconcile) to start a run with them.
 
 **Interrupting the command doesn't stop the agent.** See [Stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent#what-else-to-watch-for" >}}).
 
@@ -188,9 +188,9 @@ hl-agentctl reconcile issues -async
 |---|---|---|
 | `-async` | `false` | Print the record and return once a run is accepted |
 
-**With a `trigger`, it looks for work first.** It starts a run if there's some, and prints `no actionable work` if not. See [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}).
+**With a `reconciler`, it looks for work first.** It starts a run if there's some, and prints `no actionable work` if not. See [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}).
 
-**Without a `trigger`, it starts a run right away.** The run uses the agent's `prompt`, if it has one.
+**Without a `reconciler`, it starts a run right away.** The run uses the agent's `prompt`, if it has one.
 
 **It doesn't start a run while the agent is already running.** It prints `no actionable work` then too.
 

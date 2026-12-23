@@ -37,8 +37,8 @@ type GitHubIssuesRule struct {
 	Authors []string `json:"authors,omitempty"`
 }
 
-// GitHubIssuesTrigger mirrors #GitHubIssuesTrigger in fleet.cue.
-type GitHubIssuesTrigger struct {
+// GitHubIssuesReconciler mirrors #GitHubIssuesReconciler in fleet.cue.
+type GitHubIssuesReconciler struct {
 	Label          string             `json:"label,omitempty"`
 	ExcludeLabels  []string           `json:"excludeLabels,omitempty"`
 	Authors        []string           `json:"authors,omitempty"`
@@ -46,13 +46,13 @@ type GitHubIssuesTrigger struct {
 	IncludeBlocked bool               `json:"includeBlocked,omitempty"`
 }
 
-// GitHubPathsTrigger mirrors #GitHubPathsTrigger in fleet.cue.
-type GitHubPathsTrigger struct {
+// GitHubPathsReconciler mirrors #GitHubPathsReconciler in fleet.cue.
+type GitHubPathsReconciler struct {
 	Paths []string `json:"paths"`
 }
 
-// GitHubPRsTrigger mirrors #GitHubPRsTrigger in fleet.cue.
-type GitHubPRsTrigger struct {
+// GitHubPRsReconciler mirrors #GitHubPRsReconciler in fleet.cue.
+type GitHubPRsReconciler struct {
 	BranchPrefix     string   `json:"branchPrefix,omitempty"`
 	Label            string   `json:"label,omitempty"`
 	ExcludeLabels    []string `json:"excludeLabels,omitempty"`
@@ -66,8 +66,8 @@ type GitHubPRsTrigger struct {
 	Reviewers        []string `json:"reviewers,omitempty"`
 }
 
-// GitHubReviewsTrigger mirrors #GitHubReviewsTrigger in fleet.cue.
-type GitHubReviewsTrigger struct {
+// GitHubReviewsReconciler mirrors #GitHubReviewsReconciler in fleet.cue.
+type GitHubReviewsReconciler struct {
 	BranchPrefix  string   `json:"branchPrefix,omitempty"`
 	Label         string   `json:"label,omitempty"`
 	ExcludeLabels []string `json:"excludeLabels,omitempty"`
@@ -77,12 +77,12 @@ type GitHubReviewsTrigger struct {
 	CheckName     string   `json:"checkName,omitempty"`
 }
 
-// Trigger mirrors #Trigger in fleet.cue.
-type Trigger struct {
-	GitHubIssues  *GitHubIssuesTrigger  `json:"githubIssues,omitempty"`
-	GitHubPaths   *GitHubPathsTrigger   `json:"githubPaths,omitempty"`
-	GitHubPRs     *GitHubPRsTrigger     `json:"githubPRs,omitempty"`
-	GitHubReviews *GitHubReviewsTrigger `json:"githubReviews,omitempty"`
+// Reconciler mirrors #Reconciler in fleet.cue.
+type Reconciler struct {
+	GitHubIssues  *GitHubIssuesReconciler  `json:"githubIssues,omitempty"`
+	GitHubPaths   *GitHubPathsReconciler   `json:"githubPaths,omitempty"`
+	GitHubPRs     *GitHubPRsReconciler     `json:"githubPRs,omitempty"`
+	GitHubReviews *GitHubReviewsReconciler `json:"githubReviews,omitempty"`
 }
 
 // UsageLimit mirrors #UsageLimit in fleet.cue.
@@ -141,11 +141,11 @@ type Agent struct {
 	// Issues configures how hl-agentd files GitHub issues from audit findings.
 	Issues *Issues `json:"issues,omitempty"`
 	// ChecksIdentity is the octo-sts identity that hl-agentd publishes reviews with. Its token stays on the host.
-	ChecksIdentity string   `json:"checksIdentity,omitempty"`
-	AllowHosts     []string `json:"allowHosts,omitempty"`
-	Schedule       string   `json:"schedule,omitempty"`
-	Trigger        *Trigger `json:"trigger,omitempty"`
-	Prompt         string   `json:"prompt,omitempty"`
+	ChecksIdentity string      `json:"checksIdentity,omitempty"`
+	AllowHosts     []string    `json:"allowHosts,omitempty"`
+	Schedule       string      `json:"schedule,omitempty"`
+	Reconciler     *Reconciler `json:"reconciler,omitempty"`
+	Prompt         string      `json:"prompt,omitempty"`
 	// Skills are mounted read-only where the agent's CLI reads them. Each name maps file names to their text.
 	Skills skill.Skills `json:"skills,omitempty"`
 }
@@ -159,7 +159,7 @@ func (c CLI) Name() string {
 }
 
 // Harness returns the program that c, an entry of a's clis, runs, and the options that c and a ask of every run.
-// They include every MCP tool that a's identities allow, though only runs that a's trigger started get one.
+// They include every MCP tool that a's identities allow, though only runs that a's reconciler started get one.
 func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
 	cli, err := harness.Lookup(c.CLI)
 	if err != nil {
@@ -298,14 +298,14 @@ func (a Agent) CheckQuestionIdentity() error {
 	if a.QuestionIdentity == a.STSIdentity {
 		return fmt.Errorf("questionIdentity must differ from stsIdentity, whose token the microVM gets")
 	}
-	if a.Trigger == nil || a.Trigger.GitHubIssues == nil {
-		return fmt.Errorf("questionIdentity needs a githubIssues trigger")
+	if a.Reconciler == nil || a.Reconciler.GitHubIssues == nil {
+		return fmt.Errorf("questionIdentity needs a githubIssues reconciler")
 	}
 	return nil
 }
 
 // CheckIssuesIdentity rejects an issuesIdentity that the microVM would get a token for, and issues settings
-// without a githubPaths trigger or an issuesIdentity.
+// without a githubPaths reconciler or an issuesIdentity.
 func (a Agent) CheckIssuesIdentity() error {
 	if a.IssuesIdentity == "" {
 		if a.Issues != nil {
@@ -316,8 +316,8 @@ func (a Agent) CheckIssuesIdentity() error {
 	if a.IssuesIdentity == a.STSIdentity {
 		return fmt.Errorf("issuesIdentity must differ from stsIdentity, whose token the microVM gets")
 	}
-	if a.Trigger == nil || a.Trigger.GitHubPaths == nil {
-		return fmt.Errorf("issuesIdentity needs a githubPaths trigger")
+	if a.Reconciler == nil || a.Reconciler.GitHubPaths == nil {
+		return fmt.Errorf("issuesIdentity needs a githubPaths reconciler")
 	}
 	if a.Issues != nil && a.Issues.MaxOpenIssues < 0 {
 		return fmt.Errorf("issues.maxOpenIssues must be positive")
@@ -326,12 +326,12 @@ func (a Agent) CheckIssuesIdentity() error {
 }
 
 // CheckChecksIdentity rejects a checksIdentity that the microVM would get a token for, or without a githubReviews
-// trigger, and a githubReviews trigger without a checksIdentity.
+// reconciler, and a githubReviews reconciler without a checksIdentity.
 func (a Agent) CheckChecksIdentity() error {
-	reviews := a.Trigger != nil && a.Trigger.GitHubReviews != nil
+	reviews := a.Reconciler != nil && a.Reconciler.GitHubReviews != nil
 	if a.ChecksIdentity == "" {
 		if reviews {
-			return fmt.Errorf("githubReviews trigger needs checksIdentity")
+			return fmt.Errorf("githubReviews reconciler needs checksIdentity")
 		}
 		return nil
 	}
@@ -339,61 +339,61 @@ func (a Agent) CheckChecksIdentity() error {
 		return fmt.Errorf("checksIdentity must differ from stsIdentity, whose token the microVM gets")
 	}
 	if !reviews {
-		return fmt.Errorf("checksIdentity needs a githubReviews trigger")
+		return fmt.Errorf("checksIdentity needs a githubReviews reconciler")
 	}
 	return nil
 }
 
-// checkTrigger rejects a trigger that doesn't set exactly one source, or has invalid settings.
-func (a Agent) checkTrigger() error {
-	if a.Trigger == nil {
+// checkReconciler rejects a reconciler that doesn't set exactly one source, or has invalid settings.
+func (a Agent) checkReconciler() error {
+	if a.Reconciler == nil {
 		return nil
 	}
 	count := 0
-	if a.Trigger.GitHubIssues != nil {
+	if a.Reconciler.GitHubIssues != nil {
 		count++
 	}
-	if a.Trigger.GitHubPaths != nil {
+	if a.Reconciler.GitHubPaths != nil {
 		count++
 	}
-	if a.Trigger.GitHubPRs != nil {
+	if a.Reconciler.GitHubPRs != nil {
 		count++
 	}
-	if a.Trigger.GitHubReviews != nil {
+	if a.Reconciler.GitHubReviews != nil {
 		count++
 	}
 	if count > 1 {
-		return fmt.Errorf("trigger must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
+		return fmt.Errorf("reconciler must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
 	if count == 0 {
-		return fmt.Errorf("trigger must set one of githubIssues, githubPaths, githubPRs, or githubReviews")
+		return fmt.Errorf("reconciler must set one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
-	if p := a.Trigger.GitHubPaths; p != nil {
+	if p := a.Reconciler.GitHubPaths; p != nil {
 		if len(p.Paths) == 0 {
-			return fmt.Errorf("githubPaths trigger requires at least one path pattern")
+			return fmt.Errorf("githubPaths reconciler requires at least one path pattern")
 		}
 		if err := checkPathPatterns("githubPaths", p.Paths); err != nil {
 			return err
 		}
 	}
-	if p := a.Trigger.GitHubPRs; p != nil {
+	if p := a.Reconciler.GitHubPRs; p != nil {
 		if p.MaxCommits < 0 {
-			return fmt.Errorf("githubPRs trigger maxCommits must be positive")
+			return fmt.Errorf("githubPRs reconciler maxCommits must be positive")
 		}
 	}
-	if p := a.Trigger.GitHubReviews; p != nil {
+	if p := a.Reconciler.GitHubReviews; p != nil {
 		return checkPathPatterns("githubReviews", p.Paths)
 	}
 	return nil
 }
 
-func checkPathPatterns(trigger string, patterns []string) error {
+func checkPathPatterns(reconciler string, patterns []string) error {
 	for _, pat := range patterns {
 		if pat == "" {
-			return fmt.Errorf("%s trigger contains an empty path pattern", trigger)
+			return fmt.Errorf("%s reconciler contains an empty path pattern", reconciler)
 		}
 		if _, err := path.Match(pat, ""); err != nil {
-			return fmt.Errorf("%s trigger invalid pattern %q: %w", trigger, pat, err)
+			return fmt.Errorf("%s reconciler invalid pattern %q: %w", reconciler, pat, err)
 		}
 	}
 	return nil
@@ -402,7 +402,7 @@ func checkPathPatterns(trigger string, patterns []string) error {
 // GitHubSource mirrors #GitHubSource in fleet.cue.
 type GitHubSource struct {
 	// ObserverIdentity is the octo-sts identity to poll GitHub with for all agents. Its token stays on the host.
-	// A fleet that has an agent with a trigger needs it.
+	// A fleet that has an agent with a reconciler needs it.
 	ObserverIdentity string `json:"observerIdentity,omitempty"`
 	// PollInterval is the time between polls, a Go duration.
 	PollInterval string `json:"pollInterval,omitempty"`
@@ -464,8 +464,8 @@ type Config struct {
 	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.
 	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
 
-	// Outdated holds the agents that LoadConfig found without an entry in clis or without rateLimits, because an older
-	// hl wrote their config. They must not start a run, but one that's still going needs their allowHosts.
+	// Outdated holds the agents that LoadConfig found without an entry in clis or without rateLimits, or with a trigger,
+	// because an older hl wrote their config. They must not start a run, but one that's still going needs their allowHosts.
 	Outdated map[string]Agent `json:"-"`
 
 	// Skipped holds the agents that LoadConfig couldn't read, by name. They must not run.

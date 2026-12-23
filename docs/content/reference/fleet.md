@@ -44,7 +44,7 @@ Run `hl check` to validate a spec. It rejects fields that don't exist and values
 
 ## `#Fleet`
 
-The settings for a host. All of them are optional, except that `sources` is required when an agent has a [`trigger`]({{< relref "/reference/triggers#trigger" >}}).
+The settings for a host. All of them are optional, except that `sources` is required when an agent has a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -59,7 +59,7 @@ The settings for a host. All of them are optional, except that `sources` is requ
 | `tailscaleHostname` | string | `"<host>-agents"` | The name of the Rex server's device on your tailnet. It has no effect when `tailscale` is `false`. |
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
-| `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents. An agent with a `trigger` needs [`github.observerIdentity`](#githubsource). |
+| `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents. An agent with a `reconciler` needs [`github.observerIdentity`](#githubsource). |
 | `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}), counted from when the run started. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
@@ -113,11 +113,11 @@ sources: github: {
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `observerIdentity` | string, not the same as any agent's `stsIdentity` | None. *Required* when an agent has a `trigger`. | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
+| `observerIdentity` | string, not the same as any agent's `stsIdentity` | None. *Required* when an agent has a `reconciler`. | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
 | `pollInterval` | string, a Go duration above zero | `"2m"` | The time between polls, and between checks for [answers]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}) |
 
-**Agents that watch the same repository share one poll.** `hl-agentd` polls the repositories of every agent with a [`trigger`]({{< relref "/reference/triggers" >}}) and a `schedule`, and queues what each trigger matches. Each agent [works on its queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) at the pace of its `schedule`.
+**Agents that watch the same repository share one poll.** `hl-agentd` polls the repositories of every agent with a [`reconciler`]({{< relref "/reference/reconcilers" >}}) and a `schedule`, and queues what each reconciler matches. Each agent [works on its queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) at the pace of its `schedule`.
 
-**`hl check` and `hl apply` refuse a fleet that has an agent with a `trigger` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself. Without it, `hl-agentd` logs an error that names the agent and doesn't look for its work.
+**`hl check` and `hl apply` refuse a fleet that has an agent with a `reconciler` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself. Without it, `hl-agentd` logs an error that names the agent and doesn't look for its work.
 
 **`hl check` can't compare the identities of an agent that's deployed on its own.** `hl-agentd` refuses to start its runs when its `stsIdentity` is the fleet's `observerIdentity`.

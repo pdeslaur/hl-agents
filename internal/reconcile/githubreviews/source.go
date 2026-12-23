@@ -53,7 +53,7 @@ type Source struct {
 // The item's PR.HeadSHA is the commit to publish the review on, even if the branch has moved since.
 func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
 	if s.CheckName == "" {
-		return nil, errors.New("githubReviews trigger: check name is required")
+		return nil, errors.New("githubReviews reconciler: check name is required")
 	}
 	if s.publish != nil {
 		s.publish(ctx)
@@ -67,14 +67,14 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 			var err error
 			tok, err = tokenFor(ctx, repo)
 			if err != nil {
-				log.Warn("githubReviews trigger: mint token failed", "repo", repo, "err", err)
+				log.Warn("githubReviews reconciler: mint token failed", "repo", repo, "err", err)
 				errs = append(errs, fmt.Errorf("mint token %s: %w", repo, err))
 				continue
 			}
 		}
 		item, err := s.nextInRepo(ctx, repo, tok, skip)
 		if err != nil {
-			log.Warn("githubReviews trigger: poll failed", "repo", repo, "err", err)
+			log.Warn("githubReviews reconciler: poll failed", "repo", repo, "err", err)
 			errs = append(errs, fmt.Errorf("poll %s: %w", repo, err))
 			continue
 		}
@@ -84,7 +84,7 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 		}
 	}
 	if !polled && len(errs) > 0 {
-		return nil, fmt.Errorf("githubReviews trigger: all repositories failed: %w", errors.Join(errs...))
+		return nil, fmt.Errorf("githubReviews reconciler: all repositories failed: %w", errors.Join(errs...))
 	}
 	return nil, nil
 }

@@ -145,7 +145,7 @@ func TestHooksAfterRun(t *testing.T) {
 			agent := testAgent()
 			agent.STSIdentity = "agents"
 			agent.Prompt = "Work"
-			agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+			agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 			s := newTestServer(t, t.TempDir(), "dev", agent)
 			hooks := &fakeHooks{folder: filepath.Join(t.TempDir(), "fake"), beforeErr: tt.beforeErr, worked: tt.worked}
 			s.GitHubAuth = &fakeMinter{token: "tok", err: tt.mintErr}
@@ -156,7 +156,7 @@ func TestHooksAfterRun(t *testing.T) {
 				req = r
 				cancel() // as when the person who started the run stops waiting
 			}}
-			s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+			s.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) {
 				return oneItem{Repo: "example/app", Label: "item-1", Hooks: hooks}, nil
 			}
 
@@ -301,8 +301,8 @@ func TestLastSetupStepFails(t *testing.T) {
 
 	s.execute(t.Context(), p)
 
-	if p.record.Status != "failed" || !strings.Contains(p.record.Error, "save the trigger's state") {
-		t.Errorf("status = %q, err = %q, want failed to save the trigger's state", p.record.Status, p.record.Error)
+	if p.record.Status != "failed" || !strings.Contains(p.record.Error, "save the reconciler's state") {
+		t.Errorf("status = %q, err = %q, want failed to save the reconciler's state", p.record.Status, p.record.Error)
 	}
 	if want := map[string]int{"finish": 1, "skills": 1, "files": 1, "runs": 1}; !maps.Equal(before, want) {
 		t.Errorf("files before the last step = %v, want %v", before, want)
@@ -313,10 +313,10 @@ func TestLastSetupStepFails(t *testing.T) {
 	hooks.checkEnds(t, reconcile.End{Result: reconcile.NotStarted, ExitCode: 1})
 	hooks.checkWatched(t, nil, nil)
 	if hooks.folderGone {
-		t.Error("the trigger's folder was deleted before After")
+		t.Error("the reconciler's folder was deleted before After")
 	}
 	if _, err := os.Stat(hooks.folder); !os.IsNotExist(err) {
-		t.Errorf("the trigger's folder is still there after the run: %v", err)
+		t.Errorf("the reconciler's folder is still there after the run: %v", err)
 	}
 	if _, ok := s.paused("dev"); !ok {
 		t.Error("the agent isn't paused, want it paused after a failed setup")
@@ -434,7 +434,7 @@ type minterFunc func() (string, error)
 
 func (f minterFunc) Token(context.Context, string, string) (string, error) { return f() }
 
-// The saved run is one from before triggers saved their own state. Its agent has another trigger now.
+// The saved run is one from before reconcilers saved their own state. Its agent has another reconciler now.
 func TestPickUpAuditSavedBeforeHooks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)
@@ -480,7 +480,7 @@ func TestPickUpAuditSavedBeforeHooks(t *testing.T) {
 		}
 
 		f.change = func(a *fleet.Agent) {
-			a.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+			a.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 		}
 		s, _, _ = f.start()
 		waitEnded(t, s, "claude")

@@ -61,10 +61,11 @@ func LoadConfig(fleetPath string) (Config, error) {
 // addAgent replaces any agent called name, even when it skips the one in data.
 func (c *Config) addAgent(name string, data []byte) error {
 	// Decoded on its own, because json.Unmarshal reports only the first setting of the wrong type.
-	var network struct {
-		AllowHosts []string `json:"allowHosts"`
+	var raw struct {
+		AllowHosts []string        `json:"allowHosts"`
+		Trigger    json.RawMessage `json:"trigger"` // what an older hl called reconciler
 	}
-	if err := json.Unmarshal(data, &network); err != nil {
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	delete(c.Agents, name)
@@ -72,10 +73,10 @@ func (c *Config) addAgent(name string, data []byte) error {
 	delete(c.Skipped, name)
 	var a Agent
 	if err := json.Unmarshal(data, &a); err != nil {
-		c.Skipped[name] = SkippedAgent{Err: err, AllowHosts: network.AllowHosts}
+		c.Skipped[name] = SkippedAgent{Err: err, AllowHosts: raw.AllowHosts}
 		return nil
 	}
-	if len(a.CLIs) == 0 || a.RateLimits == nil {
+	if len(a.CLIs) == 0 || a.RateLimits == nil || raw.Trigger != nil {
 		c.Outdated[name] = a
 		return nil
 	}

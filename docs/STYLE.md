@@ -11,7 +11,7 @@ Follow these rules when you write or edit a page in `docs/content/`. They're mod
 - Start feature and caveat paragraphs with a bold sentence that states the point.
 - State limits plainly, next to the feature they affect.
 - Show one complete, working example before any detail or option list. Use tables for options and numbered lists for sequences.
-- Define a term once, then use the same word everywhere. The [glossary](ARCHITECTURE.md#glossary) has the words to use, such as **reconciler** and **trigger**.
+- Define a term once, then use the same word everywhere. The [glossary](ARCHITECTURE.md#glossary) has the words to use, such as **reconciler** and **sweep**.
 - Explain each fact in one place and link to it from everywhere else. Check facts against the code, not against another docs page.
 - Leave out marketing words, "simply", "just" and "easy".
 - Use placeholder names such as `srv01` and `example/app`, never real hosts.
@@ -58,7 +58,7 @@ Write every page so it stays true without anyone coming back to it. Describe wha
 
 `TestDocsOptions` in [`docs_config_test.go`](../internal/repotest/docs_config_test.go) fails if a config option has no row in a `| Field |` table in Reference, or if a row has no option. Put the table directly under the heading of its definition, such as `` ## `#Agent` ``.
 
-`TestDocsExamples` checks every `cue` block as `hl check` does. A block can be a whole file, or a fragment that starts with `workloads`, `modules`, `trigger`, `prompt` or an option of `#Fleet`, such as `agents`. If a block leaves out required options on purpose, mark it as partial:
+`TestDocsExamples` checks every `cue` block as `hl check` does. A block can be a whole file, or a fragment that starts with `workloads`, `modules`, `reconciler`, `prompt` or an option of `#Fleet`, such as `agents`. If a block leaves out required options on purpose, mark it as partial:
 
 ````markdown
 ```cue {partial=true}

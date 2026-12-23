@@ -9,7 +9,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
-// afterTimeout bounds what a trigger does once a run has ended.
+// afterTimeout bounds what a reconciler does once a run has ended.
 const afterTimeout = time.Minute
 
 func (s *Server) afterRun(ctx context.Context, p *preparedRun, end reconcile.End) {
@@ -34,7 +34,7 @@ func saveHooks(hooks reconcile.Hooks) (*savedWait, error) {
 	}
 	state, err := json.Marshal(hooks.State())
 	if err != nil {
-		return nil, fmt.Errorf("save the trigger's state: %w", err)
+		return nil, fmt.Errorf("save the reconciler's state: %w", err)
 	}
 	return &savedWait{Hooks: state}, nil
 }

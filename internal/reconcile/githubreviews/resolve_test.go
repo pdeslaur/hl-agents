@@ -14,10 +14,10 @@ import (
 
 const key7 = "o/r/pr-7-111111111111"
 
-func resolve(t *testing.T, rs *Reviews, trigger fleet.GitHubReviewsTrigger, key string) (*reconcile.WorkItem, error) {
+func resolve(t *testing.T, rs *Reviews, reconciler fleet.GitHubReviewsReconciler, key string) (*reconcile.WorkItem, error) {
 	t.Helper()
 	agent := reviewAgent()
-	agent.Trigger.GitHubReviews = &trigger
+	agent.Reconciler.GitHubReviews = &reconciler
 	src, err := rs.Source("reviewer", agent)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +43,7 @@ func TestResolve(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rs, gh := newReviews(t)
 			changePR(gh, tt.change)
-			item, err := resolve(t, rs, fleet.GitHubReviewsTrigger{}, key7)
+			item, err := resolve(t, rs, fleet.GitHubReviewsReconciler{}, key7)
 			if err != nil {
 				t.Fatalf("Resolve() error = %v", err)
 			}
@@ -68,12 +68,12 @@ func TestResolvePublishesSkippedCheck(t *testing.T) {
 func TestResolveErrors(t *testing.T) {
 	rs, gh := newReviews(t)
 	for _, key := range []string{"o/r/pr-7", "o/r/issue-7", "o/r/path-7-111111111111", "o/r/x"} {
-		if _, err := resolve(t, rs, fleet.GitHubReviewsTrigger{}, key); !errors.Is(err, reconcile.ErrNotAKey) {
+		if _, err := resolve(t, rs, fleet.GitHubReviewsReconciler{}, key); !errors.Is(err, reconcile.ErrNotAKey) {
 			t.Errorf("Resolve(%s) error = %v, want ErrNotAKey", key, err)
 		}
 	}
 	gh.Fail(githubtest.Failure{Method: http.MethodGet, Path: "/repos/o/r/pulls/7", Times: 1})
-	if _, err := resolve(t, rs, fleet.GitHubReviewsTrigger{}, key7); err == nil || errors.Is(err, reconcile.ErrNotAKey) {
+	if _, err := resolve(t, rs, fleet.GitHubReviewsReconciler{}, key7); err == nil || errors.Is(err, reconcile.ErrNotAKey) {
 		t.Errorf("Resolve() error = %v while GitHub fails, want one to try again after", err)
 	}
 }

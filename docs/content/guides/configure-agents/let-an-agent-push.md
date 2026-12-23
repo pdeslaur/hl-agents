@@ -95,9 +95,9 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
 
 To start the agent without a command, [run it on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}) or give it a [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}), which needs [one more identity](#add-a-read-only-identity-for-triggers). For the variables that a run gets with its token, see [Guest files and variables]({{< relref "/reference/guest-files-and-variables#github-and-proxy-variables" >}}).
 
-## Add a read-only identity for triggers
+## Add a read-only identity for reconcilers {#add-a-read-only-identity-for-triggers}
 
-A fleet that has an agent with a [`trigger`]({{< relref "/reference/triggers#trigger" >}}) also needs an `observerIdentity`, a trust policy that can only read. All agents on the host share it, and its token stays on the host.
+A fleet that has an agent with a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}) also needs an `observerIdentity`, a trust policy that can only read. All agents on the host share it, and its token stays on the host.
 
 1. Add the policy to the owner's `.github` repository, next to the first one. For `example/app`, create `.github/chainguard/hl-agents-reader.sts.yaml` in `example/.github`:
 
@@ -114,7 +114,7 @@ A fleet that has an agent with a [`trigger`]({{< relref "/reference/triggers#tri
      - app
    ```
 
-   In `repositories`, list those of every agent with a `trigger`. If they have different owners, add the policy for each owner.
+   In `repositories`, list those of every agent with a `reconciler`. If they have different owners, add the policy for each owner.
 
 2. Set `observerIdentity` on the [fleet]({{< relref "/reference/fleet#githubsource" >}}) to the policy's file name without `.sts.yaml`. It must differ from every agent's `stsIdentity`:
 
@@ -139,4 +139,4 @@ The run fails before the microVM starts, and [pauses the agent's schedule]({{< r
 | `fetch SPIRE JWT-SVID` | The host's SPIRE agent isn't running, or doesn't know the fleet user |
 | `octo-sts exchange` | The policy's name, `issuer`, `subject` or `repositories`, or the app's access |
 
-With a `trigger`, a failure while looking for work doesn't start a run; see [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) for how `hl-agentctl reconcile` reports repository errors.
+With a `reconciler`, a failure while looking for work doesn't start a run; see [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) for how `hl-agentctl reconcile` reports repository errors.

@@ -76,7 +76,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 |---|---|---|
 | `clis` | list of objects | The agent's CLIs, in order of preference, with the fields of [`#CLI`]({{< relref "/reference/agent#cli" >}}). Those that aren't set are left out. |
 | `repos`, `ttl`, `rateLimits`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's settings |
-| `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
+| `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `reconciler`, `prompt` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `rateLimitUse` | list of objects | The use of each of the `rateLimits`, in the same order: its `limit` and `per`, and `used`, the runs that count toward it |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
 | `paused` | object | Set while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), left out otherwise: `until`, when the pause ends; `reason`, the last run's label and error; `failures`, the runs in a row that failed before the agent started. |
@@ -143,7 +143,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 
 ## `GET /groups/{key}`
 
-List the runs that triggers started for an issue and its pull request. `key` is `example/app #118`, `example/app PR #156` for a pull request that doesn't come from an issue's branch, or `example/app audits`. Escape it in the URL:
+List the runs that reconcilers started for an issue and its pull request. `key` is `example/app #118`, `example/app PR #156` for a pull request that doesn't come from an issue's branch, or `example/app audits`. Escape it in the URL:
 
 ```bash
 sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
@@ -268,7 +268,7 @@ The response is a [run record](#run-record), once the Rex session is open.
 
 ## `POST /reconcile`
 
-Do what the agent's `schedule` does, without waiting for the next interval. With a `trigger`, `hl-agentd` looks for work first. Without one, it starts a run right away, with the agent's `prompt` if it has one.
+Do what the agent's `schedule` does, without waiting for the next interval. With a `reconciler`, `hl-agentd` looks for work first. Without one, it starts a run right away, with the agent's `prompt` if it has one.
 
 ```bash
 sudo -u agents curl -i --unix-socket /var/lib/hl-agents/hl-agentd.sock \

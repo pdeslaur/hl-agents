@@ -50,13 +50,13 @@ func FindingsRoot(stateDir string) string {
 	return filepath.Join(stateDir, "findings")
 }
 
-// Source returns the Source for an agent with a githubPaths trigger.
+// Source returns the Source for an agent with a githubPaths reconciler.
 func (a *Audits) Source(agentName string, agent fleet.Agent) (*Source, error) {
 	st, err := a.store(agentName)
 	if err != nil {
 		return nil, fmt.Errorf("open path state: %w", err)
 	}
-	src := &Source{Paths: agent.Trigger.GitHubPaths.Paths, Client: a.Client}
+	src := &Source{Paths: agent.Reconciler.GitHubPaths.Paths, Client: a.Client}
 	if st != nil {
 		src.Lookup = st.Get
 	}

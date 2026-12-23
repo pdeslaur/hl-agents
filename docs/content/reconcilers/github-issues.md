@@ -21,7 +21,7 @@ agents: "issues": {
 	schedule:    "15m"
 	ttl:         "1h"
 	stsIdentity: "agents"
-	trigger: githubIssues: label: "agent"
+	reconciler: githubIssues: label: "agent"
 	prompt: """
 		You are working on issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}
 
@@ -51,7 +51,7 @@ The run's label is `issue-<n>` and its branch is `agent/issue-<n>`.
 ## What it skips
 
 - **Issues with an open or merged pull request from `agent/issue-<n>`.** A merged one counts even if the issue stays open. One closed without merging doesn't count, nor does one from another branch, so tell the agent to push the branch it is on.
-- **Issues with open "blocked by" dependencies or open sub-issues.** Set [`includeBlocked: true`]({{< relref "/reference/triggers#githubissuestrigger" >}}) to pick them too.
+- **Issues with open "blocked by" dependencies or open sub-issues.** Set [`includeBlocked: true`]({{< relref "/reference/reconcilers#githubissuesreconciler" >}}) to pick them too.
 - **Issues waiting on a question or out of attempts.** They have an unanswered [question]({{< relref "/reconcilers/questions-and-answers" >}}) or reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
 
 ## After the run
@@ -64,6 +64,6 @@ The run's label is `issue-<n>` and its branch is `agent/issue-<n>`.
 
 ## Reference
 
-- [`#GitHubIssuesTrigger`]({{< relref "/reference/triggers#githubissuestrigger" >}}) for filter options
+- [`#GitHubIssuesReconciler`]({{< relref "/reference/reconcilers#githubissuesreconciler" >}}) for filter options
 - [Prompt variables]({{< relref "/reference/prompt-variables#github-issues" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

@@ -43,10 +43,10 @@ func TestMatchSelectsWhatNextPicks(t *testing.T) {
 	}
 	pr7, pr8, pr9 := "o/r/pr-7-111111111111", "o/r/pr-8-222222222222", "o/r/pr-9-333333333333"
 
-	check := func(t *testing.T, trigger fleet.GitHubReviewsTrigger, want, wantNext []string) {
+	check := func(t *testing.T, reconciler fleet.GitHubReviewsReconciler, want, wantNext []string) {
 		t.Helper()
 		agent := reviewAgent()
-		agent.Trigger.GitHubReviews = &trigger
+		agent.Reconciler.GitHubReviews = &reconciler
 		src, err := rs.Source("reviewer", agent)
 		if err != nil {
 			t.Fatal(err)
@@ -64,15 +64,15 @@ func TestMatchSelectsWhatNextPicks(t *testing.T) {
 		}
 	}
 	for name, tt := range map[string]struct {
-		trigger        fleet.GitHubReviewsTrigger
+		reconciler     fleet.GitHubReviewsReconciler
 		want, wantNext []string
 	}{
-		"no filter": {fleet.GitHubReviewsTrigger{}, []string{pr7, pr8}, []string{pr7, pr8}},
-		"assigned":  {fleet.GitHubReviewsTrigger{SkipAssigned: new(false)}, []string{pr7, pr8, pr9}, []string{pr7, pr8, pr9}},
+		"no filter": {fleet.GitHubReviewsReconciler{}, []string{pr7, pr8}, []string{pr7, pr8}},
+		"assigned":  {fleet.GitHubReviewsReconciler{SkipAssigned: new(false)}, []string{pr7, pr8, pr9}, []string{pr7, pr8, pr9}},
 		// Its lookup publishes the skipped check.
-		"excluded label": {fleet.GitHubReviewsTrigger{ExcludeLabels: []string{"skip-review"}}, []string{pr7, pr8}, []string{pr7}},
+		"excluded label": {fleet.GitHubReviewsReconciler{ExcludeLabels: []string{"skip-review"}}, []string{pr7, pr8}, []string{pr7}},
 	} {
-		t.Run(name, func(t *testing.T) { check(t, tt.trigger, tt.want, tt.wantNext) })
+		t.Run(name, func(t *testing.T) { check(t, tt.reconciler, tt.want, tt.wantNext) })
 	}
 
 	t.Run("unpublished result", func(t *testing.T) {
@@ -83,6 +83,6 @@ func TestMatchSelectsWhatNextPicks(t *testing.T) {
 		if err := store.add(unpublishedResult{Repo: "o/r", Review: savedReview{CheckName: reviewName, Commit: sha1, PR: 7}}); err != nil {
 			t.Fatal(err)
 		}
-		check(t, fleet.GitHubReviewsTrigger{}, []string{pr8}, []string{pr8})
+		check(t, fleet.GitHubReviewsReconciler{}, []string{pr8}, []string{pr8})
 	})
 }

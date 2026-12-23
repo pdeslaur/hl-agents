@@ -28,12 +28,12 @@ func newPauseServer(t *testing.T, r runner.Runner, now *time.Time) (*Server, *qu
 	agent := testAgent()
 	agent.DailyAttempts = 1
 	agent.STSIdentity = "worker"
-	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
+	agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}}
 	agent.Prompt = "Fix #{{.Issue.Number}}."
 	s := newTestServer(t, t.TempDir(), "worker", agent)
 	s.Runner = r
 	s.GitHubAuth = &fakeMinter{token: "ghs_test"}
-	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return src, nil }
+	s.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) { return src, nil }
 	s.now = func() time.Time { return *now }
 	return s, s.Quotas
 }

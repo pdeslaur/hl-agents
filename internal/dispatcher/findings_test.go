@@ -87,7 +87,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	agent.STSIdentity = stsIdentity
 	agent.IssuesIdentity = issuesIdentity
 	agent.Issues = &fleet.Issues{MaxOpenIssues: 5, Labels: []string{"audit"}}
-	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}
 	agent.Prompt = "Audit {{.Data.Path}}. Prior:{{range .Data.Prior}} {{.ID}}{{end}}"
 	srv := newTestServer(t, stateDir, agentName, agent)
 	srv.Runner = fr
@@ -247,7 +247,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 			agent.DailyAttempts = 2
 			agent.STSIdentity = "audit-ro"
 			agent.IssuesIdentity = "audit-issues"
-			agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+			agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}
 			agent.Prompt = "Audit {{.Data.Path}}"
 			srv := newTestServer(t, stateDir, "auditor", agent)
 			srv.Runner = fr
@@ -288,7 +288,7 @@ func TestAuditNeedsToolBinary(t *testing.T) {
 	gh.Push("commit-1", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
 	agent := testAgent()
 	agent.IssuesIdentity = "audit-issues"
-	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}
 	agent.Prompt = "Audit {{.Data.Path}}"
 	srv := newTestServer(t, t.TempDir(), "auditor", agent)
 	srv.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("a run started, want none") }}
@@ -322,7 +322,7 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 	agent := testAgent()
 	agent.STSIdentity = ""
 	agent.IssuesIdentity = "audit-issues"
-	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}
 	agent.Prompt = "Audit {{.Data.Path}}"
 	srv := newTestServer(t, stateDir, "auditor", agent)
 	srv.Runner = fr

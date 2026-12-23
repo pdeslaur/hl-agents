@@ -1,4 +1,4 @@
-// Package discovery reads each GitHub repository once for all agents, and queues the items that their triggers want.
+// Package discovery reads each GitHub repository once for all agents, and queues the items that their reconcilers want.
 package discovery
 
 import (
@@ -18,7 +18,7 @@ import (
 // Source is the workqueue.WorkKey Source of the items in GitHub repositories.
 const Source = "github"
 
-// MatcherFunc returns the Matcher for the trigger of an agent.
+// MatcherFunc returns the Matcher for the reconciler of an agent.
 type MatcherFunc func(name string, agent fleet.Agent) (reconcile.Matcher, error)
 
 // Router queues the items of repositories for the agents that want them. Create it with NewRouter.
@@ -39,18 +39,18 @@ type route struct {
 // NewRouter returns a Router without agents that adds to queue.
 func NewRouter(queue *workqueue.Queue) *Router { return &Router{queue: queue} }
 
-// SetAgents replaces the agents to queue items for by those of agents with a trigger and a schedule. The others only
+// SetAgents replaces the agents to queue items for by those of agents with a reconciler and a schedule. The others only
 // start by hand or have nothing to look for. It logs and leaves out an agent that matcherFor fails for.
 func (r *Router) SetAgents(ctx context.Context, agents map[string]fleet.Agent, matcherFor MatcherFunc) {
 	var routes []route
 	for _, name := range slices.Sorted(maps.Keys(agents)) {
 		agent := agents[name]
-		if agent.Trigger == nil || agent.Schedule == "" {
+		if agent.Reconciler == nil || agent.Schedule == "" {
 			continue
 		}
 		matcher, err := matcherFor(name, agent)
 		if err != nil {
-			clog.FromContext(ctx).Error("not looking for work: can't use the agent's trigger", "agent", name, "err", err)
+			clog.FromContext(ctx).Error("not looking for work: can't use the agent's reconciler", "agent", name, "err", err)
 			continue
 		}
 		routes = append(routes, route{agent: name, repos: agent.Repos, matcher: matcher})

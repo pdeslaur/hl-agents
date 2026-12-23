@@ -6,7 +6,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 )
 
-// Hooks are what a trigger does itself around the run of a WorkItem.
+// Hooks are what a reconciler does itself around the run of a WorkItem.
 type Hooks interface {
 	// Before prepares what the microVM needs. The run can fail before it's called, or after it and before the microVM
 	// starts.
@@ -31,7 +31,7 @@ type Watcher interface {
 	Watch(ctx context.Context, guestToken string) (done <-chan struct{}, stop func(last bool) (worked bool))
 }
 
-// Extras are what a trigger adds to a run's microVM.
+// Extras are what a reconciler adds to a run's microVM.
 type Extras struct {
 	Folders []Folder
 	Env     map[string]string

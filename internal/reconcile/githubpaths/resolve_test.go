@@ -39,7 +39,7 @@ func TestResolveGivesItemOfNext(t *testing.T) {
 	src, err := audits.Source("auditor", fleet.Agent{
 		STSIdentity:    "runner",
 		IssuesIdentity: "filer",
-		Trigger:        &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}},
+		Reconciler:     &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}},
 	})
 	if err != nil {
 		t.Fatalf("Source() error = %v", err)

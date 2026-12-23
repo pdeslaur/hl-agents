@@ -14,9 +14,9 @@ import "github.com/pdeslaur/hl/schema"
 	authors?: [...(string & != "")]
 }
 
-// #GitHubIssuesTrigger polls open GitHub issues across the agent's repos,
+// #GitHubIssuesReconciler polls open GitHub issues across the agent's repos,
 // skipping issues that already have an open PR on branch agent/issue-<number>.
-#GitHubIssuesTrigger: {
+#GitHubIssuesReconciler: {
 	// Optional required label. When omitted, polls open issues regardless of label.
 	label?: string & != ""
 	// Skip issues carrying any of these labels (case-insensitive).
@@ -32,20 +32,20 @@ import "github.com/pdeslaur/hl/schema"
 	includeBlocked?: bool
 }
 
-// #GitHubPathsTrigger walks directories matching paths in the agent's repos,
+// #GitHubPathsReconciler walks directories matching paths in the agent's repos,
 // offering one path per poll in rotation and skipping paths whose tree SHA
 // hasn't changed since the last completed audit.
-#GitHubPathsTrigger: {
+#GitHubPathsReconciler: {
 	// Path patterns to expand against each repo's default branch tree via the
 	// GitHub API. Supports single-segment "*" globs (e.g. "internal/*", "cmd/*")
 	// and exact directory paths (e.g. "internal/dispatcher" or ".").
 	paths: [string & != "", ...(string & != "")]
 }
 
-// #GitHubPRsTrigger polls open pull requests across the agent's repos and
+// #GitHubPRsReconciler polls open pull requests across the agent's repos and
 // starts a run only when a non-fork PR has failed CI checks, merge conflicts,
 // or unresolved review threads from trusted reviewers.
-#GitHubPRsTrigger: {
+#GitHubPRsReconciler: {
 	// Optional prefix matched against the PR head branch name (e.g. "agent/").
 	branchPrefix?: string & != ""
 	// Optional required label (case-insensitive).
@@ -71,10 +71,10 @@ import "github.com/pdeslaur/hl/schema"
 	reviewers?: [...(string & != "")]
 }
 
-// #GitHubReviewsTrigger polls open pull requests across the agent's repos and
+// #GitHubReviewsReconciler polls open pull requests across the agent's repos and
 // starts a run for the latest commit of a non-fork PR that has no conflicts,
 // passed CI and has no completed review. Needs checksIdentity.
-#GitHubReviewsTrigger: {
+#GitHubReviewsReconciler: {
 	// Optional prefix matched against the PR head branch name (e.g. "agent/").
 	branchPrefix?: string & != ""
 	// Optional required label (case-insensitive).
@@ -94,15 +94,15 @@ import "github.com/pdeslaur/hl/schema"
 	checkName?: string & != ""
 }
 
-// #Trigger selects the work source driving an agent's reconciler loop.
-#Trigger: {
-	githubIssues: #GitHubIssuesTrigger
+// #Reconciler selects how an agent finds its work.
+#Reconciler: {
+	githubIssues: #GitHubIssuesReconciler
 } | {
-	githubPaths: #GitHubPathsTrigger
+	githubPaths: #GitHubPathsReconciler
 } | {
-	githubPRs: #GitHubPRsTrigger
+	githubPRs: #GitHubPRsReconciler
 } | {
-	githubReviews: #GitHubReviewsTrigger
+	githubReviews: #GitHubReviewsReconciler
 }
 
 // #UsageLimit stops an agent from starting runs once its model subscription is
@@ -119,7 +119,7 @@ import "github.com/pdeslaur/hl/schema"
 }
 
 // #Issues configures how hl-agentd files and reconciles GitHub issues for an
-// audit agent's findings. Needs issuesIdentity and a githubPaths trigger.
+// audit agent's findings. Needs issuesIdentity and a githubPaths reconciler.
 #Issues: {
 	// Maximum number of open managed issues per audited path.
 	maxOpenIssues: *5 | (int & >=1)
@@ -176,7 +176,7 @@ import "github.com/pdeslaur/hl/schema"
 	// Most runs in any period of each length. A run starts only while all of
 	// them have room. An empty list sets no limit.
 	rateLimits: *[{limit: 10, per: "24h"}] | [...#RateLimit]
-	// Most runs per UTC day on one work item found by trigger.
+	// Most runs per UTC day on one work item found by the reconciler.
 	dailyAttempts: *2 | (int & >=1)
 	// How long the run's Rex tab stays open after the agent finishes, as a Go
 	// duration. "0s" closes it right away. The agent starting again, such as
@@ -188,21 +188,21 @@ import "github.com/pdeslaur/hl/schema"
 	// Optional octo-sts trust policy identity that hl-agentd uses to post the
 	// agent's question on its issue and to record the answer. Its token stays
 	// on the host. It must differ from stsIdentity and needs a githubIssues
-	// trigger. Questions are off when it's not set.
+	// reconciler. Questions are off when it's not set.
 	questionIdentity?: string & != ""
 	// Optional octo-sts trust policy identity that hl-agentd uses to list open
 	// managed issues before an audit run and reconcile what the agent reports
 	// with the report_findings tool into GitHub issues after a successful exit.
 	// Its token stays on the host. It must differ from stsIdentity and needs a
-	// githubPaths trigger. Findings reconciliation is off when it's not set.
+	// githubPaths reconciler. Findings reconciliation is off when it's not set.
 	issuesIdentity?: string & != ""
 	// Optional settings for GitHub issues filed from an audit agent's findings.
-	// Needs issuesIdentity and a githubPaths trigger.
+	// Needs issuesIdentity and a githubPaths reconciler.
 	issues?: #Issues
 	// Optional octo-sts trust policy identity that hl-agentd uses to publish
 	// what the agent reports with the report_review tool as a check on the
 	// commit. Its token stays on the host. It must differ from stsIdentity. A
-	// githubReviews trigger requires it, and no other trigger can have it.
+	// githubReviews reconciler requires it, and no other reconciler can have it.
 	checksIdentity?: string & != ""
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
@@ -210,12 +210,12 @@ import "github.com/pdeslaur/hl/schema"
 	schedule?: string
 	// Optional work source. When set, schedule is the least time between runs on
 	// the work that hl-agentd found and queued, and hl-agentd only consumes
-	// quota and boots a microVM when the trigger yields actionable work.
-	trigger?: #Trigger
+	// quota and boots a microVM when the reconciler yields actionable work.
+	reconciler?: #Reconciler
 	// Go text/template prompt appended to command on reconciled runs (put "-p"
 	// at the end of command for headless print mode, or omit it for interactive
 	// TUI mode with live Rex output and takeover). Available fields: .Agent,
-	// .Repo, .Label, .Branch, .Data, and trigger-specific fields such as
+	// .Repo, .Label, .Branch, .Data, and reconciler-specific fields such as
 	// .Issue.{Number,Title,Body,HTMLURL}, .PR, and .Findings.
 	prompt?: string
 	// Optional skills, by name, each a map of file names to their text, such
@@ -231,7 +231,7 @@ import "github.com/pdeslaur/hl/schema"
 		"SKILL.md": string
 		[string]:   string
 	}
-	if trigger != _|_ {
+	if reconciler != _|_ {
 		prompt: string & != ""
 	}
 }
@@ -239,7 +239,7 @@ import "github.com/pdeslaur/hl/schema"
 // #GitHubSource configures polling GitHub once for all agents.
 #GitHubSource: {
 	// octo-sts trust policy identity to poll GitHub with. Required when an agent
-	// of the fleet has a trigger. Its token stays on the host. It must differ from
+	// of the fleet has a reconciler. Its token stays on the host. It must differ from
 	// every agent's stsIdentity, and its policy needs issues: read,
 	// pull_requests: read and contents: read.
 	observerIdentity?: string & != ""
@@ -285,7 +285,7 @@ import "github.com/pdeslaur/hl/schema"
 	transcriptRetentionDays: *90 | (int & >=1)
 
 	// Settings of each source of work, shared by all agents. An agent with a
-	// trigger needs github.observerIdentity.
+	// reconciler needs github.observerIdentity.
 	sources?: #Sources
 
 	agents: [Name=string]: #Agent

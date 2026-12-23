@@ -296,7 +296,7 @@ func TestRenderReportsFirstInvalidSetting(t *testing.T) {
 		QuestionIdentity: "agents",
 		IssuesIdentity:   "agents",
 		ChecksIdentity:   "agents",
-		Trigger:          &Trigger{},
+		Reconciler:       &Reconciler{},
 		Skills:           map[string]map[string]string{"issue": {}},
 		Memory:           "128m",
 		KeepOpen:         "soon",
@@ -310,7 +310,7 @@ func TestRenderReportsFirstInvalidSetting(t *testing.T) {
 		{`agent "a": questionIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.QuestionIdentity = "" }},
 		{`agent "a": issuesIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.IssuesIdentity = "" }},
 		{`agent "a": checksIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.ChecksIdentity = "" }},
-		{`agent "a": trigger must set one of githubIssues, githubPaths, githubPRs, or githubReviews`, func() { a.Trigger = nil }},
+		{`agent "a": reconciler must set one of githubIssues, githubPaths, githubPRs, or githubReviews`, func() { a.Reconciler = nil }},
 		{`agent "a": clis must have at least one entry`, func() { a.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}} }},
 		{`agent "a": skill "issue" has no SKILL.md`, func() { a.Skills = nil }},
 		{`agent "a": memory "128m" is less than 256m`, func() { a.Memory = "" }},
@@ -328,17 +328,17 @@ func TestRenderReportsFirstInvalidSetting(t *testing.T) {
 }
 
 func TestRenderChecksQuestionIdentity(t *testing.T) {
-	trigger := &Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}
+	reconciler := &Reconciler{GitHubIssues: &GitHubIssuesReconciler{Label: "agent"}}
 	for name, tc := range map[string]struct {
 		agent Agent
 		want  string
 	}{
-		"same as stsIdentity": {Agent{STSIdentity: "agents", QuestionIdentity: "agents", Trigger: trigger}, "must differ from stsIdentity"},
-		"without a trigger":   {Agent{STSIdentity: "agents", QuestionIdentity: "questions"}, "needs a githubIssues trigger"},
-		"valid":               {Agent{STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
-		"agy valid":           {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, ""},
-		"agy with --settings": {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, STSIdentity: "agents", QuestionIdentity: "questions", Trigger: trigger}, "must not pass --settings"},
-		"off":                 {Agent{STSIdentity: "agents"}, ""},
+		"same as stsIdentity":  {Agent{STSIdentity: "agents", QuestionIdentity: "agents", Reconciler: reconciler}, "must differ from stsIdentity"},
+		"without a reconciler": {Agent{STSIdentity: "agents", QuestionIdentity: "questions"}, "needs a githubIssues reconciler"},
+		"valid":                {Agent{STSIdentity: "agents", QuestionIdentity: "questions", Reconciler: reconciler}, ""},
+		"agy valid":            {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, STSIdentity: "agents", QuestionIdentity: "questions", Reconciler: reconciler}, ""},
+		"agy with --settings":  {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, STSIdentity: "agents", QuestionIdentity: "questions", Reconciler: reconciler}, "must not pass --settings"},
+		"off":                  {Agent{STSIdentity: "agents"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tc.agent.CLIs == nil {
@@ -359,22 +359,22 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 }
 
 func TestRenderChecksIssuesIdentity(t *testing.T) {
-	pathsTrigger := &Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/*"}}}
-	issuesTrigger := &Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}
+	pathsReconciler := &Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: []string{"internal/*"}}}
+	issuesReconciler := &Reconciler{GitHubIssues: &GitHubIssuesReconciler{Label: "agent"}}
 	for name, tc := range map[string]struct {
 		agent Agent
 		want  string
 	}{
-		"same as stsIdentity": {Agent{STSIdentity: "agents", IssuesIdentity: "agents", Trigger: pathsTrigger}, "must differ from stsIdentity"},
-		"without a trigger":   {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues"}, "needs a githubPaths trigger"},
-		"with issues trigger": {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Trigger: issuesTrigger}, "needs a githubPaths trigger"},
-		"issues without id":   {Agent{STSIdentity: "agents", Issues: &Issues{MaxOpenIssues: 5}, Trigger: pathsTrigger}, "issues needs issuesIdentity"},
-		"negative maxOpen":    {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: -1}, Trigger: pathsTrigger}, "maxOpenIssues must be positive"},
-		"valid with sts":      {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: 3, Labels: []string{"needs-human"}}, Trigger: pathsTrigger}, ""},
-		"valid without sts":   {Agent{IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, ""},
-		"agy valid":           {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, ""},
-		"agy with --settings": {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, "must not pass --settings"},
-		"off":                 {Agent{STSIdentity: "agents", Trigger: pathsTrigger}, ""},
+		"same as stsIdentity":    {Agent{STSIdentity: "agents", IssuesIdentity: "agents", Reconciler: pathsReconciler}, "must differ from stsIdentity"},
+		"without a reconciler":   {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues"}, "needs a githubPaths reconciler"},
+		"with issues reconciler": {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Reconciler: issuesReconciler}, "needs a githubPaths reconciler"},
+		"issues without id":      {Agent{STSIdentity: "agents", Issues: &Issues{MaxOpenIssues: 5}, Reconciler: pathsReconciler}, "issues needs issuesIdentity"},
+		"negative maxOpen":       {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: -1}, Reconciler: pathsReconciler}, "maxOpenIssues must be positive"},
+		"valid with sts":         {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: 3, Labels: []string{"needs-human"}}, Reconciler: pathsReconciler}, ""},
+		"valid without sts":      {Agent{IssuesIdentity: "audit-issues", Reconciler: pathsReconciler}, ""},
+		"agy valid":              {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, IssuesIdentity: "audit-issues", Reconciler: pathsReconciler}, ""},
+		"agy with --settings":    {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, IssuesIdentity: "audit-issues", Reconciler: pathsReconciler}, "must not pass --settings"},
+		"off":                    {Agent{STSIdentity: "agents", Reconciler: pathsReconciler}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tc.agent.CLIs == nil {
@@ -395,22 +395,22 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 }
 
 func TestRenderChecksChecksIdentity(t *testing.T) {
-	reviews := &Trigger{GitHubReviews: &GitHubReviewsTrigger{}}
+	reviews := &Reconciler{GitHubReviews: &GitHubReviewsReconciler{}}
 	for name, tc := range map[string]struct {
 		agent Agent
 		want  string
 	}{
-		"missing":             {Agent{STSIdentity: "reviewer", Trigger: reviews}, "githubReviews trigger needs checksIdentity"},
-		"same as stsIdentity": {Agent{STSIdentity: "reviewer", ChecksIdentity: "reviewer", Trigger: reviews}, "must differ from stsIdentity"},
-		"without a trigger":   {Agent{STSIdentity: "reviewer", ChecksIdentity: "checks"}, "checksIdentity needs a githubReviews trigger"},
-		"with issues trigger": {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubIssues: &GitHubIssuesTrigger{}}}, "checksIdentity needs a githubReviews trigger"},
-		"with PRs trigger":    {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubPRs: &GitHubPRsTrigger{}}}, "checksIdentity needs a githubReviews trigger"},
-		"with paths trigger":  {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"."}}}}, "checksIdentity needs a githubReviews trigger"},
-		"with two triggers":   {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubReviews: &GitHubReviewsTrigger{}, GitHubPRs: &GitHubPRsTrigger{}}}, "must set only one of"},
-		"valid with sts":      {Agent{STSIdentity: "reviewer", ChecksIdentity: "checks", Trigger: reviews}, ""},
-		"valid without sts":   {Agent{ChecksIdentity: "checks", Trigger: reviews}, ""},
-		"agy valid":           {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, ChecksIdentity: "checks", Trigger: reviews}, ""},
-		"agy with --settings": {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, ChecksIdentity: "checks", Trigger: reviews}, "must not pass --settings"},
+		"missing":                {Agent{STSIdentity: "reviewer", Reconciler: reviews}, "githubReviews reconciler needs checksIdentity"},
+		"same as stsIdentity":    {Agent{STSIdentity: "reviewer", ChecksIdentity: "reviewer", Reconciler: reviews}, "must differ from stsIdentity"},
+		"without a reconciler":   {Agent{STSIdentity: "reviewer", ChecksIdentity: "checks"}, "checksIdentity needs a githubReviews reconciler"},
+		"with issues reconciler": {Agent{ChecksIdentity: "checks", Reconciler: &Reconciler{GitHubIssues: &GitHubIssuesReconciler{}}}, "checksIdentity needs a githubReviews reconciler"},
+		"with PRs reconciler":    {Agent{ChecksIdentity: "checks", Reconciler: &Reconciler{GitHubPRs: &GitHubPRsReconciler{}}}, "checksIdentity needs a githubReviews reconciler"},
+		"with paths reconciler":  {Agent{ChecksIdentity: "checks", Reconciler: &Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: []string{"."}}}}, "checksIdentity needs a githubReviews reconciler"},
+		"with two reconcilers":   {Agent{ChecksIdentity: "checks", Reconciler: &Reconciler{GitHubReviews: &GitHubReviewsReconciler{}, GitHubPRs: &GitHubPRsReconciler{}}}, "must set only one of"},
+		"valid with sts":         {Agent{STSIdentity: "reviewer", ChecksIdentity: "checks", Reconciler: reviews}, ""},
+		"valid without sts":      {Agent{ChecksIdentity: "checks", Reconciler: reviews}, ""},
+		"agy valid":              {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, ChecksIdentity: "checks", Reconciler: reviews}, ""},
+		"agy with --settings":    {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, ChecksIdentity: "checks", Reconciler: reviews}, "must not pass --settings"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tc.agent.CLIs == nil {
@@ -555,26 +555,26 @@ func TestKeepOpenTime(t *testing.T) {
 	}
 }
 
-func TestRenderChecksTrigger(t *testing.T) {
+func TestRenderChecksReconciler(t *testing.T) {
 	for name, tc := range map[string]struct {
-		trigger *Trigger
-		want    string
+		reconciler *Reconciler
+		want       string
 	}{
 		"nil":            {nil, ""},
-		"issues":         {&Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}, ""},
-		"paths":          {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/*", "cmd/*"}}}, ""},
-		"prs":            {&Trigger{GitHubPRs: &GitHubPRsTrigger{BranchPrefix: "agent/", MaxCommits: 5}}, ""},
-		"issues+paths":   {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
-		"issues+prs":     {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
-		"paths+prs":      {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
-		"empty":          {&Trigger{}, "must set one of githubIssues, githubPaths, githubPRs, or githubReviews"},
-		"no paths":       {&Trigger{GitHubPaths: &GitHubPathsTrigger{}}, "at least one path pattern"},
-		"empty path":     {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{""}}}, "empty path pattern"},
-		"bad glob":       {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/["}}}, "invalid pattern"},
-		"bad maxCommits": {&Trigger{GitHubPRs: &GitHubPRsTrigger{MaxCommits: -1}}, "maxCommits must be positive"},
+		"issues":         {&Reconciler{GitHubIssues: &GitHubIssuesReconciler{Label: "agent"}}, ""},
+		"paths":          {&Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: []string{"internal/*", "cmd/*"}}}, ""},
+		"prs":            {&Reconciler{GitHubPRs: &GitHubPRsReconciler{BranchPrefix: "agent/", MaxCommits: 5}}, ""},
+		"issues+paths":   {&Reconciler{GitHubIssues: &GitHubIssuesReconciler{}, GitHubPaths: &GitHubPathsReconciler{Paths: []string{"cmd/*"}}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
+		"issues+prs":     {&Reconciler{GitHubIssues: &GitHubIssuesReconciler{}, GitHubPRs: &GitHubPRsReconciler{}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
+		"paths+prs":      {&Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: []string{"cmd/*"}}, GitHubPRs: &GitHubPRsReconciler{}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
+		"empty":          {&Reconciler{}, "must set one of githubIssues, githubPaths, githubPRs, or githubReviews"},
+		"no paths":       {&Reconciler{GitHubPaths: &GitHubPathsReconciler{}}, "at least one path pattern"},
+		"empty path":     {&Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: []string{""}}}, "empty path pattern"},
+		"bad glob":       {&Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: []string{"internal/["}}}, "invalid pattern"},
+		"bad maxCommits": {&Reconciler{GitHubPRs: &GitHubPRsReconciler{MaxCommits: -1}}, "maxCommits must be positive"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Reconciler: tc.reconciler, Prompt: "Audit {{.Data.Path}}"}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": a}}
@@ -589,9 +589,9 @@ func TestRenderChecksTrigger(t *testing.T) {
 func TestCheckRefusesInvalidReviewPath(t *testing.T) {
 	a := Agent{
 		CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Prompt: "Review",
-		ChecksIdentity: "checks", Trigger: &Trigger{GitHubReviews: &GitHubReviewsTrigger{Paths: []string{"internal/["}}},
+		ChecksIdentity: "checks", Reconciler: &Reconciler{GitHubReviews: &GitHubReviewsReconciler{Paths: []string{"internal/["}}},
 	}
-	if err := a.Check("a"); err == nil || !strings.Contains(err.Error(), "githubReviews trigger invalid pattern") {
+	if err := a.Check("a"); err == nil || !strings.Contains(err.Error(), "githubReviews reconciler invalid pattern") {
 		t.Errorf("Check() err = %v, want one about the invalid pattern", err)
 	}
 }
@@ -625,23 +625,23 @@ func TestRenderChecksSources(t *testing.T) {
 	}
 }
 
-func TestRenderRequiresObserverIdentityForTriggers(t *testing.T) {
-	const missing = `agent "fixer": trigger needs the fleet's sources.github.observerIdentity`
-	trigger := &Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}
+func TestRenderRequiresObserverIdentityForReconcilers(t *testing.T) {
+	const missing = `agent "fixer": reconciler needs the fleet's sources.github.observerIdentity`
+	reconciler := &Reconciler{GitHubIssues: &GitHubIssuesReconciler{Label: "agent"}}
 	for name, tc := range map[string]struct {
-		trigger *Trigger
-		sources *Sources
-		want    string
+		reconciler *Reconciler
+		sources    *Sources
+		want       string
 	}{
-		"no sources":              {trigger, nil, missing},
-		"no GitHub":               {trigger, &Sources{}, missing},
-		"no identity":             {trigger, &Sources{GitHub: &GitHubSource{PollInterval: "2m"}}, missing},
-		"identity":                {trigger, &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, ""},
-		"no trigger, no sources":  {nil, nil, ""},
-		"no trigger, no identity": {nil, &Sources{GitHub: &GitHubSource{}}, ""},
+		"no sources":                 {reconciler, nil, missing},
+		"no GitHub":                  {reconciler, &Sources{}, missing},
+		"no identity":                {reconciler, &Sources{GitHub: &GitHubSource{PollInterval: "2m"}}, missing},
+		"identity":                   {reconciler, &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, ""},
+		"no reconciler, no sources":  {nil, nil, ""},
+		"no reconciler, no identity": {nil, &Sources{GitHub: &GitHubSource{}}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixer := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Fix it"}
+			fixer := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Reconciler: tc.reconciler, Prompt: "Fix it"}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: tc.sources, Agents: map[string]Agent{"fixer": fixer}}
@@ -769,10 +769,10 @@ func TestPollIntervalCUEDefault(t *testing.T) {
 	}
 }
 
-func TestGitHubPRsTriggerCUESchema(t *testing.T) {
-	def := moduletest.Definition(t, cueModule(t), "#GitHubPRsTrigger")
+func TestGitHubPRsReconcilerCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#GitHubPRsReconciler")
 
-	var defCfg GitHubPRsTrigger
+	var defCfg GitHubPRsReconciler
 	if err := def.Decode(&defCfg); err != nil {
 		t.Fatalf("decode defaults: %v", err)
 	}
@@ -794,7 +794,7 @@ func TestGitHubPRsTriggerCUESchema(t *testing.T) {
 	if err := v.Validate(); err != nil {
 		t.Fatalf("validate explicit config: %v", err)
 	}
-	var cfg GitHubPRsTrigger
+	var cfg GitHubPRsReconciler
 	if err := v.Decode(&cfg); err != nil {
 		t.Fatalf("decode explicit config: %v", err)
 	}
@@ -824,51 +824,51 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 		// want is in the error of Agent.Check, empty when value is valid.
 		want string
 	}{
-		"one rate limit":            {"rateLimits", `[{limit: 1, per: "1h"}]`, ""},
-		"several rate limits":       {"rateLimits", `[{limit: 3, per: "1h"}, {limit: 10, per: "24h"}]`, ""},
-		"no rate limit":             {"rateLimits", `[]`, ""},
-		"rate limit 0":              {"rateLimits.0.limit", `0`, "rateLimits[0]: limit 0 "},
-		"rate limit negative":       {"rateLimits.0.limit", `-1`, "rateLimits[0]: limit -1 "},
-		"dailyAttempts 1":           {"dailyAttempts", `1`, ""},
-		"dailyAttempts 0":           {"dailyAttempts", `0`, "dailyAttempts 0 "},
-		"dailyAttempts negative":    {"dailyAttempts", `-1`, "dailyAttempts -1 "},
-		"no repos":                  {"repos", `[]`, ""},
-		"repo":                      {"repos", `["my-org/my_app.go"]`, ""},
-		"repo without owner":        {"repos", `["example/app", "app"]`, `repos: "app" `},
-		"repo URL":                  {"repos", `["https://github.com/example/app"]`, "repos: "},
-		"memory":                    {"memory", `"512m"`, ""},
-		"memory with a sign":        {"memory", `"+512m"`, `memory "+512m" `},
-		"memory with a zero":        {"memory", `"0512m"`, `memory "0512m" `},
-		"image without registry":    {"clis.0.image", `"agent-claude:latest"`, "clis[0]: image "},
-		"image with owner only":     {"clis.0.image", `"example/agent-claude"`, "clis[0]: image "},
-		"empty image":               {"clis.0.image", `""`, "clis[0]: image "},
-		"second image":              {"clis.1.image", `"img"`, "clis[1]: image "},
-		"maxPercent 1":              {"clis.0.usageLimit.maxPercent", `1`, ""},
-		"maxPercent 100":            {"clis.0.usageLimit.maxPercent", `100`, ""},
-		"maxPercent 0":              {"clis.0.usageLimit.maxPercent", `0`, "clis[0]: usageLimit.maxPercent 0 "},
-		"maxPercent 101":            {"clis.0.usageLimit.maxPercent", `101`, "clis[0]: usageLimit.maxPercent 101 "},
-		"empty plan":                {"clis.0.usageLimit.plan", `""`, "clis[0]: usageLimit needs a plan"},
-		"relative hostPath":         {"clis.0.oauth.hostPath", `"token"`, "clis[0]: oauth.hostPath "},
-		"empty hostPath":            {"clis.0.oauth.hostPath", `""`, "clis[0]: oauth.hostPath "},
-		"relative guestPath":        {"clis.0.oauth.guestPath", `"token"`, "clis[0]: oauth.guestPath "},
-		"transcriptPath":            {"clis.0.transcriptPath", `"/transcripts"`, ""},
-		"relative transcriptPath":   {"clis.0.transcriptPath", `"rel"`, "clis[0]: transcriptPath "},
-		"transcriptPath with :":     {"clis.0.transcriptPath", `"/a:b"`, "clis[0]: transcriptPath "},
-		"transcriptPath with ,":     {"clis.0.transcriptPath", `"/a,b"`, "clis[0]: transcriptPath "},
-		"trigger with empty prompt": {"prompt", `""`, "trigger needs a prompt"},
-		"issues filters":            {"trigger", `{githubIssues: {excludeLabels: ["a"], authors: ["b"], any: [{label: "c"}, {authors: ["d"]}]}}`, ""},
-		"issues excludeLabels":      {"trigger", `{githubIssues: {excludeLabels: ["a", ""]}}`, "githubIssues trigger excludeLabels "},
-		"issues authors":            {"trigger", `{githubIssues: {authors: [""]}}`, "githubIssues trigger authors "},
-		"issues any authors":        {"trigger", `{githubIssues: {any: [{label: "a"}, {authors: [""]}]}}`, "githubIssues trigger any[1].authors "},
-		"PRs excludeLabels":         {"trigger", `{githubPRs: {excludeLabels: [""]}}`, "githubPRs trigger excludeLabels "},
-		"PRs authors":               {"trigger", `{githubPRs: {authors: [""]}}`, "githubPRs trigger authors "},
-		"PRs reviewers":             {"trigger", `{githubPRs: {reviewers: [""]}}`, "githubPRs trigger reviewers "},
-		"reviews filters":           {"trigger", `{githubReviews: {excludeLabels: ["a"], authors: ["b"], paths: ["internal/*"], checkName: "review"}}`, ""},
-		"reviews excludeLabels":     {"trigger", `{githubReviews: {excludeLabels: [""]}}`, "githubReviews trigger excludeLabels "},
-		"reviews authors":           {"trigger", `{githubReviews: {authors: [""]}}`, "githubReviews trigger authors "},
-		"reviews paths":             {"trigger", `{githubReviews: {paths: [""]}}`, "githubReviews trigger contains an empty path pattern"},
-		"issues.labels":             {"issues.labels", `["a"]`, ""},
-		"empty issues.labels":       {"issues.labels", `["a", ""]`, "issues.labels "},
+		"one rate limit":               {"rateLimits", `[{limit: 1, per: "1h"}]`, ""},
+		"several rate limits":          {"rateLimits", `[{limit: 3, per: "1h"}, {limit: 10, per: "24h"}]`, ""},
+		"no rate limit":                {"rateLimits", `[]`, ""},
+		"rate limit 0":                 {"rateLimits.0.limit", `0`, "rateLimits[0]: limit 0 "},
+		"rate limit negative":          {"rateLimits.0.limit", `-1`, "rateLimits[0]: limit -1 "},
+		"dailyAttempts 1":              {"dailyAttempts", `1`, ""},
+		"dailyAttempts 0":              {"dailyAttempts", `0`, "dailyAttempts 0 "},
+		"dailyAttempts negative":       {"dailyAttempts", `-1`, "dailyAttempts -1 "},
+		"no repos":                     {"repos", `[]`, ""},
+		"repo":                         {"repos", `["my-org/my_app.go"]`, ""},
+		"repo without owner":           {"repos", `["example/app", "app"]`, `repos: "app" `},
+		"repo URL":                     {"repos", `["https://github.com/example/app"]`, "repos: "},
+		"memory":                       {"memory", `"512m"`, ""},
+		"memory with a sign":           {"memory", `"+512m"`, `memory "+512m" `},
+		"memory with a zero":           {"memory", `"0512m"`, `memory "0512m" `},
+		"image without registry":       {"clis.0.image", `"agent-claude:latest"`, "clis[0]: image "},
+		"image with owner only":        {"clis.0.image", `"example/agent-claude"`, "clis[0]: image "},
+		"empty image":                  {"clis.0.image", `""`, "clis[0]: image "},
+		"second image":                 {"clis.1.image", `"img"`, "clis[1]: image "},
+		"maxPercent 1":                 {"clis.0.usageLimit.maxPercent", `1`, ""},
+		"maxPercent 100":               {"clis.0.usageLimit.maxPercent", `100`, ""},
+		"maxPercent 0":                 {"clis.0.usageLimit.maxPercent", `0`, "clis[0]: usageLimit.maxPercent 0 "},
+		"maxPercent 101":               {"clis.0.usageLimit.maxPercent", `101`, "clis[0]: usageLimit.maxPercent 101 "},
+		"empty plan":                   {"clis.0.usageLimit.plan", `""`, "clis[0]: usageLimit needs a plan"},
+		"relative hostPath":            {"clis.0.oauth.hostPath", `"token"`, "clis[0]: oauth.hostPath "},
+		"empty hostPath":               {"clis.0.oauth.hostPath", `""`, "clis[0]: oauth.hostPath "},
+		"relative guestPath":           {"clis.0.oauth.guestPath", `"token"`, "clis[0]: oauth.guestPath "},
+		"transcriptPath":               {"clis.0.transcriptPath", `"/transcripts"`, ""},
+		"relative transcriptPath":      {"clis.0.transcriptPath", `"rel"`, "clis[0]: transcriptPath "},
+		"transcriptPath with :":        {"clis.0.transcriptPath", `"/a:b"`, "clis[0]: transcriptPath "},
+		"transcriptPath with ,":        {"clis.0.transcriptPath", `"/a,b"`, "clis[0]: transcriptPath "},
+		"reconciler with empty prompt": {"prompt", `""`, "reconciler needs a prompt"},
+		"issues filters":               {"reconciler", `{githubIssues: {excludeLabels: ["a"], authors: ["b"], any: [{label: "c"}, {authors: ["d"]}]}}`, ""},
+		"issues excludeLabels":         {"reconciler", `{githubIssues: {excludeLabels: ["a", ""]}}`, "githubIssues reconciler excludeLabels "},
+		"issues authors":               {"reconciler", `{githubIssues: {authors: [""]}}`, "githubIssues reconciler authors "},
+		"issues any authors":           {"reconciler", `{githubIssues: {any: [{label: "a"}, {authors: [""]}]}}`, "githubIssues reconciler any[1].authors "},
+		"PRs excludeLabels":            {"reconciler", `{githubPRs: {excludeLabels: [""]}}`, "githubPRs reconciler excludeLabels "},
+		"PRs authors":                  {"reconciler", `{githubPRs: {authors: [""]}}`, "githubPRs reconciler authors "},
+		"PRs reviewers":                {"reconciler", `{githubPRs: {reviewers: [""]}}`, "githubPRs reconciler reviewers "},
+		"reviews filters":              {"reconciler", `{githubReviews: {excludeLabels: ["a"], authors: ["b"], paths: ["internal/*"], checkName: "review"}}`, ""},
+		"reviews excludeLabels":        {"reconciler", `{githubReviews: {excludeLabels: [""]}}`, "githubReviews reconciler excludeLabels "},
+		"reviews authors":              {"reconciler", `{githubReviews: {authors: [""]}}`, "githubReviews reconciler authors "},
+		"reviews paths":                {"reconciler", `{githubReviews: {paths: [""]}}`, "githubReviews reconciler contains an empty path pattern"},
+		"issues.labels":                {"issues.labels", `["a"]`, ""},
+		"empty issues.labels":          {"issues.labels", `["a", ""]`, "issues.labels "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := map[string]any{}
@@ -888,15 +888,15 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 				"dailyAttempts": 2,
 				"issuesIdentity": "audit-issues",
 				"issues": {},
-				"trigger": {"githubPaths": {"paths": ["internal/*"]}},
+				"reconciler": {"githubPaths": {"paths": ["internal/*"]}},
 				"prompt": "Audit it"
 			}`, &settings)
 			var value any
 			if err := def.Context().CompileString(tc.value).Decode(&value); err != nil {
 				t.Fatalf("decode %s: %v", tc.value, err)
 			}
-			if tc.path == "trigger" {
-				// They need the githubPaths trigger.
+			if tc.path == "reconciler" {
+				// They need the githubPaths reconciler.
 				delete(settings, "issuesIdentity")
 				delete(settings, "issues")
 			}

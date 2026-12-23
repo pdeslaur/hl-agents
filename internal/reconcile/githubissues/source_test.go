@@ -53,7 +53,7 @@ func queriesTo(gh *githubtest.GitHub, path string) []url.Values {
 
 func TestNew(t *testing.T) {
 	client := &github.Client{}
-	src := New(&fleet.GitHubIssuesTrigger{
+	src := New(&fleet.GitHubIssuesReconciler{
 		Label:          "agent",
 		ExcludeLabels:  []string{"needs-human"},
 		Authors:        []string{"alice"},

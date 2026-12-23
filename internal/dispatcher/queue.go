@@ -26,7 +26,7 @@ const (
 	urgent = 1
 )
 
-// RunQueue finds work for the agents with a trigger, and runs them on it until ctx ends, one at a time per agent. It
+// RunQueue finds work for the agents with a reconciler, and runs them on it until ctx ends, one at a time per agent. It
 // polls GitHub once per pollInterval, and keeps the work in q. Call it once, after RestoreRuns.
 func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval time.Duration) {
 	router := discovery.NewRouter(q)
@@ -53,8 +53,8 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 func (s *Server) updateQueueLocked(ctx context.Context, intervals map[string]time.Duration) {
 	if s.observerIdentity() == "" {
 		for _, name := range slices.Sorted(maps.Keys(s.Config.Agents)) {
-			if s.Config.Agents[name].Trigger != nil {
-				clog.FromContext(ctx).Error("not looking for work: the agent has a trigger, but the fleet has no sources.github.observerIdentity", "agent", name)
+			if s.Config.Agents[name].Reconciler != nil {
+				clog.FromContext(ctx).Error("not looking for work: the agent has a reconciler, but the fleet has no sources.github.observerIdentity", "agent", name)
 			}
 		}
 	}
@@ -67,7 +67,7 @@ func (s *Server) updateQueueLocked(ctx context.Context, intervals map[string]tim
 		}
 		m, ok := src.(reconcile.Matcher)
 		if !ok {
-			return nil, fmt.Errorf("the trigger of agent %q can't select work from lists", name)
+			return nil, fmt.Errorf("the reconciler of agent %q can't select work from lists", name)
 		}
 		return m, nil
 	})
@@ -116,12 +116,12 @@ func (s *Server) followUpIdle(ctx context.Context, name string) {
 	defer unlock()
 	agent, ok := s.agentConfig(name)
 	_, scheduled := s.pace.of(name, "")
-	if ok && agent.Trigger != nil && scheduled && !s.runs.isRunning(name) {
+	if ok && agent.Reconciler != nil && scheduled && !s.runs.isRunning(name) {
 		s.followUp(ctx, name, agent)
 	}
 }
 
-// followUp reports whether the FollowUp of an agent's trigger queued urgent work. The conditions of lookUp apply.
+// followUp reports whether the FollowUp of an agent's reconciler queued urgent work. The conditions of lookUp apply.
 func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) (found bool) {
 	src, err := s.triggerSource(name, agent)
 	if err != nil {
@@ -177,8 +177,8 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 	defer unlock()
 
 	agent, ok := s.agentConfig(key.Agent)
-	if !ok || agent.Trigger == nil {
-		log.Info("dropping queued work: the agent is gone or has no trigger")
+	if !ok || agent.Reconciler == nil {
+		log.Info("dropping queued work: the agent is gone or has no reconciler")
 		return nil, nil
 	}
 	pacing, ok := s.pace.of(key.Agent, key.Key)
@@ -288,7 +288,7 @@ func (s *Server) lookUp(ctx context.Context, key workqueue.WorkKey, agent fleet.
 		Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver
 	})
 	if !ok {
-		return nil, fmt.Errorf("the trigger of agent %q can't look up queued work", key.Agent)
+		return nil, fmt.Errorf("the reconciler of agent %q can't look up queued work", key.Agent)
 	}
 	s.pace.lookedUp(key.Agent, key.Key, s.clock())
 	return r.Resolver(agent.Repos, s.tokenFor(agent)).Resolve(ctx, key.Key)

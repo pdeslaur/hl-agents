@@ -27,7 +27,7 @@ func askingAgent() fleet.Agent {
 	return fleet.Agent{
 		STSIdentity:      "runner",
 		QuestionIdentity: "asker",
-		Trigger:          &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
+		Reconciler:       &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}},
 	}
 }
 

@@ -38,7 +38,7 @@ By default, each agent can start 10 runs in any 24 hours ([`rateLimits`]({{< rel
 
 ## Daily attempts
 
-By default, a reconciler tries the same issue, pull request, commit to review or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})), then picks the next one. This only applies to work found by a `trigger`. Some runs [give their attempt back]({{< relref "/reference/agent#what-counts-toward-the-limits" >}}).
+By default, a reconciler tries the same issue, pull request, commit to review or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})), then picks the next one. This only applies to work found by a reconciler. Some runs [give their attempt back]({{< relref "/reference/agent#what-counts-toward-the-limits" >}}).
 
 ## Usage limit
 

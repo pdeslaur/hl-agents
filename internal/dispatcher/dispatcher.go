@@ -114,7 +114,7 @@ type Server struct {
 	Quotas     *quota.Store
 	Worktrees  *worktree.Manager
 	GitHubAuth githubauth.Minter
-	SourceFor  func(*fleet.Trigger) (reconcile.Source, error)
+	SourceFor  func(*fleet.Reconciler) (reconcile.Source, error)
 	ProxyHost  string
 	ProxyURL   string
 
@@ -122,7 +122,7 @@ type Server struct {
 	Questions *githubissues.QuestionStore
 	// ToolBinary is hl-agentd's own binary on the host, a static Linux one. Runs with MCP tools mount it read-only.
 	ToolBinary string
-	// GitHub is the client that triggers use, one for github.com when nil.
+	// GitHub is the client that reconcilers use, one for github.com when nil.
 	GitHub *github.Client
 	// SessionOpen reports whether a Rex session is open. Interactive runs left by a restart can't be found without it.
 	SessionOpen func(ctx context.Context, id string) (bool, error)
@@ -140,7 +140,7 @@ type Server struct {
 	// idle returns false. Shared sessions stay open without them.
 	OpenGroups func(ctx context.Context) ([]string, error)
 	CloseGroup func(ctx context.Context, key string, idle func() bool) (closed bool, err error)
-	// triggerPoll is how often a trigger looks at a run that's going, the trigger's own default when zero.
+	// triggerPoll is how often a reconciler looks at a run that's going, the reconciler's own default when zero.
 	triggerPoll time.Duration
 
 	runs      runHistory
@@ -167,7 +167,7 @@ type Server struct {
 	triggers triggers
 	// restoreHooks, when set, replaces hooksFrom.
 	restoreHooks func(agentName string, agent fleet.Agent, repo string, issue int, state json.RawMessage) (reconcile.Hooks, error)
-	// now is the clock that pauses and triggers use, time.Now when nil.
+	// now is the clock that pauses and reconcilers use, time.Now when nil.
 	now func() time.Time
 
 	// groupsMu is held while a group's list of runs is changed on disk.
@@ -176,7 +176,7 @@ type Server struct {
 	closeWarned map[string]bool
 }
 
-// StartScheduler starts the schedules of agents without a trigger. RunQueue starts those with one.
+// StartScheduler starts the schedules of agents without a reconciler. RunQueue starts those with one.
 func (s *Server) StartScheduler(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,7 +187,7 @@ func (s *Server) StartScheduler(ctx context.Context) {
 
 func (s *Server) updateSchedulesLocked(intervals map[string]time.Duration) {
 	alone := maps.Clone(intervals)
-	maps.DeleteFunc(alone, func(name string, _ time.Duration) bool { return s.Config.Agents[name].Trigger != nil })
+	maps.DeleteFunc(alone, func(name string, _ time.Duration) bool { return s.Config.Agents[name].Reconciler != nil })
 	s.schedules.update(s.schedCtx, alone)
 }
 
@@ -295,7 +295,7 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 		return nil, nil
 	}
 
-	if agent.Trigger == nil {
+	if agent.Reconciler == nil {
 		req := DispatchRequest{Agent: agentName}
 		if agent.Prompt != "" {
 			label := fmt.Sprintf("%s-%d", agentName, time.Now().Unix())
@@ -333,7 +333,7 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 	}
 	item, err := src.Next(ctx, agent.Repos, s.tokenFor(agent), skip)
 	if err != nil {
-		return nil, fmt.Errorf("poll trigger for %q: %w", agentName, err)
+		return nil, fmt.Errorf("poll reconciler for %q: %w", agentName, err)
 	}
 	if item == nil {
 		return nil, nil
@@ -347,17 +347,17 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 
 func (s *Server) triggerSource(agentName string, agent fleet.Agent) (reconcile.Source, error) {
 	if agent.Prompt == "" {
-		return nil, fmt.Errorf("agent %q sets a trigger but has no prompt template", agentName)
+		return nil, fmt.Errorf("agent %q sets a reconciler but has no prompt template", agentName)
 	}
 	resolve := s.SourceFor
 	if resolve == nil {
-		resolve = func(*fleet.Trigger) (reconcile.Source, error) {
+		resolve = func(*fleet.Reconciler) (reconcile.Source, error) {
 			return s.sourceFor(agentName, agent)
 		}
 	}
-	src, err := resolve(agent.Trigger)
+	src, err := resolve(agent.Reconciler)
 	if err != nil {
-		return nil, fmt.Errorf("resolve trigger for %q: %w", agentName, err)
+		return nil, fmt.Errorf("resolve reconciler for %q: %w", agentName, err)
 	}
 	return src, nil
 }
@@ -728,7 +728,7 @@ func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	})
 }
 
-// follow records the result of p's run, which wait waits for while its trigger watches it. wait closes the run's tab
+// follow records the result of p's run, which wait waits for while its reconciler watches it. wait closes the run's tab
 // once done is closed. A run that's still going when hl-agentd stops is left for the next start to pick up.
 func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-chan struct{}) (runner.RunResult, error)) {
 	log := clog.FromContext(ctx)

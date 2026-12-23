@@ -47,7 +47,7 @@ func checkGroupRun(t *testing.T, g GroupRuns, status, errText string) {
 func reconcileItem(t *testing.T, s *Server, item oneItem) {
 	t.Helper()
 	item.Repo = "example/app"
-	s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return item, nil }
+	s.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) { return item, nil }
 	if _, err := s.Reconcile(t.Context(), "dev", false); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func newGroupServer(t *testing.T, stateDir string) (*Server, *githubtest.GitHub)
 	t.Helper()
 	agent := testAgent()
 	agent.Prompt = "Work"
-	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+	agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 	agent.STSIdentity = "agents"
 	s := newTestServer(t, stateDir, "dev", agent)
 	s.GitHubAuth = identMinter{}
@@ -88,7 +88,7 @@ func TestGroupRunsKeepsRunsOfIssueAndPullRequest(t *testing.T) {
 		t.Errorf("group = %+v, want the issue's title and URL, and pull request 156", g)
 	}
 	if len(g.Runs) != 2 {
-		t.Fatalf("runs = %+v, want those that a trigger started", g.Runs)
+		t.Fatalf("runs = %+v, want those that a reconciler started", g.Runs)
 	}
 	if r := g.Runs[0]; r.Label != "issue-118" || r.Status != "succeeded" || r.FinishedAt == nil {
 		t.Errorf("first run = %+v, want issue-118 succeeded", r)

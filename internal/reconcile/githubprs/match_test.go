@@ -42,18 +42,18 @@ func TestMatchSelectsWhatNextPicks(t *testing.T) {
 	}
 
 	for name, tt := range map[string]struct {
-		trigger fleet.GitHubPRsTrigger
-		want    []string
+		reconciler fleet.GitHubPRsReconciler
+		want       []string
 	}{
-		"no filter":      {fleet.GitHubPRsTrigger{}, []string{"o/r/pr-1", "o/r/pr-2", "o/r/pr-5"}},
-		"branch":         {fleet.GitHubPRsTrigger{BranchPrefix: "agent/"}, []string{"o/r/pr-1", "o/r/pr-5"}},
-		"label":          {fleet.GitHubPRsTrigger{Label: "autofix"}, []string{"o/r/pr-1"}},
-		"excluded label": {fleet.GitHubPRsTrigger{ExcludeLabels: []string{"needs-human"}}, []string{"o/r/pr-1", "o/r/pr-2"}},
-		"author":         {fleet.GitHubPRsTrigger{Authors: []string{"Alice"}}, []string{"o/r/pr-1"}},
-		"assigned":       {fleet.GitHubPRsTrigger{SkipAssigned: new(false)}, []string{"o/r/pr-1", "o/r/pr-2", "o/r/pr-4", "o/r/pr-5"}},
+		"no filter":      {fleet.GitHubPRsReconciler{}, []string{"o/r/pr-1", "o/r/pr-2", "o/r/pr-5"}},
+		"branch":         {fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}, []string{"o/r/pr-1", "o/r/pr-5"}},
+		"label":          {fleet.GitHubPRsReconciler{Label: "autofix"}, []string{"o/r/pr-1"}},
+		"excluded label": {fleet.GitHubPRsReconciler{ExcludeLabels: []string{"needs-human"}}, []string{"o/r/pr-1", "o/r/pr-2"}},
+		"author":         {fleet.GitHubPRsReconciler{Authors: []string{"Alice"}}, []string{"o/r/pr-1"}},
+		"assigned":       {fleet.GitHubPRsReconciler{SkipAssigned: new(false)}, []string{"o/r/pr-1", "o/r/pr-2", "o/r/pr-4", "o/r/pr-5"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			src := New(&tt.trigger, testClient(gh))
+			src := New(&tt.reconciler, testClient(gh))
 			if got := keysOfNext(t, src, "o/r"); !slices.Equal(got, tt.want) {
 				t.Errorf("Next() gives %q, want %q", got, tt.want)
 			}

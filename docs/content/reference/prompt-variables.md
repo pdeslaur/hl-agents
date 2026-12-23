@@ -18,7 +18,7 @@ agents: "issues": {
 	repos:       ["example/app"]
 	schedule:    "15m"
 	stsIdentity: "agents"
-	trigger: githubIssues: label: "agent"
+	reconciler: githubIssues: label: "agent"
 	prompt: """
 		Fix issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}
 
@@ -35,7 +35,7 @@ agents: "issues": {
 
 ## Every prompt
 
-These are set with any `trigger`, and without one:
+These are set with any `reconciler`, and without one:
 
 | Variable | Value |
 |---|---|
@@ -52,11 +52,11 @@ These are set with any `trigger`, and without one:
 | A GitHub pull request | `pr-42` | The pull request's own branch |
 | A review of a pull request | `pr-42-` and the first 12 characters of the commit | The pull request's own branch |
 | A repository path | `path-`, the path and a hash, the same for each run on that path | The repository's default branch, such as `main` |
-| A schedule without a `trigger` | `<agent>-<Unix timestamp>` | `agent/<label>`, a fresh branch |
+| A schedule without a `reconciler` | `<agent>-<Unix timestamp>` | `agent/<label>`, a fresh branch |
 
-### Without a trigger
+### Without a reconciler {#without-a-trigger}
 
-**A scheduled prompt without a `trigger` can only use `.Agent`, `.Repo`, `.Label` and `.Branch`.** The same goes for `hl-agentctl reconcile` on that agent.
+**A scheduled prompt without a `reconciler` can only use `.Agent`, `.Repo`, `.Label` and `.Branch`.** The same goes for `hl-agentctl reconcile` on that agent.
 
 **`.Repo` is empty unless the agent has exactly one repository.** The run then has no clone, so the branch in `.Branch` doesn't exist. See [Run on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}).
 
@@ -112,7 +112,7 @@ Each entry in `.Findings` has these fields:
 
 The [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) reconciler sets `.PR`, with the same fields as for [GitHub pull requests](#github-pull-requests). It doesn't set `.Findings`.
 
-**Review `.PR.HeadSHA`, not the latest commit of `.Branch`.** The check is on that commit, and the run's clone can be newer. See the [example prompt]({{< relref "/reference/triggers#githubreviewstrigger" >}}).
+**Review `.PR.HeadSHA`, not the latest commit of `.Branch`.** The check is on that commit, and the run's clone can be newer. See the [example prompt]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}).
 
 **`.PR.Title` and `.PR.Body` are untrusted.** They're passed on as the pull request's author wrote them, without `<untrusted-content>` tags.
 

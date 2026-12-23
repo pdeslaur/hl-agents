@@ -11,7 +11,7 @@ Questions are off by default. They work with Claude Code and `agy`.
 
 ## Turn on questions
 
-1. Set `questionIdentity` on the agent, next to `stsIdentity`. It must differ from `stsIdentity`, and `hl check` refuses it without a `githubIssues` trigger:
+1. Set `questionIdentity` on the agent, next to `stsIdentity`. It must differ from `stsIdentity`, and `hl check` refuses it without a `githubIssues` reconciler:
 
    ```cue
    sources: github: observerIdentity: "hl-agents-reader"
@@ -25,7 +25,7 @@ Questions are off by default. They work with Claude Code and `agy`.
    	schedule:         "15m"
    	stsIdentity:      "agents"
    	questionIdentity: "agents-questions"
-   	trigger: githubIssues: label: "agent"
+   	reconciler: githubIssues: label: "agent"
    	prompt: """
    		You are working on issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}
 
@@ -94,7 +94,7 @@ See [How answers are read]({{< relref "/reference/guest-files-and-variables#how-
 
 1. Adds the question and answer to the issue's description under `## Decisions`.
 2. Gives the issue a fresh set of [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
-3. Starts a fresh run from a new clone ahead of other issues and without waiting for the `schedule`, if the issue still matches the trigger and once a [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
+3. Starts a fresh run from a new clone ahead of other issues and without waiting for the `schedule`, if the issue still matches the reconciler and once a [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
 
 ## Reference
 

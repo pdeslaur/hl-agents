@@ -5,7 +5,7 @@ aliases:
   - /reference/configuration/
 ---
 
-An agent is a CLI in a container image, with the repositories it works on and the limits on its runs. Look up here the exact rules for its runs, and the fields of one agent in a [fleet]({{< relref "/reference/fleet" >}})'s `agents`, except the options of its [`trigger`]({{< relref "/reference/triggers" >}}).
+An agent is a CLI in a container image, with the repositories it works on and the limits on its runs. Look up here the exact rules for its runs, and the fields of one agent in a [fleet]({{< relref "/reference/fleet" >}})'s `agents`, except the options of its [`reconciler`]({{< relref "/reference/reconcilers" >}}).
 
 This agent works on open issues labeled `agent`, with at most two runs an hour and four in 24 hours:
 
@@ -25,7 +25,7 @@ agents: "issues": {
 	schedule: "15m"
 	rateLimits: [{limit: 2, per: "1h"}, {limit: 4, per: "24h"}]
 	stsIdentity: "agents"
-	trigger: githubIssues: label: "agent"
+	reconciler: githubIssues: label: "agent"
 	prompt: "Fix issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}"
 }
 ```
@@ -41,17 +41,17 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `memory` | string, a whole number of `m` or `g`, `"256m"` or more | `"2g"` | The memory of each run's microVM, written as for `podman run --memory`. A program that needs more is killed. |
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [When a run reaches its `ttl`](#when-a-run-reaches-its-ttl). |
 | `rateLimits` | list of [`#RateLimit`](#ratelimit) | `[{limit: 10, per: "24h"}]` | The most runs the agent can start in any period of each length. A run starts only when all of them have room. `[]` sets no limit. See [what counts](#what-counts-toward-the-limits). |
-| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. See [what counts](#what-counts-toward-the-limits). |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by the `reconciler`. See [what counts](#what-counts-toward-the-limits). |
 | `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes](#when-a-tab-closes). `"0s"` closes it right away. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
-| `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` trigger. |
-| `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns filing issues off | The name of the octo-sts trust policy that `hl-agentd` uses to turn an audit's [findings]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) into GitHub issues. It needs a `githubPaths` trigger. |
+| `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` reconciler. |
+| `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns filing issues off | The name of the octo-sts trust policy that `hl-agentd` uses to turn an audit's [findings]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) into GitHub issues. It needs a `githubPaths` reconciler. |
 | `issues` | [`#Issues`](#issues) | None | Settings for the issues filed from an audit's findings. It needs `issuesIdentity`. |
-| `checksIdentity` | string, not the same as `stsIdentity` | None | The name of the octo-sts trust policy that `hl-agentd` uses to publish the agent's review as a check. A [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) trigger requires it, and it can't be set with another one. |
+| `checksIdentity` | string, not the same as `stsIdentity` | None | The name of the octo-sts trust policy that `hl-agentd` uses to publish the agent's review as a check. A [`githubReviews`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}) reconciler requires it, and it can't be set with another one. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
-| `trigger` | [`#Trigger`]({{< relref "/reference/triggers#trigger" >}}) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. It needs [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}) on the fleet. |
-| `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `trigger`. |
+| `reconciler` | [`#Reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}) | None | Where to look for work. With a reconciler, a scheduled run only starts when there's some. It needs [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}) on the fleet. |
+| `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `reconciler`. |
 | `skills` | map of skill name to a map of file name to text | None | The [skills](#skills) that the agent can use |
 
 **`hl check` doesn't validate `ttl` and `schedule`.** With an invalid `ttl`, `hl-agentd` uses 30 minutes. With an invalid `schedule`, the agent never runs on its own.
@@ -68,7 +68,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 **Two kinds of run keep `/work`.** An [interactive run]({{< relref "/reference/http-api#post-interactive" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
 
-**A new [branch]({{< relref "/learn/how-a-run-works#branch" >}}) ignores the one on GitHub.** `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push. With a `githubPRs` or `githubReviews` trigger, it checks out the pull request's existing branch instead.
+**A new [branch]({{< relref "/learn/how-a-run-works#branch" >}}) ignores the one on GitHub.** `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push. With a `githubPRs` or `githubReviews` reconciler, it checks out the pull request's existing branch instead.
 
 ### What counts toward the limits
 
@@ -76,8 +76,8 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 | What happens | `rateLimits` | `dailyAttempts` |
 |---|---|---|
-| A `trigger` starts a run | Counts | Counts |
-| You start a run by hand, or a schedule without a `trigger` does | Counts | Doesn't count |
+| A `reconciler` starts a run | Counts | Counts |
+| You start a run by hand, or a schedule without a `reconciler` does | Counts | Doesn't count |
 | A run fails after the agent starts | Counts | Counts |
 | A run [fails before the agent starts]({{< relref "/reference/hl-agentctl#pauses" >}}) | Counts | Given back, unless midnight UTC passed during the run |
 | A run is refused, such as for a repository that isn't in `repos` | Doesn't count | Doesn't count |
@@ -114,7 +114,7 @@ Runs for the same change share a [Rex session]({{< relref "/learn/how-a-run-work
 | A pull request from the branch `agent/issue-118` | The same session |
 | Any other pull request | `app PR #156` and its title |
 | A path audit | `app audits` |
-| A run started by hand, or by a schedule without a `trigger` | The run's label |
+| A run started by hand, or by a schedule without a `reconciler` | The run's label |
 
 **A run opens in the background.** The tab you're using keeps the focus.
 

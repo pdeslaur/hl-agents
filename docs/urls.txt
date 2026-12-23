@@ -72,6 +72,7 @@
 /reference/hl-agentctl/
 /reference/http-api/
 /reference/prompt-variables/
+/reference/reconcilers/
 /reference/security-limits/
 /reference/triggers/
 /security/

@@ -88,7 +88,7 @@ func checkRequests(t *testing.T, gh *githubtest.GitHub, allowed ...string) {
 
 func TestNew(t *testing.T) {
 	client := &github.Client{}
-	src := New(&fleet.GitHubPRsTrigger{
+	src := New(&fleet.GitHubPRsReconciler{
 		BranchPrefix:  "agent/",
 		Label:         "autofix",
 		ExcludeLabels: []string{"needs-human"},

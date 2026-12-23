@@ -88,14 +88,14 @@ func startWith(t *testing.T, h http.Handler, auth githubauth.Minter, agents map[
 func (f *fixture) setAgents(agents map[string]fleet.Agent) {
 	f.router.SetAgents(f.t.Context(), agents, func(_ string, a fleet.Agent) (reconcile.Matcher, error) {
 		switch client := (&github.Client{}); {
-		case a.Trigger.GitHubIssues != nil:
-			return githubissues.New(a.Trigger.GitHubIssues, client), nil
-		case a.Trigger.GitHubPRs != nil:
-			return githubprs.New(a.Trigger.GitHubPRs, client), nil
-		case a.Trigger.GitHubPaths != nil:
-			return &githubpaths.Source{Paths: a.Trigger.GitHubPaths.Paths}, nil
+		case a.Reconciler.GitHubIssues != nil:
+			return githubissues.New(a.Reconciler.GitHubIssues, client), nil
+		case a.Reconciler.GitHubPRs != nil:
+			return githubprs.New(a.Reconciler.GitHubPRs, client), nil
+		case a.Reconciler.GitHubPaths != nil:
+			return &githubpaths.Source{Paths: a.Reconciler.GitHubPaths.Paths}, nil
 		}
-		return nil, errors.New("no trigger")
+		return nil, errors.New("no reconciler")
 	})
 }
 
@@ -114,15 +114,15 @@ func (f *fixture) checkStarted(want ...string) {
 }
 
 func issuesAgent(label string, repos ...string) fleet.Agent {
-	return fleet.Agent{Repos: repos, Schedule: "1h", Trigger: &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: label}}}
+	return fleet.Agent{Repos: repos, Schedule: "1h", Reconciler: &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: label}}}
 }
 
 func prsAgent(repos ...string) fleet.Agent {
-	return fleet.Agent{Repos: repos, Schedule: "1h", Trigger: &fleet.Trigger{GitHubPRs: &fleet.GitHubPRsTrigger{BranchPrefix: "agent/"}}}
+	return fleet.Agent{Repos: repos, Schedule: "1h", Reconciler: &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}}
 }
 
 func pathsAgent(repos ...string) fleet.Agent {
-	return fleet.Agent{Repos: repos, Schedule: "1h", Trigger: &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}}
+	return fleet.Agent{Repos: repos, Schedule: "1h", Reconciler: &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}}
 }
 
 func exampleApp(t *testing.T) *githubtest.GitHub {
@@ -270,7 +270,7 @@ func TestSetAgentsWhileRunning(t *testing.T) {
 		f := start(t, exampleApp(t), map[string]fleet.Agent{"fixer": issuesAgent("agent", "example/app")}, nil)
 		f.checkStarted("fixer example/app/issue-7")
 		f.setAgents(map[string]fleet.Agent{
-			"broken": {Repos: []string{"example/app"}, Schedule: "1h", Trigger: &fleet.Trigger{}},
+			"broken": {Repos: []string{"example/app"}, Schedule: "1h", Reconciler: &fleet.Reconciler{}},
 			"ci":     prsAgent("example/app"),
 		})
 		time.Sleep(interval)

@@ -50,7 +50,7 @@ func ReviewsRoot(stateDir string) string {
 	return filepath.Join(stateDir, "reviews")
 }
 
-// Source returns the Source for an agent with a githubReviews trigger. It fails when the agent's reviews could not be
+// Source returns the Source for an agent with a githubReviews reconciler. It fails when the agent's reviews could not be
 // reported or published.
 func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) {
 	if err := agent.CheckChecksIdentity(); err != nil {
@@ -63,13 +63,13 @@ func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) 
 		return nil, fmt.Errorf("agent %q sets checksIdentity %q but the fleet has no state directory", agentName, agent.ChecksIdentity)
 	}
 	if rs.ToolBinary == "" {
-		return nil, fmt.Errorf("agent %q has a githubReviews trigger but hl-agentd can't find its own binary, which serves the %s tool", agentName, reportreview.Name)
+		return nil, fmt.Errorf("agent %q has a githubReviews reconciler but hl-agentd can't find its own binary, which serves the %s tool", agentName, reportreview.Name)
 	}
 	store, err := rs.unpublished()
 	if err != nil {
 		return nil, err
 	}
-	t := agent.Trigger.GitHubReviews
+	t := agent.Reconciler.GitHubReviews
 	checkName := cmp.Or(t.CheckName, "hl-agents/"+agentName)
 	return &Source{
 		Selector: reconcile.PRSelector{

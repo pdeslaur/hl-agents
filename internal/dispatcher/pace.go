@@ -19,7 +19,7 @@ type agentPace struct {
 	since time.Time
 	// usageRefused is when the usageLimit last refused a run.
 	usageRefused time.Time
-	// followedUp is when the agent's trigger last did its FollowUp.
+	// followedUp is when the agent's reconciler last did its FollowUp.
 	followedUp time.Time
 	// lookups has when each item was last looked up, by its key.
 	lookups map[string]time.Time

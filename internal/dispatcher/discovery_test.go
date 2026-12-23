@@ -202,7 +202,7 @@ func TestReloadChangesPolledRepositoriesDuringRun(t *testing.T) {
 	})
 }
 
-func TestScheduleWithoutTriggerStillRuns(t *testing.T) {
+func TestScheduleWithoutReconcilerStillRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newQueueFixture(t, nil)
 		f.watch()
@@ -223,7 +223,7 @@ func TestScheduleWithoutTriggerStillRuns(t *testing.T) {
 	})
 }
 
-func TestTriggerWithoutObserverIdentityIsLogged(t *testing.T) {
+func TestReconcilerWithoutObserverIdentityIsLogged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newQueueFixture(t, nil)
 		f.start()

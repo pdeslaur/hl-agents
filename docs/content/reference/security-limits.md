@@ -18,7 +18,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | The `questionIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own findings folder, with [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) on a `githubPaths` run | Read and write. What it writes there can be filed, updated or closed as GitHub issues. Deleted after the run. |
 | The `issuesIdentity` token | Not given. `hl-agentd` keeps it on the host. |
-| Its own review folder, on a [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) run | Read and write. What it writes there can be published as a check on the reviewed commit. Deleted after the run. |
+| Its own review folder, on a [`githubReviews`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}) run | Read and write. What it writes there can be published as a check on the reviewed commit. Deleted after the run. |
 | The `checksIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own finish folder, except for interactive runs | Read and write. Signals a finished turn. Deleted after the run. |
 | [Skills]({{< relref "/reference/agent#skills" >}}), CLI config files and the [MCP tools]({{< relref "/reference/guest-files-and-variables#mcp-tools" >}}) | Read only |
@@ -89,10 +89,10 @@ The proxy always refuses these addresses, for every agent:
 
 **Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/fix-problems/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
 
-**Questions, findings and reviews are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}), an audit agent's findings are filed as GitHub issues. With [`checksIdentity`]({{< relref "/reference/triggers#githubreviewstrigger" >}}), a review's summary and findings are shown in a check on the commit. `hl-agentd` neutralizes mentions and HTML comments and refuses a question, findings or a review that contains the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
+**Questions, findings and reviews are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}), an audit agent's findings are filed as GitHub issues. With [`checksIdentity`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}), a review's summary and findings are shown in a check on the commit. `hl-agentd` neutralizes mentions and HTML comments and refuses a question, findings or a review that contains the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
 
 **The fleet user holds everything.** Anyone who can act as `agents` (the fleet user) on the host can start runs, read the mounted credentials, read the GitHub tokens of active runs and use the host's SPIRE identity for the fleet. Code that escapes a microVM would have that user's access.
 
-**Issues and repositories can carry instructions.** An agent acts on what it reads. With a [`trigger`]({{< relref "/reconcilers/github-issues" >}}), an issue's author can edit its title and body after you label it. Files in the repository and web pages can steer an agent too, and isolation doesn't prevent that.
+**Issues and repositories can carry instructions.** An agent acts on what it reads. With a [`reconciler`]({{< relref "/reconcilers/github-issues" >}}), an issue's author can edit its title and body after you label it. Files in the repository and web pages can steer an agent too, and isolation doesn't prevent that.
 
 **The image is trusted.** It's pulled again at each run if there's a newer one, so whoever can publish it decides what runs with the agent's credentials.

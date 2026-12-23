@@ -8,13 +8,13 @@ import (
 	"strings"
 )
 
-// ErrNotAKey means that a Resolver can't ever look up a key, because it's malformed or of another trigger's kind.
-var ErrNotAKey = errors.New("not a work item key of this trigger")
+// ErrNotAKey means that a Resolver can't ever look up a key, because it's malformed or of another reconciler's kind.
+var ErrNotAKey = errors.New("not a work item key of this reconciler")
 
-// Resolver looks up one item of a trigger by its key.
+// Resolver looks up one item of a reconciler by its key.
 type Resolver interface {
 	// Resolve checks GitHub again and returns the item that key names, or nil when it no longer needs work. It
-	// returns ErrNotAKey when key is malformed or of another trigger's kind, and another error when GitHub can't be
+	// returns ErrNotAKey when key is malformed or of another reconciler's kind, and another error when GitHub can't be
 	// read.
 	//
 	// It doesn't check the item's attempts, or whether an interrupted run still works on it. Check the attempts after
