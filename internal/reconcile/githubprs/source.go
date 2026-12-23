@@ -92,28 +92,16 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 				continue
 			}
 		}
-		pr, findings, err := s.nextInRepo(ctx, repo, tok, skip)
+		item, err := s.nextInRepo(ctx, repo, tok, skip)
 		if err != nil {
 			log.Warn("githubPRs trigger: poll failed", "repo", repo, "err", err)
 			errs = append(errs, fmt.Errorf("poll %s: %w", repo, err))
 			continue
 		}
 		polled = true
-		if pr == nil {
-			continue
+		if item != nil {
+			return item, nil
 		}
-		return &reconcile.WorkItem{
-			Repo:             repo,
-			Label:            reconcile.PRRunLabel(pr.Number),
-			Branch:           pr.HeadRef,
-			CheckoutExisting: true,
-			PR:               pr,
-			Findings:         findings,
-			Data: &Work{
-				PR:       pr,
-				Findings: findings,
-			},
-		}, nil
 	}
 	if !polled && len(errs) > 0 {
 		return nil, fmt.Errorf("githubPRs trigger: all repositories failed: %w", errors.Join(errs...))
@@ -122,30 +110,73 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 }
 
 // nextInRepo returns the oldest open pull request in repo that choose accepts and that has findings, or nil.
-func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconcile.SkipFunc) (*reconcile.PullRequest, []reconcile.PRFinding, error) {
+func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
 	if repo == "" {
-		return nil, nil, fmt.Errorf("repo is required")
+		return nil, fmt.Errorf("repo is required")
 	}
 	listed, err := s.Client.ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "open", OldestFirst: true})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	for _, item := range listed {
 		c, err := s.choose(ctx, repo, token, item, skip)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if c == nil {
 			continue
 		}
-		findings, pending, err := s.collect(ctx, repo, token, c)
-		if err != nil {
-			return nil, nil, err
+		if item, err := s.workItem(ctx, repo, token, c); item != nil || err != nil {
+			return item, err
 		}
-		if pending || len(findings) == 0 {
-			continue
-		}
-		return c.pr, findings, nil
 	}
-	return nil, nil, nil
+	return nil, nil
+}
+
+// workItem returns the work on c, or nil when nothing is wrong with it or its checks are still running.
+func (s *Source) workItem(ctx context.Context, repo, token string, c *candidate) (*reconcile.WorkItem, error) {
+	findings, pending, err := s.collect(ctx, repo, token, c)
+	if err != nil || pending || len(findings) == 0 {
+		return nil, err
+	}
+	return &reconcile.WorkItem{
+		Repo:             repo,
+		Label:            reconcile.PRRunLabel(c.pr.Number),
+		Branch:           c.pr.HeadRef,
+		CheckoutExisting: true,
+		PR:               c.pr,
+		Findings:         findings,
+		Data: &Work{
+			PR:       c.pr,
+			Findings: findings,
+		},
+	}, nil
+}
+
+// Resolver returns the Resolver for the pull requests in repos. A pull request whose checks are still running, or
+// whose mergeability GitHub is still computing, needs no work yet: look it up again later.
+func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {
+	return reconcile.NewResolver(repos, tokenFor, s.resolve)
+}
+
+func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
+	number := reconcile.PRNumber(label)
+	if number == 0 {
+		return nil, fmt.Errorf("%q is not the label of a pull request", label)
+	}
+	pr, err := s.Client.GetPullRequest(ctx, token, repo, number)
+	if errors.Is(err, github.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !pr.ClosedAt.IsZero() || !s.Filter.Selects(repo, pr) {
+		return nil, nil
+	}
+	c, err := s.inspect(ctx, repo, token, pr, pr)
+	if c == nil || err != nil {
+		return nil, err
+	}
+	return s.workItem(ctx, repo, token, c)
 }

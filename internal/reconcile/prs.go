@@ -3,6 +3,7 @@ package reconcile
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
@@ -76,6 +77,15 @@ func containsFold(list []string, want string) bool {
 // PRRunLabel returns the worktree/session/attempt label for a pull request number.
 func PRRunLabel(number int) string {
 	return fmt.Sprintf("pr-%d", number)
+}
+
+// PRNumber returns the number of the pull request whose PRRunLabel is label, or 0 when it's another kind of label.
+func PRNumber(label string) int {
+	number, err := strconv.Atoi(strings.TrimPrefix(label, "pr-"))
+	if err != nil || number < 0 || PRRunLabel(number) != label {
+		return 0
+	}
+	return number
 }
 
 // IsSameRepoPR reports whether head and base are both in repo, so that a pull request between them isn't from a fork.
