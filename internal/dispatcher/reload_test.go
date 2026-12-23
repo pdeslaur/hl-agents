@@ -122,12 +122,12 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "a", agent)
 	srv.StartScheduler(ctx)
 
-	srv.mu.Lock()
-	if got := len(srv.schedulers); got != 1 || srv.schedulers["a"].interval != time.Hour {
-		srv.mu.Unlock()
-		t.Fatalf("initial schedulers = %+v", srv.schedulers)
+	srv.schedules.mu.Lock()
+	if got := len(srv.schedules.loops); got != 1 || srv.schedules.loops["a"].interval != time.Hour {
+		srv.schedules.mu.Unlock()
+		t.Fatalf("initial schedulers = %+v", srv.schedules.loops)
 	}
-	srv.mu.Unlock()
+	srv.schedules.mu.Unlock()
 
 	// Update: change a's schedule, add scheduled b, add unscheduled c.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{
@@ -136,22 +136,22 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 		"c": {CLIs: []fleet.CLI{{Image: "img"}}},
 	})
 
-	srv.mu.Lock()
-	if len(srv.schedulers) != 2 || srv.schedulers["a"].interval != 30*time.Minute || srv.schedulers["b"].interval != 2*time.Hour {
-		srv.mu.Unlock()
-		t.Fatalf("updated schedulers = %+v", srv.schedulers)
+	srv.schedules.mu.Lock()
+	if len(srv.schedules.loops) != 2 || srv.schedules.loops["a"].interval != 30*time.Minute || srv.schedules.loops["b"].interval != 2*time.Hour {
+		srv.schedules.mu.Unlock()
+		t.Fatalf("updated schedulers = %+v", srv.schedules.loops)
 	}
-	srv.mu.Unlock()
+	srv.schedules.mu.Unlock()
 
 	// Remove a and b: all schedulers stop, c stays present.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{
 		"c": {CLIs: []fleet.CLI{{Image: "img"}}},
 	})
 
-	srv.mu.Lock()
-	defer srv.mu.Unlock()
-	if len(srv.schedulers) != 0 {
-		t.Fatalf("schedulers after removal = %+v, want empty", srv.schedulers)
+	srv.schedules.mu.Lock()
+	defer srv.schedules.mu.Unlock()
+	if len(srv.schedules.loops) != 0 {
+		t.Fatalf("schedulers after removal = %+v, want empty", srv.schedules.loops)
 	}
 	if _, ok := srv.Config.Agents["c"]; !ok || len(srv.Config.Agents) != 1 {
 		t.Fatalf("agents after removal = %+v", srv.Config.Agents)

@@ -753,7 +753,7 @@ func TestKeepOpen(t *testing.T) {
 		"next run on the same issue": func(t *testing.T) {
 			f, s, ctx, _ := ended(t, 0)
 			time.Sleep(5 * time.Minute)
-			if s.held("claude", "issue-7") || !s.beginSweep("claude") {
+			if s.held("claude", "issue-7") || !s.schedules.begin("claude") {
 				t.Error("no scheduled run can start on the issue while the last session is open")
 			}
 			f.run(ctx, s, 7)
@@ -1130,7 +1130,7 @@ func TestPickUpRun(t *testing.T) {
 				if got := f.record(s); got != before {
 					t.Errorf("picked-up run = %+v, want %+v", got, before)
 				}
-				if s.beginSweep("claude") {
+				if s.schedules.begin("claude") {
 					t.Error("a scheduled run can start next to the picked-up one")
 				}
 
@@ -1144,7 +1144,7 @@ func TestPickUpRun(t *testing.T) {
 				if log := f.log.String(); !strings.Contains(log, "picked-up run completed") || strings.Contains(log, "interrupted by a restart") {
 					t.Errorf("log = %s, want the run completed and not interrupted", log)
 				}
-				if !s.beginSweep("claude") {
+				if !s.schedules.begin("claude") {
 					t.Error("no scheduled run can start once the picked-up one is over")
 				}
 			})
