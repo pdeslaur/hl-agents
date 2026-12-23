@@ -14,6 +14,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
+	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl-agents/internal/usage"
 	"github.com/pdeslaur/hl/bundle"
@@ -110,16 +111,24 @@ type CLI struct {
 	TranscriptPath string `json:"transcriptPath,omitempty"`
 }
 
+// RateLimit mirrors #RateLimit in fleet.cue.
+type RateLimit struct {
+	Limit int `json:"limit"`
+	// Per is a Go duration.
+	Per string `json:"per"`
+}
+
 // Agent mirrors #Agent in fleet.cue.
 type Agent struct {
 	// CLIs holds at least one entry. Each run uses the first one whose plan is under its usageLimit.
 	CLIs  []CLI    `json:"clis"`
 	Repos []string `json:"repos"`
 	// Memory is the memory of each run's microVM, such as "4g", the runtime's default when it's empty.
-	Memory        string `json:"memory,omitempty"`
-	TTL           string `json:"ttl"`
-	DailyCap      int    `json:"dailyCap"`
-	DailyAttempts int    `json:"dailyAttempts,omitempty"`
+	Memory string `json:"memory,omitempty"`
+	TTL    string `json:"ttl"`
+	// RateLimits must all have room for a run to start. An empty list is no limit, and nil is invalid.
+	RateLimits    []RateLimit `json:"rateLimits"`
+	DailyAttempts int         `json:"dailyAttempts,omitempty"`
 	// KeepOpen is how long a run's Rex tab stays open after the agent finishes, a Go duration, 2 minutes when it's empty.
 	KeepOpen    string `json:"keepOpen,omitempty"`
 	STSIdentity string `json:"stsIdentity,omitempty"`
@@ -240,6 +249,28 @@ func (a Agent) KeepOpenTime() (time.Duration, error) {
 		return 0, fmt.Errorf("keepOpen %q is negative", a.KeepOpen)
 	}
 	return d, nil
+}
+
+// RateWindows returns a's rateLimits as windows to count runs in.
+func (a Agent) RateWindows() ([]quota.Window, error) {
+	if a.RateLimits == nil {
+		return nil, errors.New("rateLimits is missing")
+	}
+	windows := make([]quota.Window, len(a.RateLimits))
+	for i, l := range a.RateLimits {
+		if l.Limit < 1 {
+			return nil, fmt.Errorf("rateLimits[%d]: limit %d must be 1 or more", i, l.Limit)
+		}
+		per, err := time.ParseDuration(l.Per)
+		if err != nil {
+			return nil, fmt.Errorf("rateLimits[%d]: per %q isn't a duration such as 24h", i, l.Per)
+		}
+		if per <= 0 {
+			return nil, fmt.Errorf("rateLimits[%d]: per %q must be more than zero", i, l.Per)
+		}
+		windows[i] = quota.Window{Limit: l.Limit, Per: per}
+	}
+	return windows, nil
 }
 
 // checkSkills rejects skills that skill.Check rejects, and skills for an entry of a's clis that can't be given any.
@@ -433,8 +464,8 @@ type Config struct {
 	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.
 	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
 
-	// Outdated holds the agents that LoadConfig found without an entry in clis, as configs written before clis are.
-	// They must not start a run, but one that's still going needs their allowHosts.
+	// Outdated holds the agents that LoadConfig found without an entry in clis or without rateLimits, because an older
+	// hl wrote their config. They must not start a run, but one that's still going needs their allowHosts.
 	Outdated map[string]Agent `json:"-"`
 
 	// Skipped holds the agents that LoadConfig couldn't read, by name. They must not run.

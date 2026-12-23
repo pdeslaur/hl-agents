@@ -111,9 +111,8 @@ func TestRunUsesFirstCLIWithRoom(t *testing.T) {
 		if len(p.checks) != tc.checks {
 			t.Errorf("%s: %d Google checks so far, want %d", tc.name, len(p.checks), tc.checks)
 		}
-		counts := p.Quotas.Counts()
-		if counts["worker"] != i+1 || counts["item"] != i+1 {
-			t.Errorf("%s: counted %d runs and %d attempts, want %d each", tc.name, counts["worker"], counts["item"], i+1)
+		if runs, attempts := runsCounted(p.Server, "worker"), p.Quotas.Counts()["item"]; runs != i+1 || attempts != i+1 {
+			t.Errorf("%s: counted %d runs and %d attempts, want %d each", tc.name, runs, attempts, i+1)
 		}
 	}
 	if log := p.log.String(); strings.Count(log, "trying the agent's next CLI") != 1 || !strings.Contains(log, "cli=claude") || !strings.Contains(log, "claude plan has used 61%") {
@@ -150,7 +149,7 @@ func TestEveryPlanAtItsLimit(t *testing.T) {
 	if w.Code != http.StatusTooManyRequests {
 		t.Errorf("POST /runs = %d %s, want 429", w.Code, w.Body)
 	}
-	if got := p.Quotas.Counts()["worker"]; got != 0 || len(p.runs) != 0 {
+	if got := runsCounted(p.Server, "worker"); got != 0 || len(p.runs) != 0 {
 		t.Errorf("counted %d runs and started %v, want none", got, p.runs)
 	}
 }

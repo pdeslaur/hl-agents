@@ -81,8 +81,8 @@ Go from an empty directory to a finished Claude Code run on a host, watched from
    ```
 
    ```text
-   AGENT   CLI     MODEL  QUOTA  RUNNING  PAUSED  SCHEDULE  REPOS
-   claude  claude  -      0/10   false    -       -         example/app
+   AGENT   CLI     MODEL  QUOTA         RUNNING  PAUSED  SCHEDULE  REPOS
+   claude  claude  -      0/10 per 24h  false    -       -         example/app
    ```
 
    ```bash

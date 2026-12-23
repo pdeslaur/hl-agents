@@ -222,7 +222,7 @@ func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet
 			return false, err
 		}
 	}
-	// The run that follows the answer gets fresh dailyAttempts. dailyCap and usageLimit still apply to it.
+	// The run that follows the answer gets fresh dailyAttempts. rateLimits and usageLimit still apply to it.
 	if err := qs.ResetAttempts(agentName, q.Repo, reconcile.IssueRunLabel(q.Issue)); err != nil {
 		return false, err
 	}

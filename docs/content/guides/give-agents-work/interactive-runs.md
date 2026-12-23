@@ -59,4 +59,4 @@ If the session is still open, this goes back to it: select it in the Rex app, un
 
 **An unused session is deleted after 7 days**, with its clone. Push what you want to keep.
 
-**Each start and resume counts towards the agent's `dailyCap`.** Going back to an open session doesn't.
+**Each start and resume counts towards the agent's `rateLimits`.** Going back to an open session doesn't.

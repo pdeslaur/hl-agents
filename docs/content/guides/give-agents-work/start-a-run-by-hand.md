@@ -34,7 +34,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
 }
 ```
 
-**You can't start an `agy` agent this way.** It needs a prompt, and `hl-agentctl run` doesn't pass one, even with a command after `--`. The run fails, counts toward the [daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [pauses the agent's schedule]({{< relref "/learn/what-limits-a-run#pause" >}}). Set the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) and use [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead. With a `trigger`, it only starts a run if there's work.
+**You can't start an `agy` agent this way.** It needs a prompt, and `hl-agentctl run` doesn't pass one, even with a command after `--`. The run fails, counts toward the agent's [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [pauses the agent's schedule]({{< relref "/learn/what-limits-a-run#pause" >}}). Set the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) and use [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead. With a `trigger`, it only starts a run if there's work.
 
 ## Steps
 

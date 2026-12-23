@@ -17,7 +17,7 @@ func TestLoadConfigMergesAgentsDir(t *testing.T) {
   "network": "hl-agents",
   "proxyPort": 3128,
   "agents": {
-    "claude": {"clis": [{"image": "old"}], "dailyCap": 5}
+    "claude": {"clis": [{"image": "old"}], "rateLimits": [{"limit": 5, "per": "24h"}]}
   }
 }`), 0o644); err != nil {
 		t.Fatal(err)
@@ -36,10 +36,10 @@ func TestLoadConfigMergesAgentsDir(t *testing.T) {
 	if err := os.MkdirAll(agentsDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(agentsDir, "claude.json"), []byte(`{"clis": [{"image": "override"}], "dailyCap": 10}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(agentsDir, "claude.json"), []byte(`{"clis": [{"image": "override"}], "rateLimits": [{"limit": 10, "per": "24h"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(agentsDir, "issue-worker.json"), []byte(`{"clis": [{"image": "worker"}], "dailyCap": 6, "schedule": "1h"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(agentsDir, "issue-worker.json"), []byte(`{"clis": [{"image": "worker"}], "rateLimits": [{"limit": 6, "per": "24h"}], "schedule": "1h"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(agentsDir, "README.txt"), []byte("ignore"), 0o644); err != nil {
@@ -53,7 +53,7 @@ func TestLoadConfigMergesAgentsDir(t *testing.T) {
 	if len(cfg.Agents) != 2 {
 		t.Fatalf("len(agents) = %d, want 2", len(cfg.Agents))
 	}
-	if cfg.Agents["claude"].CLIs[0].Image != "override" || cfg.Agents["claude"].DailyCap != 10 {
+	if cfg.Agents["claude"].CLIs[0].Image != "override" || cfg.Agents["claude"].RateLimits[0].Limit != 10 {
 		t.Errorf("claude = %+v", cfg.Agents["claude"])
 	}
 	if cfg.Agents["issue-worker"].CLIs[0].Image != "worker" || cfg.Agents["issue-worker"].Schedule != "1h" {
@@ -81,7 +81,7 @@ func writeConfig(t *testing.T, fleetJSON string, agents map[string]string) strin
 
 func TestLoadConfigSkipsUnreadableAgents(t *testing.T) {
 	const (
-		valid      = `{"clis": [{"image": "valid"}]}`
+		valid      = `{"clis": [{"image": "valid"}], "rateLimits": []}`
 		unreadable = `{"clis": [{"image": "bad"}], "keepOpen": true, "allowHosts": ["github.com"]}`
 	)
 	tests := []struct {
@@ -175,13 +175,14 @@ func TestLoadConfigKeepsOutdatedAgentsApart(t *testing.T) {
 			"outdated-in-fleet": {"image": "img", "command": ["claude"]},
 			"outdated-alone": {"clis": [{"image": "img"}], "allowHosts": ["fleet.example.com"]},
 			"updated-alone": {"image": "img", "command": ["claude"]},
-			"valid-in-fleet": {"clis": [{"image": "img"}]}
+			"valid-in-fleet": {"clis": [{"image": "img"}], "rateLimits": [{"limit": 1, "per": "1h"}]}
 		}}`,
 		"agents/outdated-alone.json": `{"image": "img", "command": ["claude"], "allowHosts": ["alone.example.com"]}`,
-		"agents/updated-alone.json":  `{"clis": [{"image": "img"}]}`,
-		"agents/valid-alone.json":    `{"clis": [{"image": "img"}]}`,
-		"agents/no-entry.json":       `{"clis": []}`,
-		"agents/two-entries.json":    `{"clis": [{"image": "img"}, {"image": "img"}]}`,
+		"agents/updated-alone.json":  `{"clis": [{"image": "img"}], "rateLimits": [{"limit": 1, "per": "1h"}]}`,
+		"agents/valid-alone.json":    `{"clis": [{"image": "img"}], "rateLimits": []}`,
+		"agents/no-entry.json":       `{"clis": [], "rateLimits": []}`,
+		"agents/daily-cap.json":      `{"clis": [{"image": "img"}], "dailyCap": 4}`,
+		"agents/two-entries.json":    `{"clis": [{"image": "img"}, {"image": "img"}], "rateLimits": []}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
 			t.Fatal(err)
@@ -195,7 +196,7 @@ func TestLoadConfigKeepsOutdatedAgentsApart(t *testing.T) {
 	if got, want := slices.Sorted(maps.Keys(cfg.Agents)), []string{"two-entries", "updated-alone", "valid-alone", "valid-in-fleet"}; !slices.Equal(got, want) {
 		t.Errorf("Agents = %v, want %v", got, want)
 	}
-	if got, want := slices.Sorted(maps.Keys(cfg.Outdated)), []string{"no-entry", "outdated-alone", "outdated-in-fleet"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(cfg.Outdated)), []string{"daily-cap", "no-entry", "outdated-alone", "outdated-in-fleet"}; !slices.Equal(got, want) {
 		t.Errorf("Outdated = %v, want %v", got, want)
 	}
 	if got, want := cfg.Outdated["outdated-alone"].AllowHosts, []string{"alone.example.com"}; !slices.Equal(got, want) {

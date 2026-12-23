@@ -55,7 +55,7 @@ func TestDispatchUsageLimit(t *testing.T) {
 	if err := dispatch(); !errors.Is(err, ErrUsageLimitReached) {
 		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
 	}
-	if got := srv.Quotas.Counts()["worker"]; got != 2 {
+	if got := runsCounted(srv, "worker"); got != 2 {
 		t.Errorf("quota used = %d, want 2", got)
 	}
 
@@ -221,7 +221,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
 			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
 		}},
-		DailyCap:      10,
+		RateLimits:    []fleet.RateLimit{{Limit: 10, Per: "24h"}},
 		DailyAttempts: 2,
 		Prompt:        "Fix it",
 	}
@@ -247,7 +247,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
 			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
 		}},
-		DailyCap:      10,
+		RateLimits:    []fleet.RateLimit{{Limit: 10, Per: "24h"}},
 		DailyAttempts: 2,
 		Prompt:        "Fix it",
 	}
@@ -260,7 +260,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
 			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
 		}},
-		DailyCap:      10,
+		RateLimits:    []fleet.RateLimit{{Limit: 10, Per: "24h"}},
 		DailyAttempts: 2,
 		Prompt:        "Fix it",
 	}

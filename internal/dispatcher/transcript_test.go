@@ -106,7 +106,7 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 
 func TestDispatchRecordsTranscriptsOfEarlyFailures(t *testing.T) {
 	srv, _ := newTranscriptServer(t, &statRunner{t: t})
-	srv.Config.Agents["issue-worker"] = fleet.Agent{CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}}, DailyCap: 10, DailyAttempts: 2, STSIdentity: "x", Repos: []string{"example/app"}}
+	srv.Config.Agents["issue-worker"] = fleet.Agent{CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}}, RateLimits: []fleet.RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, STSIdentity: "x", Repos: []string{"example/app"}}
 	srv.GitHubAuth = nil
 	rec, err := srv.Dispatch(context.Background(), DispatchRequest{Agent: "issue-worker"})
 	if err != nil {

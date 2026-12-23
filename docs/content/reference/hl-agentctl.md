@@ -51,9 +51,9 @@ hl-agentctl agents
 ```
 
 ```text
-AGENT   CLI     MODEL   QUOTA  RUNNING  PAUSED        SCHEDULE  REPOS
-claude  claude  -       2/10   false    -             -         example/app
-issues  claude  sonnet  5/10   false    until 09:20Z  15m       example/app,example/api
+AGENT   CLI     MODEL   QUOTA                     RUNNING  PAUSED        SCHEDULE  REPOS
+claude  claude  -       2/10 per 24h              false    -             -         example/app
+issues  claude  sonnet  2/3 per 1h, 5/10 per 24h  false    until 09:20Z  15m       example/app,example/api
 
 issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed before it started. Last: issue-16: mint github token: octo-sts 403
 ```
@@ -63,7 +63,7 @@ issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed befo
 | `AGENT` | The agent's name |
 | `CLI` | The `cli` of each of the agent's [CLIs]({{< relref "/reference/agent#cli" >}}), separated by commas |
 | `MODEL` | The `model` of each of those CLIs, separated by commas, with `-` for one that uses its default |
-| `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
+| `QUOTA` | For each of the agent's [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}), the runs that count toward it, its `limit` and its `per`, or `-` without any |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
 | `PAUSED` | When the agent's [pause](#pauses) ends, in UTC, or `-`. A line after the table says why. |
 | `SCHEDULE` | The agent's `schedule`, or `-` |
@@ -201,7 +201,7 @@ hl-agentctl reconcile issues -async
 | Code | Meaning |
 |---|---|
 | `0` | `hl-agentd` accepted the request. For `reconcile`, that includes finding no work. |
-| `1` | The request failed, for example because the agent doesn't exist, it reached its `dailyCap`, every plan it can use is over its `usageLimit`, or `hl-agentd` isn't running. A missing agent name or issue, or a wrong option after the command also exits with `1`. |
+| `1` | The request failed, for example because the agent doesn't exist, it reached one of its `rateLimits`, every plan it can use is over its `usageLimit`, or `hl-agentd` isn't running. A missing agent name or issue, or a wrong option after the command also exits with `1`. |
 | `2` | The command is missing or unknown, or a global option is wrong |
 
 **A run that fails still exits with `0`.** Read `status` in the output.

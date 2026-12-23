@@ -79,8 +79,8 @@ func TestSetupFailureGivesAttemptBack(t *testing.T) {
 			if counts[issueAttempt] != 0 {
 				t.Errorf("attempts used = %d, want 0", counts[issueAttempt])
 			}
-			if counts["worker"] != 1 {
-				t.Errorf("dailyCap count = %d, want 1", counts["worker"])
+			if got := runsCounted(s, "worker"); got != 1 {
+				t.Errorf("counted %d runs, want 1", got)
 			}
 			pause, ok := s.paused("worker")
 			if !ok || !pause.Until.Equal(now.Add(10*time.Minute)) || pause.Failures != 1 {
@@ -128,7 +128,7 @@ func TestPauseGrowsAndClears(t *testing.T) {
 
 	// A schedule doesn't start the agent while it's paused.
 	s.runScheduled(ctx, "worker")
-	if got := qs.Counts()["worker"]; got != 1 {
+	if got := runsCounted(s, "worker"); got != 1 {
 		t.Fatalf("runs after a paused schedule = %d, want 1", got)
 	}
 
@@ -136,7 +136,7 @@ func TestPauseGrowsAndClears(t *testing.T) {
 	if _, err := s.Reconcile(ctx, "worker", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := qs.Counts()["worker"]; got != 2 {
+	if got := runsCounted(s, "worker"); got != 2 {
 		t.Fatalf("runs after a manual reconcile = %d, want 2", got)
 	}
 	if pause, _ := s.paused("worker"); !pause.Until.Equal(now.Add(20*time.Minute)) || pause.Failures != 2 {
@@ -157,7 +157,7 @@ func TestPauseGrowsAndClears(t *testing.T) {
 	now = now.Add(20 * time.Minute)
 	fr.result, fr.err = runner.RunResult{SessionID: "session:2"}, nil
 	s.runScheduled(ctx, "worker")
-	if got := qs.Counts()["worker"]; got != 3 {
+	if got := runsCounted(s, "worker"); got != 3 {
 		t.Fatalf("runs after the pause = %d, want 3", got)
 	}
 	if _, ok := s.pauses.byAgent["worker"]; ok {

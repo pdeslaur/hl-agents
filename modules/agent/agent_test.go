@@ -29,7 +29,7 @@ func TestRender(t *testing.T) {
 			}},
 			Repos:         []string{"pdeslaur/hl-agents"},
 			TTL:           "30m",
-			DailyCap:      6,
+			RateLimits:    []fleet.RateLimit{{Limit: 6, Per: "24h"}},
 			DailyAttempts: 2,
 			KeepOpen:      "10m",
 			STSIdentity:   "hl-agents-issue-worker",
@@ -69,7 +69,7 @@ func TestRender(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.Parts[0].Text), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.CLIs) != 1 || got.CLIs[0].Image != a.CLIs[0].Image || got.DailyCap != 6 || got.Schedule != "1h" || got.KeepOpen != "10m" {
+	if len(got.CLIs) != 1 || got.CLIs[0].Image != a.CLIs[0].Image || !slices.Equal(got.RateLimits, a.RateLimits) || got.Schedule != "1h" || got.KeepOpen != "10m" {
 		t.Errorf("unmarshaled = %+v", got)
 	}
 }

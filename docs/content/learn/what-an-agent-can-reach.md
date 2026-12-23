@@ -37,7 +37,7 @@ See [Let an agent push]({{< relref "/guides/configure-agents/let-an-agent-push#t
 2. Use credentials made for the agent, which you can revoke and which have a spending limit.
 3. Protect your default branch, and review each pull request before you merge it.
 4. Only label issues from people you trust.
-5. Keep [`dailyCap`]({{< relref "/reference/agent#agent" >}}) low until you know how the agent behaves.
+5. Keep [`rateLimits`]({{< relref "/reference/agent#agent" >}}) low until you know how the agent behaves.
 6. Set [`allowHosts`]({{< relref "/guides/configure-agents/limit-network-access" >}}) to catch mistakes, not to contain hostile code.
 
 For the full access table, blocked address ranges and every limit of the isolation, see [Security limits]({{< relref "/reference/security-limits" >}}).

@@ -140,17 +140,13 @@ func TestQueuedWorkStopsWaitingWhenReasonIsGone(t *testing.T) {
 			},
 			want: "issue-1 after 2m0s",
 		},
-		"dailyCap is raised": {
+		"rate limit is raised": {
 			block: func(f *queueFixture) {
-				for range f.agent.DailyCap {
-					if _, _, err := f.Quotas.TryConsume("worker", 0); err != nil {
-						f.t.Fatal(err)
-					}
-				}
+				countRuns(f.t, f.Server, "worker", f.agent.RateLimits[0].Limit)
 			},
 			end: func(f *queueFixture) {
 				raised := f.agent
-				raised.DailyCap++
+				raised.RateLimits = []fleet.RateLimit{{Limit: 11, Per: "24h"}}
 				f.UpdateAgents(f.t.Context(), map[string]fleet.Agent{"worker": raised})
 			},
 			want: "issue-1 after 1m0s",

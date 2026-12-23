@@ -171,14 +171,14 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 		{
 			name: "change schedule",
 			updated: map[string]fleet.Agent{
-				"a": {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}}, TTL: "10m", DailyCap: 10, DailyAttempts: 2, Schedule: "5m"},
+				"a": {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}}, TTL: "10m", RateLimits: []fleet.RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Schedule: "5m"},
 			},
 			expectSecond: true,
 		},
 		{
 			name: "remove schedule",
 			updated: map[string]fleet.Agent{
-				"a": {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}}, TTL: "10m", DailyCap: 10, DailyAttempts: 2},
+				"a": {CLIs: []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}}, TTL: "10m", RateLimits: []fleet.RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2},
 			},
 		},
 		{

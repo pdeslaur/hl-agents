@@ -85,14 +85,21 @@ type RunRecord struct {
 // AgentStatus is returned by GET /agents.
 type AgentStatus struct {
 	fleet.Agent
-	UsedToday int  `json:"usedToday"`
-	Running   bool `json:"running"`
+	// RateLimitUse has the use of each of the agent's rateLimits, in the same order.
+	RateLimitUse []RateLimitUse `json:"rateLimitUse"`
+	Running      bool           `json:"running"`
 	// Paused is set while scheduled runs wait after a run failed before the agent started.
 	Paused *Pause `json:"paused,omitempty"`
 }
 
-// ErrQuotaExceeded is returned when an agent has reached its dailyCap.
-var ErrQuotaExceeded = errors.New("daily quota exceeded")
+// RateLimitUse is one of an agent's rateLimits, with the runs that count toward it now.
+type RateLimitUse struct {
+	fleet.RateLimit
+	Used int `json:"used"`
+}
+
+// ErrRateLimitReached is returned when one of an agent's rateLimits has no room for a run.
+var ErrRateLimitReached = errors.New("rate limit reached")
 
 // ReconcileRequest is the JSON payload for POST /reconcile.
 type ReconcileRequest struct {
@@ -236,9 +243,7 @@ func (s *Server) runScheduled(ctx context.Context, agentName string) {
 	}
 	rec, err := s.Reconcile(ctx, agentName, false)
 	switch {
-	case errors.Is(err, ErrQuotaExceeded):
-		log.Info("skipping scheduled run: daily quota reached", "agent", agentName)
-	case errors.Is(err, ErrUsageLimitReached):
+	case errors.Is(err, ErrRateLimitReached), errors.Is(err, ErrUsageLimitReached):
 		log.Info("skipping scheduled run", "agent", agentName, "reason", err)
 	case err != nil:
 		log.Error("scheduled run failed", "agent", agentName, "err", err)
@@ -523,6 +528,10 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
 	}
+	windows, err := agent.RateWindows()
+	if err != nil {
+		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)
+	}
 
 	resumes := req.interactive != nil && req.interactive.TranscriptDir != ""
 	if !resumes {
@@ -553,18 +562,18 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 
 	var attemptDay string
 	if s.Quotas != nil {
-		_, allowed, err := s.Quotas.TryConsume(req.Agent, agent.DailyCap)
+		next, err := s.Quotas.StartRun(req.Agent, windows)
 		if err != nil {
 			return nil, fmt.Errorf("check quota: %w", err)
 		}
-		if !allowed {
-			return nil, fmt.Errorf("%w: agent %q reached dailyCap %d", ErrQuotaExceeded, req.Agent, agent.DailyCap)
+		if !next.IsZero() {
+			return nil, fmt.Errorf("%w: agent %q can start its next run at %s", ErrRateLimitReached, req.Agent, next.UTC().Format(time.RFC3339))
 		}
 		if req.attemptKey != "" {
 			// Before the attempt is counted, so if the day changes in between, it isn't given back rather than taken
 			// off the wrong day.
 			attemptDay = s.Quotas.Day()
-			if _, _, err := s.Quotas.TryConsume(req.attemptKey, 0); err != nil {
+			if err := s.Quotas.AddAttempt(req.attemptKey); err != nil {
 				return nil, fmt.Errorf("count attempt: %w", err)
 			}
 		}

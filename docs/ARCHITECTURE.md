@@ -110,7 +110,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`github`](../internal/github) | All calls to GitHub's API. `githubtest` is a fake GitHub for tests. |
 | [`githubauth`](../internal/githubauth) | Mints short-lived GitHub tokens |
 | [`worktree`](../internal/worktree) | Mirrors repositories and makes the clone of each run |
-| [`quota`](../internal/quota) | Counts runs and attempts per day |
+| [`quota`](../internal/quota) | Keeps when runs started, and counts attempts per day |
 | [`usage`](../internal/usage) | Reads how much of a model subscription is used |
 | [`transcript`](../internal/transcript) | Keeps the transcripts of runs, and deletes old ones |
 | [`skill`](../internal/skill) | Writes the skills that a run gets |

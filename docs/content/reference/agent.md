@@ -7,7 +7,7 @@ aliases:
 
 An agent is a CLI in a container image, with the repositories it works on and the limits on its runs. Look up here the exact rules for its runs, and the fields of one agent in a [fleet]({{< relref "/reference/fleet" >}})'s `agents`, except the options of its [`trigger`]({{< relref "/reference/triggers" >}}).
 
-This agent works on open issues labeled `agent`, at most four times a day:
+This agent works on open issues labeled `agent`, with at most two runs an hour and four in 24 hours:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"
@@ -21,9 +21,9 @@ agents: "issues": {
 			guestPath: "/root/.claude/.credentials.json"
 		}
 	}]
-	repos:       ["example/app"]
-	schedule:    "15m"
-	dailyCap:    4
+	repos:    ["example/app"]
+	schedule: "15m"
+	rateLimits: [{limit: 2, per: "1h"}, {limit: 4, per: "24h"}]
 	stsIdentity: "agents"
 	trigger: githubIssues: label: "agent"
 	prompt: "Fix issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}"
@@ -40,8 +40,8 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/give-agents-work/start-a-run-by-hand#choose-a-repository" >}}). |
 | `memory` | string, a whole number of `m` or `g`, `"256m"` or more | `"2g"` | The memory of each run's microVM, written as for `podman run --memory`. A program that needs more is killed. |
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [When a run reaches its `ttl`](#when-a-run-reaches-its-ttl). |
-| `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day. See [what counts](#what-counts-toward-the-daily-limits). |
-| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. See [what counts](#what-counts-toward-the-daily-limits). |
+| `rateLimits` | list of [`#RateLimit`](#ratelimit) | `[{limit: 10, per: "24h"}]` | The most runs the agent can start in any period of each length. A run starts only when all of them have room. `[]` sets no limit. See [what counts](#what-counts-toward-the-limits). |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. See [what counts](#what-counts-toward-the-limits). |
 | `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes](#when-a-tab-closes). `"0s"` closes it right away. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` trigger. |
@@ -70,11 +70,11 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 **A new [branch]({{< relref "/learn/how-a-run-works#branch" >}}) ignores the one on GitHub.** `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push. With a `githubPRs` or `githubReviews` trigger, it checks out the pull request's existing branch instead.
 
-### What counts toward the daily limits
+### What counts toward the limits
 
-[`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) counts the runs of an agent, and [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) its runs on one work item. Both start again at midnight UTC.
+[`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) count the runs of an agent, and [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) its runs on one work item. A run counts toward a rate limit until its `per` has passed since the run started, while attempts start again at midnight UTC.
 
-| What happens | `dailyCap` | `dailyAttempts` |
+| What happens | `rateLimits` | `dailyAttempts` |
 |---|---|---|
 | A `trigger` starts a run | Counts | Counts |
 | You start a run by hand, or a schedule without a `trigger` does | Counts | Doesn't count |
@@ -83,11 +83,13 @@ An agent and the limits on its runs. Only `clis` is always required.
 | A run is refused, such as for a repository that isn't in `repos` | Doesn't count | Doesn't count |
 | A sweep finds no work | Doesn't count | Doesn't count |
 
-**A failure never gives a run back to `dailyCap`.** `hl-agentd` counts the run before it mints a token or clones the repository.
+**A failure never gives a run back to `rateLimits`.** `hl-agentd` counts the run before it mints a token or clones the repository.
 
 **The counts are saved on disk.** Restarting `hl-agentd` doesn't reset them.
 
-**`dailyCap` counts runs, not cost.** It doesn't limit tokens, time or how many runs you start at once by hand.
+**`rateLimits` count runs, not cost.** They don't limit tokens, time or how many runs go on at once.
+
+**Runs are only remembered for the longest `per`.** When you add a longer one, runs that started before the old one don't count toward it.
 
 **An answer resets an issue's attempts.** When you answer the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}), the issue gets a fresh set of `dailyAttempts`.
 
@@ -244,7 +246,7 @@ agents: "claude-on-agy": clis: [{
 | `claude-opus` | `claude-opus-5-5-medium` |
 | `gemini-neon-medium` | `gemini-4-neon-medium` |
 | `claude-opus-5-5-high` | `claude-opus-5-5-high`, always |
-| `claude-nosuch` | Nothing: `hl-agentd` refuses the run, which doesn't count toward `dailyCap` |
+| `claude-nosuch` | Nothing: `hl-agentd` refuses the run, which doesn't count toward `rateLimits` |
 
 If a family has no medium model, a name without an effort level runs its latest model that has none either. The lookup runs in a short microVM before the run, the same one as the usage check if the agent has a Google [`usageLimit`](#usagelimit). If `agy` can't list its models, `hl-agentd` logs a warning and passes the name as it is, and `agy` rejects it unless it's a full name. `hl-agentd` logs the model it chose, while `hl-agentctl` shows the configured name.
 
@@ -289,6 +291,15 @@ To load skills from files, see [Add skills]({{< relref "/guides/configure-agents
 **An agent only gets its own skills.** It doesn't get those of other agents in the config.
 
 **Skills in the image or the repository keep working.** A skill in the config hides one of the same name in the image's folder for that `cli`.
+
+## `#RateLimit`
+
+The most runs that an agent can start in any period of a given length. See [Rate limits]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) for how the periods slide.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `limit` | int, 1 or more | *required* | The most runs that can start in the period |
+| `per` | string, a Go duration above zero | *required* | The length of the period, such as `"1h"` or `"24h"`. Go durations have no unit for days. |
 
 ## `#UsageLimit`
 

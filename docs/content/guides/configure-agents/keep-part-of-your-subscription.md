@@ -87,4 +87,4 @@ Here `-p` is required, because `hl-agentd` checks the plan itself [before each r
 
 **What you use between Claude runs isn't seen until the next run.** That run can start over the limit, and then reports the usage.
 
-**It isn't a security boundary.** The usage comes from a microVM, so an agent can report a wrong one. [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) still applies.
+**It isn't a security boundary.** The usage comes from a microVM, so an agent can report a wrong one. [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) still apply.

@@ -16,7 +16,7 @@ Before this change, `hl-agents` discovered and executed work inside a single per
 2. **Write-scoped tokens used for read-only polling.** Polling used each agent's `stsIdentity` — the same identity minted for the microVM's `GH_TOKEN`. Empty ticks still minted write-capable tokens.
 3. **`reconcile.Source.Next()` conflated discovery, selection, and hydration.** A single call scanned the configured repos, picked one winning item, discarded the rest, and performed expensive per-item hydration (CI checks, review threads, merged-PR checks, prior audit findings). There was no way to hydrate a single item by key.
 4. **Question prioritization relied on a double-`Next()` poll.** While #278 and #281 moved trigger-specific run lifecycle behavior behind `reconcile.Hooks` (`Before`, `After`, `State`) on `WorkItem.Hooks`, discovery itself was still pull-only via `Source.Next()`.
-5. **Events could not be queued when an agent was blocked.** When an agent was already running, `Paused` after a pre-start failure, at `dailyCap`, or at `usageLimit`, its scheduled sweep was skipped and relied on the next schedule tick. In an event-driven model (GitHub webhooks), skipping would drop the work.
+5. **Events could not be queued when an agent was blocked.** When an agent was already running, `Paused` after a pre-start failure, at `rateLimits`, or at `usageLimit`, its scheduled sweep was skipped and relied on the next schedule tick. In an event-driven model (GitHub webhooks), skipping would drop the work.
 6. **Issue listing had a page limit.** `listOpenIssues` (`internal/github/issues.go`) let GitHub filter by label, and read up to 20 pages of 100. Removing the label filter to batch across agents would have missed open issues beyond the first 2,000 issues and pull requests.
 
 We wanted a clean boundary between **work discovery** and **work processing** that:
@@ -84,7 +84,7 @@ type WorkKey struct {
 - **Deduplication:** A key is queued at most once. The Router adds keys with `Queue.Add`, which leaves a key that is waiting, delayed or in flight as it is. Follow-ups use `Queue.Enqueue`, which makes the key ready now, keeps the higher priority, and gives an in-flight key another turn once its current one finishes.
 - **Priority:** Keys from follow-ups, such as newly answered questions, dequeue ahead of routine work.
 - **Pace:** An agent's `schedule` sets its pace. Routine work starts at most once per `schedule`, counted from the end of the last routine run. Answers can go sooner.
-- **Delayed requeue (`RequeueAt`):** When a worker cannot run a key yet, it returns the exact time to try again instead of dropping the key: `pause.Until` when the agent is `Paused`, the next UTC day at `dailyCap`, and one `schedule` later at `usageLimit`. It doesn't wait for the plan's limit to reset, because a run can be allowed before that.
+- **Delayed requeue (`RequeueAt`):** When a worker cannot run a key yet, it returns the exact time to try again instead of dropping the key: `pause.Until` when the agent is `Paused`, the next free slot at `rateLimits`, and one `schedule` later at `usageLimit`. It doesn't wait for the plan's limit to reset, because a run can be allowed before that.
 - **Persistence:** Queue state is persisted to a JSON file under `<stateDir>/workqueue.json` (matching the stores for quotas, questions, and audited paths) so queued work survives `hl-agentd` restarts and live config reloads. Delays are saved too, but `Queue.MakeReady` ends them when `hl-agentd` starts, when it loads another config, and when a run that started clears a pause, because their reasons may be gone. The `schedule` still applies.
 - **Per-agent concurrency:** The worker pool enforces per-agent concurrency (1, as before, and cleanly extensible later).
 
@@ -129,7 +129,7 @@ type Resolver interface {
 ### Positive
 - **Event-ready:** The queue and the lookup before a run don't depend on how work was found, so webhooks ([#292](https://github.com/pdeslaur/hl-agents/issues/292)) can feed the same pipeline.
 - **Lower GitHub API and token usage:** One paginated, ETag-cached poll per repo using a read-only identity. An agent's own token (`stsIdentity`) is never minted to poll. It's minted to look up queued work, for and after a run, and for `hl-agentctl reconcile`.
-- **No lost work:** `Pause`, `dailyCap`, and `usageLimit` translate into `RequeueAt` delays instead of dropped sweeps.
+- **No lost work:** `Pause`, `rateLimits`, and `usageLimit` translate into `RequeueAt` delays instead of dropped sweeps.
 - **Cleaner `dispatcher.Server`:** Combined with `reconcile.Hooks` (#278, #281), `dispatcher.Server` has no trigger-specific polling or double-`Next()` logic.
 
 ### Negative / Trade-offs

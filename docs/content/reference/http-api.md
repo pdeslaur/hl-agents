@@ -64,9 +64,9 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
     ],
     "repos": ["example/app"],
     "ttl": "30m",
-    "dailyCap": 10,
+    "rateLimits": [{"limit": 10, "per": "24h"}],
     "keepOpen": "2m",
-    "usedToday": 2,
+    "rateLimitUse": [{"limit": 10, "per": "24h", "used": 2}],
     "running": false
   }
 }
@@ -75,9 +75,9 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | Field | Type | Description |
 |---|---|---|
 | `clis` | list of objects | The agent's CLIs, in order of preference, with the fields of [`#CLI`]({{< relref "/reference/agent#cli" >}}). Those that aren't set are left out. |
-| `repos`, `ttl`, `dailyCap`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's settings |
+| `repos`, `ttl`, `rateLimits`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's settings |
 | `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `trigger`, `prompt` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
-| `usedToday` | int | The runs started this UTC day |
+| `rateLimitUse` | list of objects | The use of each of the `rateLimits`, in the same order: its `limit` and `per`, and `used`, the runs that count toward it |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
 | `paused` | object | Set while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), left out otherwise: `until`, when the pause ends; `reason`, the last run's label and error; `failures`, the runs in a row that failed before the agent started. |
 
@@ -228,7 +228,7 @@ The response is a [run record](#run-record).
 | `202` | The run is accepted, with `async` |
 | `400` | The body isn't valid JSON, the agent can't use this `repo`, one of its settings is invalid, or the label belongs to an interactive run |
 | `404` | The agent doesn't exist |
-| `429` | The agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
+| `429` | The agent reached one of its `rateLimits`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't save the agent's quota |
 
 **With `202`, the run can still fail before the agent starts.** Minting a token and cloning the repository come after the response. Look for the run in [`GET /runs`](#get-runs).
@@ -256,14 +256,14 @@ The response is a [run record](#run-record), once the Rex session is open.
 
 **A session is deleted 7 days after you last used it**, with its clone. Its [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept as long as any other run's.
 
-**`keepOpen` doesn't apply.** An interactive run still ends at the agent's `ttl`, and counts towards its `dailyCap` each time it starts.
+**`keepOpen` doesn't apply.** An interactive run still ends at the agent's `ttl`, and counts towards its `rateLimits` each time it starts.
 
 | Status | Meaning |
 |---|---|
 | `200` | The session is open, or couldn't start. Read `status`: `failed` comes with an `error`. |
 | `400` | The body isn't valid JSON, one of the agent's settings is invalid, or it can't start or resume this session |
 | `404` | The agent doesn't exist |
-| `429` | The agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
+| `429` | The agent reached one of its `rateLimits`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't read its saved session, ask Rex about it, or save the agent's quota |
 
 ## `POST /reconcile`
@@ -297,7 +297,7 @@ The response is a [run record](#run-record), or empty with `204`.
 | `204` | No run started. There's no work, the agent is already running, or `hl-agentd` [couldn't read one of the repositories]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) while another succeeded. |
 | `400` | The body isn't valid JSON, or there's work, but one of the agent's settings is invalid |
 | `404` | The agent doesn't exist |
-| `429` | There's work, but the agent reached its `dailyCap`, or every plan it can use is over its `usageLimit` |
+| `429` | There's work, but the agent reached one of its `rateLimits`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't fill in the `prompt` or save the agent's quota |
 
 ## Errors
@@ -305,7 +305,7 @@ The response is a [run record](#run-record), or empty with `204`.
 An error response has the reason as plain text:
 
 ```text
-daily quota exceeded: agent "claude" reached dailyCap 10
+rate limit reached: agent "claude" can start its next run at 2026-12-20T09:20:00Z
 ```
 
 A path that doesn't exist returns `404`, and a method that an endpoint doesn't support returns `405`.

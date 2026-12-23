@@ -81,7 +81,7 @@ func (s *Server) clock() time.Time {
 }
 
 // setupFailed ends p as failed when its agent never started working, and pauses the agent. The run doesn't use an
-// attempt on its work item, but it still counts towards dailyCap.
+// attempt on its work item, but it still counts towards rateLimits.
 func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, err error) {
 	// A run that has a saved file isn't over while hl-agentd is stopping: its next start cleans up.
 	if p.saved == nil || !s.stopping() {
