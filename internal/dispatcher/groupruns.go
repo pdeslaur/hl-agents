@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -208,14 +207,4 @@ func (s *Server) interruptRuns(ctx context.Context, key string, going func(conta
 			}
 		}
 	})
-}
-
-func (s *Server) handleGroupRuns(w http.ResponseWriter, r *http.Request) {
-	g, err := s.readGroup(r.PathValue("key"))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(g)
 }

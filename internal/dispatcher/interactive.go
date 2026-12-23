@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -131,23 +130,6 @@ type InteractiveRequest struct {
 	// Resume is the label of the session to take up again. It keeps its repo
 	// and label.
 	Resume string `json:"resume,omitempty"`
-}
-
-// handleInteractive has an endpoint of its own, so that an hl-agentd without
-// interactive runs refuses the request instead of starting another kind of run.
-func (s *Server) handleInteractive(baseCtx context.Context, w http.ResponseWriter, r *http.Request) {
-	var req InteractiveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	rec, err := s.DispatchInteractive(baseCtx, req)
-	if err != nil {
-		writeDispatchError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(rec)
 }
 
 // DispatchInteractive starts an interactive run, or takes up the one that
