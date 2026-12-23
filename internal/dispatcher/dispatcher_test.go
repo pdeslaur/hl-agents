@@ -509,11 +509,16 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 			},
 			want: "trigger needs a prompt",
 		},
+		"the fleet's observerIdentity": {
+			edit: func(a *fleet.Agent) { a.STSIdentity = "reader" },
+			want: "must differ from the fleet's sources.github.observerIdentity",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			agent := testAgent()
 			tc.edit(&agent)
 			srv := newTestServer(t, t.TempDir(), "worker", agent)
+			srv.Config.Sources = &fleet.Sources{GitHub: &fleet.GitHubSource{ObserverIdentity: "reader"}}
 			srv.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("a run started, want none") }}
 			body, err := json.Marshal(DispatchRequest{Agent: "worker", Command: tc.command})
 			if err != nil {

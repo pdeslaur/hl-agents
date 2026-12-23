@@ -689,6 +689,9 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	if err := agent.Check(req.Agent); err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidRequest, err)
 	}
+	if err := s.Config.Sources.CheckAgent(req.Agent, agent); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidRequest, err)
+	}
 	memoryMiB, err := agent.MemoryMiB()
 	if err != nil {
 		return nil, fmt.Errorf("%w: agent %q: %w", errInvalidRequest, req.Agent, err)

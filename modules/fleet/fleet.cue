@@ -196,6 +196,21 @@ import "github.com/pdeslaur/hl/schema"
 	}
 }
 
+// #GitHubSource configures polling GitHub once for all agents.
+#GitHubSource: {
+	// Optional octo-sts trust policy identity to poll GitHub with. Its token
+	// stays on the host. It must differ from every agent's stsIdentity, and its
+	// policy needs issues: read, pull_requests: read and contents: read.
+	observerIdentity?: string & != ""
+	// Optional time between polls, as a Go duration above zero.
+	pollInterval?: string & != ""
+}
+
+// #Sources configures the places that agents' work comes from.
+#Sources: {
+	github?: #GitHubSource
+}
+
 // #Fleet is a host module that configures crun-krun, a lingering Rex Server,
 // and the hl-agentd dispatcher on a systemd host.
 #Fleet: {
@@ -227,6 +242,9 @@ import "github.com/pdeslaur/hl/schema"
 
 	// Days to keep each run's transcripts, counted from the run's start.
 	transcriptRetentionDays: *90 | (int & >=1)
+
+	// Optional settings of each source of work, shared by all agents.
+	sources?: #Sources
 
 	agents: [Name=string]: #Agent
 }

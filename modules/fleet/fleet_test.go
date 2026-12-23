@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -541,6 +543,66 @@ func TestRenderChecksTrigger(t *testing.T) {
 	}
 }
 
+func TestRenderChecksSources(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sources *Sources
+		want    string
+	}{
+		"none":                    {nil, ""},
+		"no GitHub":               {&Sources{}, ""},
+		"no settings":             {&Sources{GitHub: &GitHubSource{}}, ""},
+		"valid":                   {&Sources{GitHub: &GitHubSource{ObserverIdentity: "reader", PollInterval: "2m"}}, ""},
+		"identity of an agent":    {&Sources{GitHub: &GitHubSource{ObserverIdentity: "agents"}}, `agent "pusher": stsIdentity, whose token the microVM gets, must differ`},
+		"pollInterval not a time": {&Sources{GitHub: &GitHubSource{PollInterval: "soon"}}, `pollInterval "soon" isn't a duration`},
+		"pollInterval zero":       {&Sources{GitHub: &GitHubSource{PollInterval: "0s"}}, `pollInterval "0s" must be above zero`},
+		"pollInterval negative":   {&Sources{GitHub: &GitHubSource{PollInterval: "-1m"}}, `pollInterval "-1m" must be above zero`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2}
+			pusher := a
+			pusher.STSIdentity = "agents"
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: tc.sources, Agents: map[string]Agent{"plain": a, "pusher": pusher}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSourcesReachConfig(t *testing.T) {
+	for name, want := range map[string]*Sources{
+		"set":   {GitHub: &GitHubSource{ObserverIdentity: "reader", PollInterval: "2m"}},
+		"unset": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: want}
+			if err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b); err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(bnd.Files, func(f bundle.File) bool { return filepath.Base(f.Path) == "fleet.json" })
+			if i < 0 {
+				t.Fatal("no fleet.json rendered")
+			}
+			raw := bnd.Files[i].Parts[0].Text
+			if got := strings.Contains(raw, `"sources"`); got != (want != nil) {
+				t.Errorf("fleet.json has sources = %t, want %t:\n%s", got, want != nil, raw)
+			}
+			cfg, err := LoadConfig(writeConfig(t, raw, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(cfg.Sources, want) {
+				t.Errorf("LoadConfig() sources = %+v, want %+v", cfg.Sources, want)
+			}
+		})
+	}
+}
+
 func cueModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -572,6 +634,29 @@ func TestFleetCUESchemaArtifacts(t *testing.T) {
 	dispatcher := def.Unify(def.Context().CompileString(`{dispatcher: ` + artifact + `}`))
 	if err := dispatcher.Validate(); err == nil || !strings.Contains(err.Error(), "dispatcher: field not allowed") {
 		t.Errorf("validate dispatcher: got %v, want \"dispatcher: field not allowed\"", err)
+	}
+}
+
+func TestSourcesCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#Fleet")
+	for name, tc := range map[string]struct {
+		sources string
+		want    string
+	}{
+		"both options":       {`{github: {observerIdentity: "reader", pollInterval: "2m"}}`, ""},
+		"no options":         {`{github: {}}`, ""},
+		"no source":          {`{}`, ""},
+		"unknown source":     {`{gitlab: {}}`, "sources.gitlab: field not allowed"},
+		"unknown option":     {`{github: {identity: "reader"}}`, "sources.github.identity: field not allowed"},
+		"empty identity":     {`{github: {observerIdentity: ""}}`, "sources.github.observerIdentity: "},
+		"empty pollInterval": {`{github: {pollInterval: ""}}`, "sources.github.pollInterval: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := def.Unify(def.Context().CompileString(`{sources: ` + tc.sources + `}`)).Validate()
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("validate sources: got %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 

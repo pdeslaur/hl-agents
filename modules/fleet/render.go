@@ -36,6 +36,12 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		if err := a.Check(name); err != nil {
 			return err
 		}
+		if err := f.Sources.CheckAgent(name, a); err != nil {
+			return err
+		}
+	}
+	if err := f.Sources.checkPollInterval(); err != nil {
+		return err
 	}
 
 	b.Package("podman")
@@ -144,6 +150,7 @@ func (f *Fleet) addConfig(h modules.Host, b *modules.Builder) error {
 		ProxyPort: f.ProxyPort,
 		WorkDir:   f.workDir(),
 		StateDir:  f.stateDir(),
+		Sources:   f.Sources,
 		Agents:    f.Agents,
 
 		TranscriptRetentionDays: f.TranscriptRetentionDays,

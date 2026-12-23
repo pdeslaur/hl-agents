@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+	"time"
 )
 
 // The same patterns as in fleet.cue, and as #Image in hl's schema.
@@ -39,6 +40,32 @@ func (a Agent) Check(name string) error {
 		if err := check(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
+	}
+	return nil
+}
+
+// CheckAgent returns an error that names the agent when its microVMs would get a token of s's observerIdentity.
+// Agent.Check can't see this, because an agent deployed on its own doesn't have the fleet's sources.
+func (s *Sources) CheckAgent(name string, a Agent) error {
+	if s == nil || s.GitHub == nil || s.GitHub.ObserverIdentity == "" {
+		return nil
+	}
+	if a.STSIdentity == s.GitHub.ObserverIdentity {
+		return fmt.Errorf("agent %q: stsIdentity, whose token the microVM gets, must differ from the fleet's sources.github.observerIdentity", name)
+	}
+	return nil
+}
+
+func (s *Sources) checkPollInterval() error {
+	if s == nil || s.GitHub == nil || s.GitHub.PollInterval == "" {
+		return nil
+	}
+	d, err := time.ParseDuration(s.GitHub.PollInterval)
+	if err != nil {
+		return fmt.Errorf("sources.github.pollInterval %q isn't a duration such as 2m", s.GitHub.PollInterval)
+	}
+	if d <= 0 {
+		return fmt.Errorf("sources.github.pollInterval %q must be above zero", s.GitHub.PollInterval)
 	}
 	return nil
 }
