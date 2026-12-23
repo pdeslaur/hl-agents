@@ -14,9 +14,8 @@ const JSONFileName = "findings.json"
 
 // Limits on JSONFileName.
 const (
-	// MaxSize is the largest file that's accepted, in bytes.
-	MaxSize = 256 << 10
-	// MaxFindings is the maximum number of findings in one file.
+	// MaxSize is in bytes.
+	MaxSize     = 256 << 10
 	MaxFindings = 50
 )
 
@@ -39,9 +38,8 @@ type report struct {
 	Findings []Finding `json:"findings"`
 }
 
-// ReadJSON returns the sanitized findings in dir, or nil when there's no file. A report without findings is empty, not
-// nil. It refuses a symlink or anything else that isn't a regular file, a file over MaxSize, and one that isn't a
-// single JSON object that follows the rules of the report_findings tool.
+// ReadJSON returns the sanitized findings in dir, nil without a file and empty for a report without findings. It refuses
+// anything that isn't a regular file, such as a symlink, a file over MaxSize, and one that breaks the tool's rules.
 func ReadJSON(dir string) ([]Finding, error) {
 	raw, err := untrusted.ReadFile(filepath.Join(dir, JSONFileName), MaxSize)
 	if errors.Is(err, untrusted.ErrTooLarge) {
@@ -60,8 +58,8 @@ func ReadJSON(dir string) ([]Finding, error) {
 	return r.sanitize()
 }
 
-// sanitize returns r's findings with their text sanitized, and rejects r if one breaks a rule. The host and the tool
-// both check the sanitized text, which can be longer, so the host accepts what the tool did.
+// sanitize checks the sanitized text, which can be longer, on both the host and the tool, so the host accepts what the
+// tool did.
 func (r report) sanitize() ([]Finding, error) {
 	if r.Findings == nil {
 		return nil, errors.New("the findings array is missing")

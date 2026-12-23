@@ -10,7 +10,6 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
-// answerCommand starts a comment that answers an open question.
 const answerCommand = "/answer"
 
 // trustedAssociations are the author associations whose answers count.
@@ -20,8 +19,7 @@ var trustedAssociations = map[string]bool{
 	"COLLABORATOR": true,
 }
 
-// ParseAnswer returns the answer in a comment body that starts with /answer,
-// and false when it doesn't start with it or the answer is empty.
+// ParseAnswer returns the answer in a comment body that starts with /answer, and false when there's none.
 func ParseAnswer(body string) (string, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(body, " \t\r\n"), answerCommand)
 	if !ok {
@@ -35,11 +33,8 @@ func ParseAnswer(body string) (string, bool) {
 	return answer, answer != ""
 }
 
-// Chosen returns the answer to record for answer, a reply to a question
-// with options. An answer that starts with the number of one of the options,
-// such as "2 keep it small", becomes "Option 2: <its text>", followed by the
-// rest of the answer in a paragraph of its own. Any other answer is returned
-// as it is.
+// Chosen returns the answer to record for a reply to a question with options. An answer that starts with an option's
+// number, such as "2 keep it small", becomes "Option 2: <its text>", with the rest in a paragraph of its own.
 func Chosen(answer string, options []string) string {
 	num, rest := answer, ""
 	if i := strings.IndexAny(answer, " \t\r\n"); i >= 0 {
@@ -60,10 +55,8 @@ func Chosen(answer string, options []string) string {
 	return chosen
 }
 
-// FindAnswer returns the first comment that answers the question asked in
-// the comment with id askedID at askedAt, or nil. An answer must start with
-// /answer, come from the repository's owner, a member of its organization or
-// a collaborator, and be posted after the question.
+// FindAnswer returns the first /answer posted after the question in comment askedID, or nil. It must come from the
+// repository's owner, a member of its organization or a collaborator.
 func FindAnswer(comments []github.Comment, askedID int64, askedAt time.Time) *github.Comment {
 	var best *github.Comment
 	for i := range comments {
@@ -84,7 +77,6 @@ func FindAnswer(comments []github.Comment, askedID int64, askedAt time.Time) *gi
 	return best
 }
 
-// decisionsHeading is the section of the issue body that records answers.
 const decisionsHeading = "## Decisions"
 
 // Decision is one answered question, as recorded in the issue body.
@@ -122,10 +114,8 @@ func HasDecision(body, answerURL string) bool {
 	return answerURL != "" && strings.Contains(body, "([comment]("+answerURL+"))")
 }
 
-// AddDecision returns body with d added under its "## Decisions" heading,
-// which it creates if there's none. The heading goes in the visible part of
-// the body, above the first collapsed <details> section, and the rest of the
-// body is kept as it is.
+// AddDecision returns body with d added under its "## Decisions" heading. If there's none, it creates one in the
+// visible part of the body, above the first <details>.
 func AddDecision(body string, d Decision) string {
 	nl := "\n"
 	if strings.Contains(body, "\r\n") {

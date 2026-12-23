@@ -9,8 +9,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
-// JSONFileName is the file the ask_question tool writes the question to, in
-// GuestDir.
+// JSONFileName is the file the ask_question tool writes the question to, in GuestDir.
 const JSONFileName = "question.json"
 
 // Limits on the options of a question in JSONFileName.
@@ -27,9 +26,6 @@ const MaxSize = 8 << 10
 // ErrTooLarge is returned for a question file over MaxSize.
 var ErrTooLarge = fmt.Errorf("question is larger than %d bytes", MaxSize)
 
-// readUntrusted returns the content of the file an agent wrote at path, or
-// nil when there's none. It refuses a symlink or anything else that isn't a
-// regular file, a file over MaxSize and one that isn't UTF-8.
 func readUntrusted(path string) ([]byte, error) {
 	raw, err := untrusted.ReadFile(path, MaxSize)
 	if errors.Is(err, untrusted.ErrTooLarge) {
@@ -49,9 +45,8 @@ type Draft struct {
 	Recommendation int `json:"recommendation"`
 }
 
-// ReadJSON returns the question in dir, or nil when there's none. It refuses a
-// symlink or anything else that isn't a regular file, a file over MaxSize, and
-// one that isn't a single JSON object that passes Check.
+// ReadJSON returns the question in dir, or nil when there's none. It refuses anything that isn't a regular file, such as
+// a symlink, a file over MaxSize, and one that isn't a single JSON object that passes Check.
 func ReadJSON(dir string) (*Draft, error) {
 	raw, err := readUntrusted(filepath.Join(dir, JSONFileName))
 	if raw == nil || err != nil {
@@ -67,10 +62,7 @@ func ReadJSON(dir string) (*Draft, error) {
 	return &d, nil
 }
 
-// Check trims d's question and options, and rejects d unless it has a
-// question, MinOptions to MaxOptions options of one line each, and the number
-// of one of them as its recommendation. The host and the ask_question tool
-// check with the same rules.
+// Check trims d's question and options, and rejects d if it breaks a rule. The host and the tool share these rules.
 func (d *Draft) Check() error {
 	d.Question = strings.TrimSpace(d.Question)
 	if d.Question == "" {
@@ -110,8 +102,7 @@ func (d Draft) ContainsFunc(match func(string) bool) bool {
 	return false
 }
 
-// Sanitize returns d with every field sanitized, and an error when the
-// question or one of its options is left empty.
+// Sanitize returns d with every field sanitized, and an error when that leaves one empty.
 func (d Draft) Sanitize() (Draft, error) {
 	out := Draft{Question: untrusted.Sanitize(d.Question), Recommendation: d.Recommendation}
 	if out.Question == "" {

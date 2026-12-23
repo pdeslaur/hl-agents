@@ -33,8 +33,7 @@ var Tool = tool.Tool{
 	AlreadyCalled: "you already asked a question in this run",
 }
 
-// Instructions tell the agent when to ask a question. hl-agentd adds them to the agent's system prompt, so
-// prompts don't have to explain it. The tool's description says how it works.
+// Instructions tell the agent when to ask, in its system prompt. The tool's description says how it works.
 const Instructions = `You are working on a GitHub issue, and you can ask its maintainers one question about it with the ` + Name + ` tool.
 
 Ask only when you can't go on without a decision that's theirs to make, such as a choice between designs or a scope you'd otherwise guess at. Don't ask about something you can find out from the code, the issue or the tools you have. Ask one question only: say what you found, list the options and give your recommendation. Then stop working on the issue and end the session, without pushing or opening a pull request.

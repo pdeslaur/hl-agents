@@ -120,7 +120,6 @@ func TestReconcileCreateAndLabels(t *testing.T) {
 		t.Fatalf("managed label %q was not created", managed)
 	}
 
-	// Verify created issues have ONLY config labels + managed label (no default needs-human).
 	for _, iss := range gh.Issues() {
 		num := iss.Number
 		wantLabels := []string{"audit", managed}
@@ -147,7 +146,6 @@ func TestReconcileNoDefaultNeedsHuman(t *testing.T) {
 		Repo:     "o/r",
 		Identity: "auditor",
 		Path:     "pkg/a",
-		// No config labels set.
 	}, []reportfindings.Finding{{ID: "only-managed", Title: "Title", Body: "Body"}})
 	if err != nil {
 		t.Fatalf("Reconcile() err = %v", err)
@@ -166,7 +164,7 @@ func TestReconcileUnchangedIsNoOp(t *testing.T) {
 	managed := ManagedLabel("auditor", "pkg/a")
 	f := reportfindings.Finding{ID: "same-id", Title: "Unchanged title", Body: "Line 1\nLine 2"}
 	title, body := mustRender(t, f)
-	// Seed with CRLF to verify newline normalization does not cause false updates.
+	// GitHub can return CRLF, which isn't a change.
 	gh.AddIssue(githubtest.Issue{
 		Title:  title,
 		Body:   strings.ReplaceAll(body, "\n", "\r\n"),
@@ -228,7 +226,6 @@ func TestReconcileUpdatePreservesPersonLabels(t *testing.T) {
 	if iss.Title != wantTitle || iss.Body != wantBody {
 		t.Fatalf("issue not updated:\ntitle=%q want %q\nbody=%q want %q", iss.Title, wantTitle, iss.Body, wantBody)
 	}
-	// Person labels survived; stale managed label replaced; removed config label stays absent.
 	for _, want := range []string{"priority:p1", "triaged", managed} {
 		if !hasLabel(iss.Labels, want) {
 			t.Errorf("updated issue missing label %q; got %v", want, iss.Labels)
@@ -284,7 +281,6 @@ func TestReconcileSkipLabel(t *testing.T) {
 	managed := ManagedLabel("auditor", "pkg/a")
 	skip := SkipLabel("auditor")
 
-	// 1. Skipped issue whose finding changed -> must NOT update.
 	fChanged := reportfindings.Finding{ID: "skip-changed", Title: "Old", Body: "Old body"}
 	t1, b1 := mustRender(t, fChanged)
 	num1 := gh.AddIssue(githubtest.Issue{
@@ -293,7 +289,6 @@ func TestReconcileSkipLabel(t *testing.T) {
 		Labels: []string{managed, skip},
 	})
 
-	// 2. Skipped issue whose finding disappeared -> must NOT close.
 	fGone := reportfindings.Finding{ID: "skip-gone", Title: "Gone", Body: "Gone body"}
 	t2, b2 := mustRender(t, fGone)
 	num2 := gh.AddIssue(githubtest.Issue{
@@ -302,7 +297,6 @@ func TestReconcileSkipLabel(t *testing.T) {
 		Labels: []string{managed, skip},
 	})
 
-	// 3. Issue with config label "needs-human" (NOT skip:<identity>) -> MUST update.
 	fConfigLabel := reportfindings.Finding{ID: "needs-human-ok", Title: "Before", Body: "Before"}
 	t3, b3 := mustRender(t, fConfigLabel)
 	num3 := gh.AddIssue(githubtest.Issue{
@@ -346,7 +340,6 @@ func TestReconcileMaxOpenIssuesClosesBeforeCreates(t *testing.T) {
 	r := newReconciler(gh)
 
 	managed := ManagedLabel("auditor", "pkg/a")
-	// Seed 2 open issues: one will be closed, one stays open.
 	fKeep := reportfindings.Finding{ID: "keep", Title: "Keep", Body: "Keep body"}
 	t1, b1 := mustRender(t, fKeep)
 	gh.AddIssue(githubtest.Issue{Title: t1, Body: b1, Labels: []string{managed}})
@@ -355,7 +348,7 @@ func TestReconcileMaxOpenIssuesClosesBeforeCreates(t *testing.T) {
 	t2, b2 := mustRender(t, fClose)
 	closeNum := gh.AddIssue(githubtest.Issue{Title: t2, Body: b2, Labels: []string{managed}})
 
-	// MaxOpenIssues is 2. Closing close-me frees 1 slot, so new-1 is created and new-2 is capped.
+	// Closing close-me frees a slot for new-1, but not for new-2.
 	res, err := r.Reconcile(context.Background(), ReconcileOptions{
 		Token:         "tok-1",
 		Repo:          "o/r",
@@ -389,14 +382,12 @@ func TestReconcileIgnoresPRsAndNonFindingIssues(t *testing.T) {
 	f := reportfindings.Finding{ID: "pr-finding", Title: "PR", Body: "PR body"}
 	prTitle, prBody := mustRender(t, f)
 
-	// PR carrying the managed label and even a finding comment -> must be dropped.
 	prNum := gh.AddIssue(githubtest.Issue{
 		Title:         prTitle,
 		Body:          prBody,
 		Labels:        []string{managed},
 		IsPullRequest: true,
 	})
-	// Regular issue with managed label but no embedded finding -> must be ignored.
 	manualNum := gh.AddIssue(githubtest.Issue{
 		Title:  "Manual issue",
 		Body:   "Created by a human, no finding comment.",
@@ -428,8 +419,7 @@ func TestReconcilePagination(t *testing.T) {
 	r := newReconciler(gh)
 
 	managed := ManagedLabel("auditor", "pkg/a")
-	// Seed 105 items (100 on page 1 including 5 PRs, 5 on page 2) so ListOpenIssues
-	// must fetch page 2 even though page 1 yields fewer than 100 non-PR issues.
+	// With 5 pull requests, page 1 has fewer than 100 issues, but page 2 must still be read.
 	var latest []reportfindings.Finding
 	for i := range 100 {
 		f := reportfindings.Finding{
@@ -450,7 +440,6 @@ func TestReconcilePagination(t *testing.T) {
 		})
 	}
 
-	// ListOpen should see all 100 findings across 2 pages.
 	open, err := r.ListOpen(context.Background(), "tok-1", "o/r", "auditor", "pkg/a")
 	if err != nil {
 		t.Fatalf("ListOpen() err = %v", err)
@@ -459,7 +448,6 @@ func TestReconcilePagination(t *testing.T) {
 		t.Fatalf("len(open) = %d, want 100", len(open))
 	}
 
-	// Reconcile with the same 100 findings should be a complete no-op (no writes).
 	res, err := r.Reconcile(context.Background(), ReconcileOptions{
 		Token:    "tok-1",
 		Repo:     "o/r",

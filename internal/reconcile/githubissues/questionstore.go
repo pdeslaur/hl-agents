@@ -14,25 +14,21 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 )
 
-// Question is a question an agent asked on an issue, until it's answered,
-// withdrawn or the issue is closed.
+// Question is a question an agent asked on an issue, until it's answered, withdrawn or the issue is closed.
 type Question struct {
 	Agent string `json:"agent"`
 	Repo  string `json:"repo"`
 	Issue int    `json:"issue"`
-	// Nonce marks the question's comment, to find it again if hl-agentd
-	// stopped before it saved the comment's ID.
+	// Nonce finds the question's comment again if hl-agentd stopped before it saved the comment's ID.
 	Nonce string `json:"nonce"`
 	// Text is the sanitized question, kept until it's posted.
 	Text string `json:"text,omitempty"`
-	// Options are the sanitized options, if the question has any. They're
-	// kept once it's posted, to read "/answer N" as option N.
+	// Options are sanitized, and kept once the question is posted, to read "/answer N" as option N.
 	Options []string `json:"options,omitempty"`
 	// Recommendation is the number of the recommended option, from 1.
 	Recommendation int       `json:"recommendation,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
-	// FailedPosts counts the attempts to post the question that failed.
-	FailedPosts int `json:"failedPosts,omitempty"`
+	FailedPosts    int       `json:"failedPosts,omitempty"`
 
 	// CommentID is the question's comment, 0 until it's posted.
 	CommentID  int64     `json:"commentId,omitempty"`
@@ -78,8 +74,7 @@ func OpenQuestions(path string) (*QuestionStore, error) {
 	return s, nil
 }
 
-// Add saves q unless its issue already has a question, and reports whether it
-// did.
+// Add saves q unless its issue already has a question, and reports whether it did.
 func (s *QuestionStore) Add(q Question) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

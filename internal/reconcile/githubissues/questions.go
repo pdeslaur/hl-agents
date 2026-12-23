@@ -16,18 +16,15 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// maxFailedPosts is how many times posting a question can fail before it's
-// dropped, so the issue isn't paused for good.
+// maxFailedPosts is when a question is dropped, so the issue isn't paused for good.
 const maxFailedPosts = 3
 
-// Questions makes the Sources of all agents, and posts the questions of their runs. Share one, because Store keeps
-// the questions of every agent in one file.
+// Questions makes the Sources of all agents and posts their runs' questions. Share one, because Store is one file.
 type Questions struct {
 	Store *QuestionStore
 	// Auth mints the questionIdentity tokens. They never leave the host.
-	Auth   githubauth.Minter
-	Client *github.Client
-	// StateDir is the fleet's state directory.
+	Auth     githubauth.Minter
+	Client   *github.Client
 	StateDir string
 	// ToolBinary serves the question tool in the microVM.
 	ToolBinary string
@@ -74,8 +71,7 @@ func (qs *Questions) token(ctx context.Context, agent fleet.Agent, repo string) 
 	return tok, nil
 }
 
-// ask saves the question on repo's issue and posts it. The issue is the one
-// the run was started for: nothing the agent writes chooses it.
+// ask posts on the issue the run was started for: nothing the agent writes chooses it.
 func (qs *Questions) ask(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue int, raw askquestion.Draft, guestToken string) error {
 	if raw.ContainsFunc(func(text string) bool { return untrusted.HasGuestToken(text, guestToken) }) {
 		return errors.New("the question contains the run's GitHub token")
@@ -108,9 +104,7 @@ func (qs *Questions) ask(ctx context.Context, agentName string, agent fleet.Agen
 	return qs.post(ctx, agent, q)
 }
 
-// post posts q's comment, unless an earlier attempt that hl-agentd didn't
-// see the end of already did. A failure is kept for the next sweep to retry,
-// until maxFailedPosts.
+// post keeps a question it couldn't post for the next sweep to retry, until maxFailedPosts.
 func (qs *Questions) post(ctx context.Context, agent fleet.Agent, q Question) error {
 	log := clog.FromContext(ctx)
 	err := qs.tryPost(ctx, agent, &q)
@@ -162,10 +156,7 @@ func (qs *Questions) tryPost(ctx context.Context, agent fleet.Agent, q *Question
 	return nil
 }
 
-// sweep looks at agentName's open questions. It retries posts that
-// failed, drops the questions whose issue is closed or whose comment is
-// deleted, and records answers. It returns the labels of the issues answered,
-// by repository.
+// sweep returns the issues whose answers it recorded, keyed by repository and run label.
 func (qs *Questions) sweep(ctx context.Context, agentName string, agent fleet.Agent) map[string]bool {
 	answered := map[string]bool{}
 	for _, q := range qs.Store.List(agentName) {
@@ -217,8 +208,7 @@ func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet
 	}
 	answer, _ := ParseAnswer(c.Body)
 
-	// A body that has the answer already was updated by a sweep that stopped
-	// before it saw the end.
+	// An earlier sweep may have updated the body and stopped after.
 	if !HasDecision(iss.Body, c.HTMLURL) {
 		body := AddDecision(iss.Body, Decision{
 			// The comment as it reads now, in case someone edited it.
@@ -232,8 +222,7 @@ func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet
 			return false, err
 		}
 	}
-	// The issue gets a fresh set of dailyAttempts for the run that follows
-	// the answer. dailyCap and usageLimit still apply to it.
+	// The run that follows the answer gets fresh dailyAttempts. dailyCap and usageLimit still apply to it.
 	if err := qs.ResetAttempts(agentName, q.Repo, reconcile.IssueRunLabel(q.Issue)); err != nil {
 		return false, err
 	}
@@ -244,8 +233,6 @@ func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet
 	return true, nil
 }
 
-// isOpen reports whether agentName has an open question on repo's
-// issue with this label.
 func (qs *Questions) isOpen(ctx context.Context, agentName, repo, label string) bool {
 	for _, q := range qs.Store.List(agentName) {
 		if q.Repo == repo && reconcile.IssueRunLabel(q.Issue) == label {
