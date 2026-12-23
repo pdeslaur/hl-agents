@@ -1,0 +1,262 @@
+package githubreviews
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+)
+
+// retryInterval is how long After waits before it tries again to end a check.
+const retryInterval = 5 * time.Second
+
+// Reviews makes the Sources of all agents, and the checks of their runs.
+type Reviews struct {
+	// StateDir is the fleet's state directory. Reviews need one.
+	StateDir string
+	// Auth mints the tokens that write the checks. They never leave the host.
+	Auth   githubauth.Minter
+	Client *github.Client
+	// CheckApp is as in Source.
+	CheckApp string
+	// Now is time.Now when nil.
+	Now func() time.Time
+}
+
+// ReviewsRoot returns the folder that holds each run's review folder.
+func ReviewsRoot(stateDir string) string {
+	return filepath.Join(stateDir, "reviews")
+}
+
+// Source returns a Source whose runs show their review as the check checkName, written with a token of identity.
+func (rs *Reviews) Source(selector reconcile.PRSelector, identity, checkName string) *Source {
+	return &Source{
+		Selector:  selector,
+		CheckName: checkName,
+		CheckApp:  rs.CheckApp,
+		Client:    rs.Client,
+		hooks: func(repo string, pr *reconcile.PullRequest) reconcile.Hooks {
+			return &review{reviews: rs, repo: repo, saved: savedReview{
+				Identity:  identity,
+				CheckName: checkName,
+				Commit:    pr.HeadSHA,
+				PR:        pr.Number,
+			}}
+		},
+	}
+}
+
+// Restore returns the Hooks of the review in state, which its State was saved to, or nil when state has none.
+func (rs *Reviews) Restore(repo string, state json.RawMessage) (reconcile.Hooks, error) {
+	var saved reviewState
+	if err := json.Unmarshal(state, &saved); err != nil {
+		return nil, err
+	}
+	if saved.Review == nil {
+		return nil, nil
+	}
+	return &review{reviews: rs, repo: repo, saved: *saved.Review, mayHaveCheck: true}, nil
+}
+
+// review is the reconcile.Hooks of one run.
+type review struct {
+	reviews *Reviews
+	repo    string
+	saved   savedReview
+	// mayHaveCheck is set when the run can have a check even if CheckID is zero.
+	mayHaveCheck bool
+}
+
+type reviewState struct {
+	Review *savedReview `json:"review,omitempty"`
+}
+
+// savedReview has all it takes to end the check, because the agent can be gone from the config after a restart.
+type savedReview struct {
+	Identity  string `json:"identity"`
+	CheckName string `json:"checkName"`
+	// CheckID is zero until the check is started.
+	CheckID int64  `json:"checkId,omitempty"`
+	Commit  string `json:"commit"`
+	PR      int    `json:"pr"`
+	// Dir is the run's review folder, empty until Before.
+	Dir string `json:"dir,omitempty"`
+}
+
+func (r *review) State() any {
+	saved := r.saved
+	return reviewState{Review: &saved}
+}
+
+// Before creates the review folder, then starts the check.
+func (r *review) Before(ctx context.Context) (reconcile.Extras, error) {
+	dir, err := r.openDir()
+	if err != nil {
+		return reconcile.Extras{}, fmt.Errorf("create review folder: %w", err)
+	}
+	if err := r.startCheck(ctx); err != nil {
+		_ = os.RemoveAll(dir)
+		return reconcile.Extras{}, fmt.Errorf("start review check: %w", err)
+	}
+	r.saved.Dir = dir
+	return reconcile.Extras{
+		Folders: []reconcile.Folder{{Name: "review folder", HostPath: dir, GuestPath: GuestDir}},
+		Env:     map[string]string{EnvVar: GuestFile},
+	}, nil
+}
+
+func (r *review) openDir() (string, error) {
+	if r.reviews.StateDir == "" {
+		return "", errors.New("the fleet has no state directory")
+	}
+	root := ReviewsRoot(r.reviews.StateDir)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, runLabel(r.saved.PR, r.saved.Commit)+"-")
+}
+
+// startCheck takes over the check that an earlier run left in progress, or creates one.
+func (r *review) startCheck(ctx context.Context) error {
+	token, err := r.token(ctx)
+	if err != nil {
+		return err
+	}
+	check, err := r.findCheck(ctx, token)
+	if err != nil {
+		return err
+	}
+	if check == nil {
+		// GitHub can create the check and still answer with an error.
+		r.mayHaveCheck = true
+		created, err := r.reviews.Client.CreateCheckRun(ctx, token, r.repo, r.saved.Commit, github.CheckRunRequest{
+			Name:   r.saved.CheckName,
+			Status: StatusInProgress,
+		})
+		if err != nil {
+			return err
+		}
+		check = &created
+	}
+	r.saved.CheckID = check.ID
+	return nil
+}
+
+func (r *review) token(ctx context.Context) (string, error) {
+	if r.reviews.Auth == nil {
+		return "", errors.New("SPIRE GitHub auth is not configured")
+	}
+	token, err := r.reviews.Auth.Token(ctx, r.repo, r.saved.Identity)
+	if err != nil {
+		return "", fmt.Errorf("mint token of %q: %w", r.saved.Identity, err)
+	}
+	return token, nil
+}
+
+// findCheck returns the run's check. While its ID isn't known, that's the one in progress with its name, or nil.
+func (r *review) findCheck(ctx context.Context, token string) (*github.CheckRun, error) {
+	checks, err := r.reviews.Client.ListCheckRuns(ctx, token, r.repo, r.saved.Commit)
+	if err != nil {
+		return nil, err
+	}
+	app := cmp.Or(r.reviews.CheckApp, DefaultCheckApp)
+	for _, check := range checks {
+		if r.saved.CheckID != 0 {
+			if check.ID == r.saved.CheckID {
+				return &check, nil
+			}
+		} else if check.App == app && check.Name == r.saved.CheckName && check.Status == StatusInProgress {
+			return &check, nil
+		}
+	}
+	if r.saved.CheckID != 0 {
+		return nil, fmt.Errorf("commit %s has no check run %d", r.saved.Commit, r.saved.CheckID)
+	}
+	return nil, nil
+}
+
+// After ends the check that Before started, and tries again until ctx is done.
+func (r *review) After(ctx context.Context, end reconcile.End) {
+	if r.saved.CheckID == 0 && !r.mayHaveCheck {
+		return
+	}
+	log := clog.FromContext(ctx).With("repo", r.repo, "pr", r.saved.PR, "commit", r.saved.Commit, "check", r.saved.CheckName)
+	for {
+		err := r.endCheck(ctx, end)
+		if err == nil {
+			return
+		}
+		log.Warn("end review check failed", "err", err)
+		select {
+		case <-ctx.Done():
+			log.Error("review check is still in progress, giving up")
+			return
+		case <-time.After(retryInterval):
+		}
+	}
+}
+
+// endCheck leaves a completed check alone: it has the result of an earlier call.
+func (r *review) endCheck(ctx context.Context, end reconcile.End) error {
+	token, err := r.token(ctx)
+	if err != nil {
+		return err
+	}
+	check, err := r.findCheck(ctx, token)
+	if err != nil || check == nil || check.Status == StatusCompleted {
+		return err
+	}
+	_, err = Publish(ctx, r.reviews.Client, PublishOptions{
+		Token:      token,
+		Repo:       r.repo,
+		Name:       r.saved.CheckName,
+		CheckRunID: check.ID,
+		Check:      r.result(ctx, token, end),
+		Now:        r.reviews.Now,
+	})
+	return err
+}
+
+func (r *review) result(ctx context.Context, token string, end reconcile.End) Check {
+	if end.Result != reconcile.Succeeded {
+		return unfinishedCheck(end)
+	}
+	res, readErr := ReadFile(r.saved.Dir, end.GuestToken)
+	var changed ChangedLines
+	if res != nil && len(res.Findings) > 0 {
+		var err error
+		if changed, err = ListChangedLines(ctx, r.reviews.Client, token, r.repo, r.saved.PR); err != nil {
+			clog.FromContext(ctx).Warn("publishing review without annotations", "repo", r.repo, "pr", r.saved.PR, "err", err)
+		}
+	}
+	return BuildCheck(res, readErr, changed)
+}
+
+// unfinishedCheck returns the check of a run that didn't succeed.
+func unfinishedCheck(end reconcile.End) Check {
+	var reason string
+	switch {
+	case end.Result == reconcile.NotStarted:
+		reason = "The review agent never started."
+	case end.TimedOut:
+		reason = "The review agent ran out of time."
+	case end.ExitCode != 0:
+		reason = fmt.Sprintf("The review agent failed with exit code %d.", end.ExitCode)
+	default:
+		reason = "The review was interrupted."
+	}
+	return Check{
+		Conclusion: ConclusionNeutral,
+		Output:     github.CheckOutput{Title: "Review did not finish", Summary: reason},
+	}
+}

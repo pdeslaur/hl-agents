@@ -134,6 +134,7 @@ func TestHooksAfterRun(t *testing.T) {
 		{name: "success", want: reconcile.Succeeded, wantStatus: "succeeded"},
 		{name: "failure", result: runner.RunResult{ExitCode: 3}, want: reconcile.Failed, wantExit: 3, wantStatus: "failed"},
 		{name: "error", runErr: errors.New("timed out"), want: reconcile.Failed, wantStatus: "failed"},
+		{name: "time limit", result: runner.RunResult{ExitCode: 1, TimedOut: true}, want: reconcile.Failed, wantExit: 1, wantStatus: "failed"},
 		{name: "closed session", result: runner.RunResult{Closed: true, ExitCode: 1}, want: reconcile.Succeeded, wantExit: 1, wantStatus: "succeeded"},
 		{name: "work done", worked: true, result: runner.RunResult{ExitCode: 1}, want: reconcile.Succeeded, wantExit: 1, wantStatus: "succeeded"},
 		{name: "work done but not started", worked: true, runErr: runner.ErrNotStarted, want: reconcile.NotStarted, wantStatus: "failed"},
@@ -167,7 +168,7 @@ func TestHooksAfterRun(t *testing.T) {
 			if rec.Status != tt.wantStatus {
 				t.Errorf("status = %s, want %s", rec.Status, tt.wantStatus)
 			}
-			want := reconcile.End{Result: tt.want, GuestToken: "tok", ExitCode: tt.wantExit}
+			want := reconcile.End{Result: tt.want, GuestToken: "tok", ExitCode: tt.wantExit, TimedOut: tt.result.TimedOut}
 			if tt.mintErr != nil {
 				want.GuestToken = ""
 			}

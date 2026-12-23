@@ -143,21 +143,24 @@ func TestReadFile(t *testing.T) {
 	t.Run("token in file refused", func(t *testing.T) {
 		const secret = "ghs_superSecretToken12345"
 		cases := map[string]string{
-			"in body":         fmt.Sprintf(`{"findings": [{"title": "Leak", "body": "token is %s"}]}`, secret),
-			"in title":        fmt.Sprintf(`{"findings": [{"title": "Leak %s", "body": "details"}]}`, secret),
-			"in summary":      fmt.Sprintf(`{"summary": "using %s", "findings": []}`, secret),
-			"in path":         fmt.Sprintf(`{"findings": [{"title": "t", "body": "b", "path": "a/%s/b.go"}]}`, secret),
-			"in invalid json": fmt.Sprintf(`not json %s`, secret),
-			"json escaped":    `{"findings": [{"title": "Leak", "body": "\u0067hs_superSecretToken12345"}]}`,
+			"in body":                 fmt.Sprintf(`{"findings": [{"title": "Leak", "body": "token is %s"}]}`, secret),
+			"in title":                fmt.Sprintf(`{"findings": [{"title": "Leak %s", "body": "details"}]}`, secret),
+			"in summary":              fmt.Sprintf(`{"summary": "using %s", "findings": []}`, secret),
+			"in path":                 fmt.Sprintf(`{"findings": [{"title": "t", "body": "b", "path": "a/%s/b.go"}]}`, secret),
+			"in invalid json":         fmt.Sprintf(`not json %s`, secret),
+			"json escaped":            `{"findings": [{"title": "Leak", "body": "\u0067hs_superSecretToken12345"}]}`,
+			"control character in it": `{"findings": [{"title": "Leak", "body": "ghs_superSecret\u0000Token12345"}]}`,
 		}
 		for name, raw := range cases {
 			t.Run(name, func(t *testing.T) {
-				got, err := ReadFile(writeReviewFile(t, []byte(raw)), secret)
-				if !errors.Is(err, ErrContainsSecret) || got != nil {
-					t.Fatalf("ReadFile() = %+v, %v, want nil, ErrContainsSecret", got, err)
-				}
-				if strings.Contains(err.Error(), secret) {
-					t.Fatalf("error repeated the secret: %v", err)
+				for _, known := range []string{secret, ""} {
+					got, err := ReadFile(writeReviewFile(t, []byte(raw)), known)
+					if !errors.Is(err, ErrContainsSecret) || got != nil {
+						t.Fatalf("ReadFile() with secret %q = %+v, %v, want nil, ErrContainsSecret", known, got, err)
+					}
+					if strings.Contains(err.Error(), secret) {
+						t.Fatalf("error repeated the secret: %v", err)
+					}
 				}
 			})
 		}

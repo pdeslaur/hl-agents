@@ -91,14 +91,14 @@ func TestPublish(t *testing.T) {
 			]
 		}`))
 
-		cr, chk, err := Publish(context.Background(), gh, PublishOptions{
+		res, readErr := ReadFile(dir, "guest-tok")
+		chk := BuildCheck(res, readErr, changed)
+		cr, err := Publish(context.Background(), gh, PublishOptions{
 			Token:   "host-tok",
 			Repo:    "org/repo",
 			Name:    "reviewer",
 			HeadSHA: "deadbeef",
-			Dir:     dir,
-			Secret:  "guest-tok",
-			Changed: changed,
+			Check:   chk,
 			Now:     func() time.Time { return fixedTime },
 		})
 		if err != nil {
@@ -132,14 +132,14 @@ func TestPublish(t *testing.T) {
 
 		dir := writeReviewFile(t, []byte(`{"findings": [{"title": "t", "body": "leaked `+secret+`"}]}`))
 
-		cr, chk, err := Publish(context.Background(), gh, PublishOptions{
+		res, readErr := ReadFile(dir, secret)
+		chk := BuildCheck(res, readErr, changed)
+		cr, err := Publish(context.Background(), gh, PublishOptions{
 			Token:      "host-tok",
 			Repo:       "org/repo",
 			Name:       "reviewer",
 			CheckRunID: 77,
-			Dir:        dir,
-			Secret:     secret,
-			Changed:    changed,
+			Check:      chk,
 			Now:        func() time.Time { return fixedTime },
 		})
 		if err != nil {
