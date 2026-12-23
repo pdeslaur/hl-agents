@@ -25,9 +25,13 @@ const ciStartDelay = 2 * time.Minute
 const shortSHALen = 12
 
 // Source implements reconcile.Source with the open non-fork pull requests whose latest commit passed CI and has
-// no completed review.
+// no completed review. While it looks for one, it publishes a skipped check on those that ExcludeLabels or Paths leave
+// out.
 type Source struct {
 	Selector reconcile.PRSelector
+	// Paths, when it has any, restricts reviews to pull requests that change a file in one of them. They're patterns as
+	// in reconcile.MatchesPath.
+	Paths []string
 	// CheckName is the name of the check that reviews are published as. It's required.
 	CheckName string
 	// CheckApp is the slug of the GitHub App that publishes the check, DefaultCheckApp when it's empty. A check
@@ -41,6 +45,8 @@ type Source struct {
 	unpublished func(repo, commit string) bool
 	// publish tries again to publish those results. It's nil when unpublished is.
 	publish func(ctx context.Context)
+	// publishSkipped creates a skipped check on commit. Without it, pull requests are passed over silently.
+	publishSkipped func(ctx context.Context, repo, commit string, output github.CheckOutput) error
 }
 
 // Next returns the oldest pull request to review in the first of repos that has one, or nil when there's none.
@@ -88,8 +94,11 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 	if err != nil {
 		return nil, err
 	}
+	// Excluded pull requests that pass the other filters get a check too.
+	selector := s.Selector
+	selector.ExcludeLabels = nil
 	for _, listed := range prs {
-		if !s.Selector.Selects(repo, listed) {
+		if !selector.Selects(repo, listed) {
 			continue
 		}
 		// The branch can have moved since the list, so everything below uses this response.
@@ -97,10 +106,23 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 		if err != nil {
 			return nil, err
 		}
-		if !s.Selector.Selects(repo, pr) || !mergeable(pr) {
+		if !selector.Selects(repo, pr) {
 			continue
 		}
 		if s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
+			continue
+		}
+		skipped, err := s.skippedOutput(ctx, token, repo, pr)
+		if err != nil {
+			return nil, err
+		}
+		if skipped != nil {
+			if err := s.showSkipped(ctx, token, repo, pr.Head.SHA, *skipped); err != nil {
+				clog.FromContext(ctx).Warn("publish skipped review check failed", "repo", repo, "pr", pr.Number, "commit", pr.Head.SHA, "err", err)
+			}
+			continue
+		}
+		if !mergeable(pr) {
 			continue
 		}
 		label := runLabel(pr.Number, pr.Head.SHA)
@@ -140,6 +162,59 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 	return nil, nil
 }
 
+// skippedOutput returns why pr isn't reviewed whatever its CI does, or nil when it can be.
+func (s *Source) skippedOutput(ctx context.Context, token, repo string, pr github.PullRequest) (*github.CheckOutput, error) {
+	if label := s.Selector.ExcludedBy(pr); label != "" {
+		return &github.CheckOutput{
+			Title:   fmt.Sprintf("Skipped because of the label %q", label),
+			Summary: fmt.Sprintf("Pull requests with the label %q aren't reviewed. Remove it to get a review.", label),
+		}, nil
+	}
+	if len(s.Paths) == 0 {
+		return nil, nil
+	}
+	files, err := s.Client.ListPullRequestFiles(ctx, token, repo, pr.Number)
+	if err != nil {
+		return nil, err
+	}
+	// GitHub leaves out the files over its limit, and one of those can match.
+	if len(files) >= github.MaxPullRequestFiles {
+		return nil, nil
+	}
+	for _, f := range files {
+		for _, p := range []string{f.Path, f.PreviousPath} {
+			if p == "" {
+				continue
+			}
+			if ok, err := reconcile.MatchesPath(s.Paths, p); ok || err != nil {
+				return nil, err
+			}
+		}
+	}
+	return &github.CheckOutput{
+		Title:   "Skipped because no reviewed path changed",
+		Summary: fmt.Sprintf("Only pull requests that change one of these paths are reviewed: %s", strings.Join(s.Paths, ", ")),
+	}, nil
+}
+
+// showSkipped publishes a skipped check, unless the commit already has a check of the review.
+func (s *Source) showSkipped(ctx context.Context, token, repo, commit string, output github.CheckOutput) error {
+	if s.publishSkipped == nil {
+		return nil
+	}
+	runs, err := s.Client.ListCheckRuns(ctx, token, repo, commit)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		// A checksIdentity of the wrong app would otherwise add a skipped check at every poll.
+		if run.Name == s.CheckName && (run.App == cmp.Or(s.CheckApp, DefaultCheckApp) || run.Conclusion == ConclusionSkipped) {
+			return nil
+		}
+	}
+	return s.publishSkipped(ctx, repo, commit, output)
+}
+
 // runLabel has the commit, so that dailyAttempts counts per commit and not per pull request.
 func runLabel(number int, sha string) string {
 	return fmt.Sprintf("%s-%s", reconcile.PRRunLabel(number), sha[:min(len(sha), shortSHALen)])
@@ -151,7 +226,8 @@ func mergeable(pr github.PullRequest) bool {
 		!strings.EqualFold(pr.MergeableState, "unknown") && !strings.EqualFold(pr.MergeableState, "dirty")
 }
 
-// needsReview reports whether CI passed on pr's latest commit and no review of it is completed.
+// needsReview reports whether CI passed on pr's latest commit and no review of it is completed. A skipped
+// check isn't a review.
 func (s *Source) needsReview(ctx context.Context, token, repo string, pr github.PullRequest) (bool, error) {
 	checkApp := cmp.Or(s.CheckApp, DefaultCheckApp)
 
@@ -188,7 +264,7 @@ func (s *Source) needsReview(ctx context.Context, token, repo string, pr github.
 	for _, run := range runs {
 		if run.App == checkApp && run.Name == s.CheckName {
 			// The dispatcher doesn't poll while the agent runs, so an unfinished review was abandoned.
-			if run.Status == StatusCompleted {
+			if run.Status == StatusCompleted && run.Conclusion != ConclusionSkipped {
 				return false, nil
 			}
 			continue
@@ -205,7 +281,7 @@ func passed(status, conclusion string) bool {
 		return false
 	}
 	switch conclusion {
-	case ConclusionSuccess, ConclusionNeutral, "skipped":
+	case ConclusionSuccess, ConclusionNeutral, ConclusionSkipped:
 		return true
 	default:
 		return false

@@ -79,12 +79,16 @@ import "github.com/pdeslaur/hl/schema"
 	branchPrefix?: string & != ""
 	// Optional required label (case-insensitive).
 	label?: string & != ""
-	// Skip PRs carrying any of these labels (case-insensitive).
+	// Skip PRs carrying any of these labels (case-insensitive). They get a
+	// skipped check.
 	excludeLabels?: [...(string & != "")]
 	// Optional GitHub username allowlist on the PR author (case-insensitive).
 	authors?: [...(string & != "")]
 	// Skip PRs that have one or more assignees.
 	skipAssigned: *true | bool
+	// Only review PRs that change a file in these paths, with the same patterns
+	// as githubPaths. Others get a skipped check.
+	paths?: [...(string & != "")]
 	// Optional name of the check that shows the review, "hl-agents/<agent>" by
 	// default. Agents that review the same repo need different names.
 	checkName?: string & != ""

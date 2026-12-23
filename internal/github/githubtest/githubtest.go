@@ -106,8 +106,10 @@ type CheckSuite struct {
 
 // File is a file that a pull request changes.
 type File struct {
-	Path  string
-	Patch string
+	Path string
+	// PreviousPath is empty unless the file was renamed.
+	PreviousPath string
+	Patch        string
 }
 
 // CheckRun is a check run on a commit.
@@ -515,7 +517,7 @@ func (g *GitHub) listFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	var out []object
 	for _, f := range pr.Files {
-		out = append(out, object{"filename": f.Path, "patch": f.Patch})
+		out = append(out, object{"filename": f.Path, "previous_filename": f.PreviousPath, "patch": f.Patch})
 	}
 	replyPage(w, r, out)
 }

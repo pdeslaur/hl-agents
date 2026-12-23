@@ -171,9 +171,20 @@ agents: "reviewer": {
 | `excludeLabels` | list of strings, not empty | None | Skip pull requests with any of these labels |
 | `authors` | list of strings, not empty | None | Only pick pull requests opened by one of these GitHub users |
 | `skipAssigned` | bool | `true` | Skip pull requests that have an assignee |
+| `paths` | list of strings, not empty | None | Only pick pull requests that change a file in one of these paths, such as `"internal/*"` |
 | `checkName` | string, not empty | `"hl-agents/<agent>"` | The name of the check. Agents that review the same repository need different names. |
 
-`label`, `excludeLabels` and `authors` ignore case. An empty list has no effect. A pull request that these fields skip gets no check.
+`label`, `excludeLabels` and `authors` ignore case. An empty list has no effect.
+
+**`paths` takes the same [patterns]({{< relref "/reconcilers/repository-paths#what-it-picks" >}}) as `githubPaths`, and also matches files.** A pull request matches when a file that it changes, or any folder that the file is in, matches one of them. A renamed file counts with its old and its new path. A pull request that changes 3,000 files or more always matches, because GitHub doesn't list the rest.
+
+### When the check is skipped
+
+A pull request that isn't reviewed because of `excludeLabels` or `paths` gets a `skipped` check that says why, without starting a microVM. It doesn't wait for CI. A pull request that another field leaves out, or that comes from a fork, gets no check.
+
+**A skipped check isn't a review.** When you remove the excluded label, the same commit is reviewed. A commit that already has a check named `checkName` doesn't get a skipped one, so a published review stays.
+
+**A sweep stops at the first pull request to review.** Later pull requests get their skipped check at a later sweep.
 
 ### Which commit is reviewed
 
@@ -182,7 +193,7 @@ A sweep checks `repos` in order, and picks the oldest pull request that matches 
 - can merge into its base without conflicts
 - passed all its other checks. Skipped and neutral ones count as passed, and checks of other reviewers count too, but commit statuses aren't read.
 - has had two minutes for CI to start, since the push and since the last update of the pull request
-- has no completed check named `checkName`
+- has no completed check named `checkName`, other than a skipped one
 
 **Each commit is reviewed once.** A review that ends without a result counts too, so push a commit to get another one. [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) counts per commit.
 
@@ -192,7 +203,7 @@ A sweep checks `repos` in order, and picks the oldest pull request that matches 
 
 ### What the check shows
 
-The check is in progress while the agent runs, and ends with the run:
+The check of a review is in progress while the agent runs, and ends with the run:
 
 | Conclusion | When |
 |---|---|

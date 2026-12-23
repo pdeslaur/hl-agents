@@ -62,12 +62,20 @@ func (s PRSelector) Selects(repo string, pr github.PullRequest) bool {
 	if s.Label != "" && !containsFold(pr.Labels, s.Label) {
 		return false
 	}
-	for _, l := range s.ExcludeLabels {
-		if containsFold(pr.Labels, l) {
-			return false
-		}
+	if s.ExcludedBy(pr) != "" {
+		return false
 	}
 	return len(s.Authors) == 0 || containsFold(s.Authors, pr.Author)
+}
+
+// ExcludedBy returns the first of ExcludeLabels that pr has, or "" when it has none.
+func (s PRSelector) ExcludedBy(pr github.PullRequest) string {
+	for _, l := range s.ExcludeLabels {
+		if containsFold(pr.Labels, l) {
+			return l
+		}
+	}
+	return ""
 }
 
 func containsFold(list []string, want string) bool {

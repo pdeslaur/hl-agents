@@ -297,14 +297,14 @@ func TestSourceFromTrigger(t *testing.T) {
 
 	agent.Trigger.GitHubReviews = &fleet.GitHubReviewsTrigger{
 		BranchPrefix: "agent/", Label: "review", ExcludeLabels: []string{"skip-review"}, Authors: []string{"alice"},
-		SkipAssigned: new(false), CheckName: "review",
+		SkipAssigned: new(false), Paths: []string{"cmd/*"}, CheckName: "review",
 	}
 	if src, err = rs.Source("reviewer", agent); err != nil {
 		t.Fatal(err)
 	}
 	want := reconcile.PRSelector{BranchPrefix: "agent/", Label: "review", ExcludeLabels: []string{"skip-review"}, Authors: []string{"alice"}}
-	if src.CheckName != "review" || !reflect.DeepEqual(src.Selector, want) {
-		t.Errorf("Source() has check %q and selector %+v, want review and %+v", src.CheckName, src.Selector, want)
+	if src.CheckName != "review" || !reflect.DeepEqual(src.Selector, want) || !slices.Equal(src.Paths, []string{"cmd/*"}) {
+		t.Errorf("Source() has check %q, selector %+v and paths %q, want review, %+v and cmd/*", src.CheckName, src.Selector, src.Paths, want)
 	}
 }
 

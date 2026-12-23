@@ -576,6 +576,16 @@ func TestRenderChecksTrigger(t *testing.T) {
 	}
 }
 
+func TestCheckRefusesInvalidReviewPath(t *testing.T) {
+	a := Agent{
+		CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Prompt: "Review",
+		ChecksIdentity: "checks", Trigger: &Trigger{GitHubReviews: &GitHubReviewsTrigger{Paths: []string{"internal/["}}},
+	}
+	if err := a.Check("a"); err == nil || !strings.Contains(err.Error(), "githubReviews trigger invalid pattern") {
+		t.Errorf("Check() err = %v, want one about the invalid pattern", err)
+	}
+}
+
 func TestRenderChecksSources(t *testing.T) {
 	for name, tc := range map[string]struct {
 		sources *Sources
@@ -785,9 +795,10 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 		"PRs excludeLabels":         {"trigger", `{githubPRs: {excludeLabels: [""]}}`, "githubPRs trigger excludeLabels "},
 		"PRs authors":               {"trigger", `{githubPRs: {authors: [""]}}`, "githubPRs trigger authors "},
 		"PRs reviewers":             {"trigger", `{githubPRs: {reviewers: [""]}}`, "githubPRs trigger reviewers "},
-		"reviews filters":           {"trigger", `{githubReviews: {excludeLabels: ["a"], authors: ["b"], checkName: "review"}}`, ""},
+		"reviews filters":           {"trigger", `{githubReviews: {excludeLabels: ["a"], authors: ["b"], paths: ["internal/*"], checkName: "review"}}`, ""},
 		"reviews excludeLabels":     {"trigger", `{githubReviews: {excludeLabels: [""]}}`, "githubReviews trigger excludeLabels "},
 		"reviews authors":           {"trigger", `{githubReviews: {authors: [""]}}`, "githubReviews trigger authors "},
+		"reviews paths":             {"trigger", `{githubReviews: {paths: [""]}}`, "githubReviews trigger contains an empty path pattern"},
 		"issues.labels":             {"issues.labels", `["a"]`, ""},
 		"empty issues.labels":       {"issues.labels", `["a", ""]`, "issues.labels "},
 	} {
