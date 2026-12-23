@@ -295,6 +295,7 @@ func TestRenderReportsFirstInvalidSetting(t *testing.T) {
 		STSIdentity:      "agents",
 		QuestionIdentity: "agents",
 		IssuesIdentity:   "agents",
+		ChecksIdentity:   "agents",
 		Trigger:          &Trigger{},
 		Skills:           map[string]map[string]string{"issue": {}},
 		Memory:           "128m",
@@ -308,7 +309,8 @@ func TestRenderReportsFirstInvalidSetting(t *testing.T) {
 		{`agent "a" invalid prompt template: template: prompt:1: unclosed action`, func() { a.Prompt = "" }},
 		{`agent "a": questionIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.QuestionIdentity = "" }},
 		{`agent "a": issuesIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.IssuesIdentity = "" }},
-		{`agent "a": trigger must set one of githubIssues, githubPaths, or githubPRs`, func() { a.Trigger = nil }},
+		{`agent "a": checksIdentity must differ from stsIdentity, whose token the microVM gets`, func() { a.ChecksIdentity = "" }},
+		{`agent "a": trigger must set one of githubIssues, githubPaths, githubPRs, or githubReviews`, func() { a.Trigger = nil }},
 		{`agent "a": clis must have at least one entry`, func() { a.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}} }},
 		{`agent "a": skill "issue" has no SKILL.md`, func() { a.Skills = nil }},
 		{`agent "a": memory "128m" is less than 256m`, func() { a.Memory = "" }},
@@ -375,6 +377,37 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tc.agent.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}
 			tc.agent.Prompt = "Audit {{.Data.Path}}"
+			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenderChecksChecksIdentity(t *testing.T) {
+	reviews := &Trigger{GitHubReviews: &GitHubReviewsTrigger{}}
+	for name, tc := range map[string]struct {
+		agent Agent
+		want  string
+	}{
+		"missing":             {Agent{STSIdentity: "reviewer", Trigger: reviews}, "githubReviews trigger needs checksIdentity"},
+		"same as stsIdentity": {Agent{STSIdentity: "reviewer", ChecksIdentity: "reviewer", Trigger: reviews}, "must differ from stsIdentity"},
+		"without a trigger":   {Agent{STSIdentity: "reviewer", ChecksIdentity: "checks"}, "checksIdentity needs a githubReviews trigger"},
+		"with issues trigger": {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubIssues: &GitHubIssuesTrigger{}}}, "checksIdentity needs a githubReviews trigger"},
+		"with PRs trigger":    {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubPRs: &GitHubPRsTrigger{}}}, "checksIdentity needs a githubReviews trigger"},
+		"with paths trigger":  {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"."}}}}, "checksIdentity needs a githubReviews trigger"},
+		"with two triggers":   {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubReviews: &GitHubReviewsTrigger{}, GitHubPRs: &GitHubPRsTrigger{}}}, "must set only one of"},
+		"valid with sts":      {Agent{STSIdentity: "reviewer", ChecksIdentity: "checks", Trigger: reviews}, ""},
+		"valid without sts":   {Agent{ChecksIdentity: "checks", Trigger: reviews}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.agent.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}
+			tc.agent.Prompt = "Review it"
 			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
@@ -521,10 +554,10 @@ func TestRenderChecksTrigger(t *testing.T) {
 		"issues":         {&Trigger{GitHubIssues: &GitHubIssuesTrigger{Label: "agent"}}, ""},
 		"paths":          {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/*", "cmd/*"}}}, ""},
 		"prs":            {&Trigger{GitHubPRs: &GitHubPRsTrigger{BranchPrefix: "agent/", MaxCommits: 5}}, ""},
-		"issues+paths":   {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}}, "only one of githubIssues, githubPaths, or githubPRs"},
-		"issues+prs":     {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, or githubPRs"},
-		"paths+prs":      {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, or githubPRs"},
-		"empty":          {&Trigger{}, "must set one of githubIssues, githubPaths, or githubPRs"},
+		"issues+paths":   {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
+		"issues+prs":     {&Trigger{GitHubIssues: &GitHubIssuesTrigger{}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
+		"paths+prs":      {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"cmd/*"}}, GitHubPRs: &GitHubPRsTrigger{}}, "only one of githubIssues, githubPaths, githubPRs, or githubReviews"},
+		"empty":          {&Trigger{}, "must set one of githubIssues, githubPaths, githubPRs, or githubReviews"},
 		"no paths":       {&Trigger{GitHubPaths: &GitHubPathsTrigger{}}, "at least one path pattern"},
 		"empty path":     {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{""}}}, "empty path pattern"},
 		"bad glob":       {&Trigger{GitHubPaths: &GitHubPathsTrigger{Paths: []string{"internal/["}}}, "invalid pattern"},
@@ -752,6 +785,9 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 		"PRs excludeLabels":         {"trigger", `{githubPRs: {excludeLabels: [""]}}`, "githubPRs trigger excludeLabels "},
 		"PRs authors":               {"trigger", `{githubPRs: {authors: [""]}}`, "githubPRs trigger authors "},
 		"PRs reviewers":             {"trigger", `{githubPRs: {reviewers: [""]}}`, "githubPRs trigger reviewers "},
+		"reviews filters":           {"trigger", `{githubReviews: {excludeLabels: ["a"], authors: ["b"], checkName: "review"}}`, ""},
+		"reviews excludeLabels":     {"trigger", `{githubReviews: {excludeLabels: [""]}}`, "githubReviews trigger excludeLabels "},
+		"reviews authors":           {"trigger", `{githubReviews: {authors: [""]}}`, "githubReviews trigger authors "},
 		"issues.labels":             {"issues.labels", `["a"]`, ""},
 		"empty issues.labels":       {"issues.labels", `["a", ""]`, "issues.labels "},
 	} {
@@ -784,6 +820,9 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 				// They need the githubPaths trigger.
 				delete(settings, "issuesIdentity")
 				delete(settings, "issues")
+			}
+			if strings.HasPrefix(name, "reviews ") {
+				settings["checksIdentity"] = "checks"
 			}
 			setPath(settings, strings.Split(tc.path, "."), value)
 			raw, err := json.Marshal(settings)

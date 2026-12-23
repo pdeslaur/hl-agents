@@ -11,6 +11,7 @@ A **reconciler** is the loop that lets an agent pick up work on its own: find wo
 |---|---|---|---|
 | [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) | Open issues that match your filters | A new `agent/issue-<n>` branch | Can ask you a question, then start again with your answer |
 | [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}) | Failed CI, conflicts, review feedback | The pull request's branch | Looks at it again at the next sweep |
+| [Pull request reviews]({{< relref "/reference/triggers#githubreviewstrigger" >}}) | Commits that passed CI and have no review | The pull request's branch | Shows the review as a check on the commit |
 | [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) | Folders that changed since the last audit | A fresh copy of the default branch | Can open, update and close issues for its findings |
 
 ## How the loop runs
@@ -36,7 +37,7 @@ At each [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) interv
 1. **Find work.** `hl-agentd` polls `repos` through `trigger`, skipping items that have reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
 2. **Check limits.** `hl-agentd` fills in [`prompt`]({{< relref "/reference/prompt-variables" >}}) and checks [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) and [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}).
 3. **Run the agent.** `hl-agentd` starts one [run]({{< relref "/learn/how-a-run-works" >}}) in a fresh microVM and waits for it to end.
-4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/reconcilers/questions-and-answers" >}}), records an audited path, or files audit findings as issues.
+4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/reconcilers/questions-and-answers" >}}), records an audited path, files audit findings as issues, or publishes a review as a check.
 
 **Each sweep starts one run at most.** If the agent is already running, the sweep does nothing.
 

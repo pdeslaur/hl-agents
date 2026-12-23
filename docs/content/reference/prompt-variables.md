@@ -48,6 +48,7 @@ These are set with any `trigger`, and without one:
 |---|---|---|
 | A GitHub issue | `issue-16` | `agent/issue-16`, a fresh branch |
 | A GitHub pull request | `pr-42` | The pull request's own branch |
+| A review of a pull request | `pr-42-` and the first 12 characters of the commit | The pull request's own branch |
 | A repository path | `path-`, the path and a hash, the same for each run on that path | The repository's default branch, such as `main` |
 | A schedule without a `trigger` | `<agent>-<Unix timestamp>` | `agent/<label>`, a fresh branch |
 
@@ -105,6 +106,14 @@ Each entry in `.Findings` has these fields:
 
 **`hl-agentd` cleans the text inside the tags.** It removes control characters, escapes tags that could end the wrapper early and shortens long text. In review threads and comments, it also neutralizes `@mentions` and HTML comments.
 
+## Pull request reviews
+
+The [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) trigger sets `.PR`, with the same fields as for [GitHub pull requests](#github-pull-requests). It doesn't set `.Findings`.
+
+**Review `.PR.HeadSHA`, not the latest commit of `.Branch`.** The check is on that commit, and the run's clone can be newer. See the [example prompt]({{< relref "/reference/triggers#githubreviewstrigger" >}}).
+
+**`.PR.Title` and `.PR.Body` are untrusted.** They're passed on as the pull request's author wrote them, without `<untrusted-content>` tags.
+
 ## Repository paths
 
 The [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) reconciler sets `.Data`:
@@ -132,4 +141,4 @@ prompt: """
 
 **A force push can remove the previous commit.** `git diff` then fails in the run's clone, so tell the agent what to do instead.
 
-**The other reconcilers set `.Data` too, to the same values under another name.** It's the same as `.Issue` for an issue, and holds `.PR` and `.Findings` for a pull request.
+**`githubIssues` and `githubPRs` set `.Data` too, to the same values under another name.** It's the same as `.Issue` for an issue, and holds `.PR` and `.Findings` for a pull request.

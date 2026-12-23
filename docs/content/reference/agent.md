@@ -39,12 +39,13 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `memory` | string, a whole number of `m` or `g`, `"256m"` or more | `"2g"` | The memory of each run's microVM, written as for `podman run --memory`. A program that needs more is killed. |
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [When a run reaches its `ttl`](#when-a-run-reaches-its-ttl). |
 | `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day. See [what counts](#what-counts-toward-the-daily-limits). |
-| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. See [what counts](#what-counts-toward-the-daily-limits). |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. See [what counts](#what-counts-toward-the-daily-limits). |
 | `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes](#when-a-tab-closes). `"0s"` closes it right away. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` trigger. |
 | `issuesIdentity` | string, not the same as `stsIdentity` | None, which turns filing issues off | The name of the octo-sts trust policy that `hl-agentd` uses to turn an audit's [findings]({{< relref "/reconcilers/repository-paths#after-the-run" >}}) into GitHub issues. It needs a `githubPaths` trigger. |
 | `issues` | [`#Issues`](#issues) | None | Settings for the issues filed from an audit's findings. It needs `issuesIdentity`. |
+| `checksIdentity` | string, not the same as `stsIdentity` | None | The name of the octo-sts trust policy that `hl-agentd` uses to publish the agent's review as a check. A [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) trigger requires it, and it can't be set with another one. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
 | `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
 | `trigger` | [`#Trigger`]({{< relref "/reference/triggers#trigger" >}}) | None | Where to look for work. With a trigger, a scheduled run only starts when there's some. |
@@ -65,7 +66,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 **Two kinds of run keep `/work`.** An [interactive run]({{< relref "/reference/http-api#post-interactive" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
 
-**A new [branch]({{< relref "/learn/how-a-run-works#branch" >}}) ignores the one on GitHub.** `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push. A `githubPRs` reconciler checks out the [pull request's existing branch]({{< relref "/reconcilers/github-pull-requests" >}}) instead.
+**A new [branch]({{< relref "/learn/how-a-run-works#branch" >}}) ignores the one on GitHub.** `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push. With a `githubPRs` or `githubReviews` trigger, it checks out the pull request's existing branch instead.
 
 ### What counts toward the daily limits
 

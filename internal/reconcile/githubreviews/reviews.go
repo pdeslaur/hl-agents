@@ -15,6 +15,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 // retryInterval is how long After waits before it tries again to end a check.
@@ -38,22 +39,40 @@ func ReviewsRoot(stateDir string) string {
 	return filepath.Join(stateDir, "reviews")
 }
 
-// Source returns a Source whose runs show their review as the check checkName, written with a token of identity.
-func (rs *Reviews) Source(selector reconcile.PRSelector, identity, checkName string) *Source {
+// Source returns the Source for an agent with a githubReviews trigger. It fails when the agent's reviews could not be
+// published.
+func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) {
+	if err := agent.CheckChecksIdentity(); err != nil {
+		return nil, fmt.Errorf("agent %q: %w", agentName, err)
+	}
+	if rs.Auth == nil {
+		return nil, fmt.Errorf("agent %q sets checksIdentity %q but SPIRE GitHub auth is not configured", agentName, agent.ChecksIdentity)
+	}
+	if rs.StateDir == "" {
+		return nil, fmt.Errorf("agent %q sets checksIdentity %q but the fleet has no state directory", agentName, agent.ChecksIdentity)
+	}
+	t := agent.Trigger.GitHubReviews
+	checkName := cmp.Or(t.CheckName, "hl-agents/"+agentName)
 	return &Source{
-		Selector:  selector,
+		Selector: reconcile.PRSelector{
+			BranchPrefix:  t.BranchPrefix,
+			Label:         t.Label,
+			ExcludeLabels: t.ExcludeLabels,
+			Authors:       t.Authors,
+			SkipAssigned:  t.SkipAssigned == nil || *t.SkipAssigned,
+		},
 		CheckName: checkName,
 		CheckApp:  rs.CheckApp,
 		Client:    rs.Client,
 		hooks: func(repo string, pr *reconcile.PullRequest) reconcile.Hooks {
 			return &review{reviews: rs, repo: repo, saved: savedReview{
-				Identity:  identity,
+				Identity:  agent.ChecksIdentity,
 				CheckName: checkName,
 				Commit:    pr.HeadSHA,
 				PR:        pr.Number,
 			}}
 		},
-	}
+	}, nil
 }
 
 // Restore returns the Hooks of the review in state, which its State was saved to, or nil when state has none.
@@ -116,9 +135,6 @@ func (r *review) Before(ctx context.Context) (reconcile.Extras, error) {
 }
 
 func (r *review) openDir() (string, error) {
-	if r.reviews.StateDir == "" {
-		return "", errors.New("the fleet has no state directory")
-	}
 	root := ReviewsRoot(r.reviews.StateDir)
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", err
@@ -149,6 +165,10 @@ func (r *review) startCheck(ctx context.Context) error {
 		check = &created
 	}
 	r.saved.CheckID = check.ID
+	// Source takes another app's check for CI, so it would review the commit again and again. After ends this one.
+	if app := cmp.Or(r.reviews.CheckApp, DefaultCheckApp); check.App != app {
+		return fmt.Errorf("the token of %q writes checks as the GitHub App %q, but reviews need %q", r.saved.Identity, check.App, app)
+	}
 	return nil
 }
 

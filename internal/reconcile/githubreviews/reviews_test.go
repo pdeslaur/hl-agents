@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 const (
@@ -42,10 +44,18 @@ func newReviews(t *testing.T, checks ...githubtest.CheckRun) (*Reviews, *githubt
 	return &Reviews{StateDir: t.TempDir(), Auth: fakeMinter{}, Client: &github.Client{HTTPClient: gh.HTTPClient()}}, gh
 }
 
+func reviewAgent() fleet.Agent {
+	return fleet.Agent{ChecksIdentity: "reviewer-checks", Trigger: &fleet.Trigger{GitHubReviews: &fleet.GitHubReviewsTrigger{}}}
+}
+
 // nextHooks returns the hooks of the review of #7.
 func nextHooks(t *testing.T, rs *Reviews) reconcile.Hooks {
 	t.Helper()
-	item, err := rs.Source(reconcile.PRSelector{}, "reviewer-checks", reviewName).Next(t.Context(), []string{"o/r"}, nil, nil)
+	src, err := rs.Source("reviewer", reviewAgent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := src.Next(t.Context(), []string{"o/r"}, nil, nil)
 	if err != nil || item == nil || item.Hooks == nil {
 		t.Fatalf("Next() = %+v, %v, want #7 with hooks", item, err)
 	}
@@ -257,15 +267,57 @@ func TestBeforeCannotStartCheck(t *testing.T) {
 	}
 }
 
-func TestBeforeNeedsStateDir(t *testing.T) {
+func TestSourceNeedsWhatReviewsNeed(t *testing.T) {
+	for want, change := range map[string]func(*Reviews, *fleet.Agent){
+		"state directory":      func(rs *Reviews, _ *fleet.Agent) { rs.StateDir = "" },
+		"GitHub auth":          func(rs *Reviews, _ *fleet.Agent) { rs.Auth = nil },
+		"needs checksIdentity": func(_ *Reviews, a *fleet.Agent) { a.ChecksIdentity = "" },
+	} {
+		t.Run(want, func(t *testing.T) {
+			rs, _ := newReviews(t)
+			agent := reviewAgent()
+			change(rs, &agent)
+			if _, err := rs.Source("reviewer", agent); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Source() err = %v, want one about %s", err, want)
+			}
+		})
+	}
+}
+
+func TestSourceFromTrigger(t *testing.T) {
+	rs, _ := newReviews(t)
+	agent := reviewAgent()
+	src, err := rs.Source("reviewer", agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.CheckName != "hl-agents/reviewer" || !src.Selector.SkipAssigned {
+		t.Errorf("Source() = %+v, want check hl-agents/reviewer that skips assigned pull requests", src)
+	}
+
+	agent.Trigger.GitHubReviews = &fleet.GitHubReviewsTrigger{
+		BranchPrefix: "agent/", Label: "review", ExcludeLabels: []string{"skip-review"}, Authors: []string{"alice"},
+		SkipAssigned: new(false), CheckName: "review",
+	}
+	if src, err = rs.Source("reviewer", agent); err != nil {
+		t.Fatal(err)
+	}
+	want := reconcile.PRSelector{BranchPrefix: "agent/", Label: "review", ExcludeLabels: []string{"skip-review"}, Authors: []string{"alice"}}
+	if src.CheckName != "review" || !reflect.DeepEqual(src.Selector, want) {
+		t.Errorf("Source() has check %q and selector %+v, want review and %+v", src.CheckName, src.Selector, want)
+	}
+}
+
+// Tokens of another octo-sts server write checks as another app.
+func TestBeforeRefusesCheckOfAnotherApp(t *testing.T) {
 	rs, gh := newReviews(t)
-	rs.StateDir = ""
-	if _, err := nextHooks(t, rs).Before(t.Context()); err == nil || !strings.Contains(err.Error(), "state directory") {
-		t.Errorf("Before() err = %v, want one about the state directory", err)
+	rs.CheckApp = "other-sts"
+	hooks := nextHooks(t, rs)
+	if _, err := hooks.Before(t.Context()); err == nil || !strings.Contains(err.Error(), `"octo-sts"`) || !strings.Contains(err.Error(), `"other-sts"`) {
+		t.Errorf("Before() err = %v, want one that names both apps", err)
 	}
-	if writes := gh.Writes(); len(writes) != 0 {
-		t.Errorf("writes = %+v, want none", writes)
-	}
+	hooks.After(t.Context(), reconcile.End{Result: reconcile.NotStarted})
+	wantConclusion(t, gh, ConclusionNeutral, "never started")
 }
 
 func TestAnnotationsNeedChangedLines(t *testing.T) {

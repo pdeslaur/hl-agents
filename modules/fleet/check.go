@@ -28,6 +28,7 @@ func (a Agent) Check(name string) error {
 	for _, check := range []func() error{
 		a.CheckQuestionIdentity,
 		a.CheckIssuesIdentity,
+		a.CheckChecksIdentity,
 		a.checkTrigger,
 		a.checkCLIs,
 		a.checkSkills,
@@ -158,6 +159,14 @@ func (a Agent) checkTriggerLimits() error {
 		}
 		if slices.Contains(t.Reviewers, "") {
 			return errors.New("githubPRs trigger reviewers has an empty string")
+		}
+	}
+	if t := a.Trigger.GitHubReviews; t != nil {
+		if slices.Contains(t.ExcludeLabels, "") {
+			return errors.New("githubReviews trigger excludeLabels has an empty string")
+		}
+		if slices.Contains(t.Authors, "") {
+			return errors.New("githubReviews trigger authors has an empty string")
 		}
 	}
 	return nil

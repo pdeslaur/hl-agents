@@ -3,7 +3,7 @@ title: Triggers
 weight: 3
 ---
 
-An agent's `trigger` selects the [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}) that finds its work: GitHub issues, pull requests or repository paths. Look up here the options that choose which ones it works on.
+An agent's `trigger` selects the [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}) that finds its work: GitHub issues, pull requests to fix or review, or repository paths. Look up here the options that choose which ones it works on.
 
 This agent works on open issues labeled `agent`, except those that are also labeled `needs-human`:
 
@@ -32,6 +32,7 @@ Where `hl-agentd` looks for work before it starts a run. Set exactly one of thes
 |---|---|---|---|
 | `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | None | Work on open issues |
 | `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Fix open pull requests |
+| `githubReviews` | [`#GitHubReviewsTrigger`](#githubreviewstrigger) | None | Review open pull requests |
 | `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Audit folders that changed |
 
 ## `#GitHubIssuesTrigger`
@@ -124,6 +125,91 @@ These fields choose the [findings](#what-counts-as-a-finding):
 **A read error stops the sweep of that repository.** If reading one pull request fails, later ones in the same repository aren't checked.
 
 **Forks are checked twice.** `hl-agentd` skips a pull request if the list or the full pull request shows that it comes from a fork or a deleted repository.
+
+## `#GitHubReviewsTrigger`
+
+Which open pull requests in the agent's `repos` to review. `hl-agentd` shows each review as a check on the commit, written with [`checksIdentity`]({{< relref "/reference/agent#agent" >}}), which this trigger requires.
+
+This agent reviews pull requests from `agent/` branches, except those labeled `skip-review`:
+
+```cue
+agents: "reviewer": {
+	clis: [{
+		image:   "ghcr.io/example/agent-claude:latest"
+		command: ["claude", "--dangerously-skip-permissions", "-p"]
+	}]
+	repos:          ["example/app"]
+	schedule:       "5m"
+	stsIdentity:    "reviewer"
+	checksIdentity: "reviewer-checks"
+	trigger: githubReviews: {
+		branchPrefix:  "agent/"
+		excludeLabels: ["skip-review"]
+	}
+	prompt: """
+		Review pull request #{{.PR.Number}} in {{.Repo}}: {{.PR.Title}}
+
+		First check out the commit to review. The branch can have moved since.
+		git fetch origin {{.PR.HeadSHA}} && git checkout --detach {{.PR.HeadSHA}}
+		If that fails, stop without writing a review.
+
+		Review the changes in: git diff origin/{{.PR.BaseRef}}...HEAD
+		Don't change, commit or push anything.
+
+		Write your review to $HL_AGENTS_REVIEW_FILE as:
+		{"summary": "...", "findings": [{"title": "...", "body": "...", "path": "a.go", "line": 12, "blocking": true}]}
+		Set blocking only for problems that must be fixed before the merge.
+		Write {"findings": []} if there are no findings.
+		"""
+}
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `branchPrefix` | string, not empty | None | Only pick pull requests whose branch name starts with this prefix, such as `"agent/"` |
+| `label` | string, not empty | None | Only pick pull requests with this label |
+| `excludeLabels` | list of strings, not empty | None | Skip pull requests with any of these labels |
+| `authors` | list of strings, not empty | None | Only pick pull requests opened by one of these GitHub users |
+| `skipAssigned` | bool | `true` | Skip pull requests that have an assignee |
+| `checkName` | string, not empty | `"hl-agents/<agent>"` | The name of the check. Agents that review the same repository need different names. |
+
+`label`, `excludeLabels` and `authors` ignore case. An empty list has no effect. A pull request that these fields skip gets no check.
+
+### Which commit is reviewed
+
+A sweep checks `repos` in order, and picks the oldest pull request that matches every filter and whose latest commit:
+
+- can merge into its base without conflicts
+- passed all its other checks. Skipped and neutral ones count as passed, and checks of other reviewers count too, but commit statuses aren't read.
+- has had two minutes for CI to start, since the push and since the last update of the pull request
+- has no completed check named `checkName`
+
+**Each commit is reviewed once.** A review that ends without a result counts too, so push a commit to get another one. [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) counts per commit.
+
+**The clone can have later commits.** It has the branch as it was when the run started, while the check is on `.PR.HeadSHA`. Have the agent check out that commit, as in the example.
+
+**Pull requests from forks are never reviewed.** The [limits on what a sweep reads](#which-pull-requests-a-sweep-reads) are the same as for `githubPRs`.
+
+### What the check shows
+
+The check is in progress while the agent runs, and ends with the run:
+
+| Conclusion | When |
+|---|---|
+| `failure` | The review has a blocking finding |
+| `success` | The review has no blocking finding |
+| `neutral` | The run failed, timed out or never started, or its [review file]({{< relref "/reference/guest-files-and-variables#review-file-and-checks" >}}) is missing or refused |
+
+### Permissions for reviews
+
+Each identity needs these permissions in its trust policy:
+
+| Identity | Permissions | Used to |
+|---|---|---|
+| `stsIdentity` | `contents: read`, `pull_requests: read`, `checks: read` | Find pull requests, clone the repository and give the agent a token |
+| `checksIdentity` | `checks: write`, `pull_requests: read` | Write the check, and read which lines changed to put findings next to them |
+
+**`checksIdentity` tokens must come from the GitHub App `octo-sts`**, as those from `octo-sts.dev` do. With another app, `hl-agentd` ends the check as `neutral` and fails the run before the agent starts, because it couldn't recognize its own checks later.
 
 ## `#GitHubPathsTrigger`
 
