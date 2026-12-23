@@ -1,5 +1,4 @@
-// Package runner launches ephemeral krun microVMs inside named Rex sessions
-// and waits for them to complete.
+// Package runner runs agents in ephemeral krun microVMs inside named Rex sessions.
 package runner
 
 import (
@@ -63,8 +62,7 @@ type RunRequest struct {
 	// Group is the session to share with other runs. The run gets one of its own, named after Label, when it's nil.
 	Group *Group
 	Image string
-	// ClearEntrypoint clears the image's entrypoint (--entrypoint "") so
-	// Command runs as the executable instead of arguments to the entrypoint.
+	// ClearEntrypoint clears the image's entrypoint, so Command is the executable instead of arguments to it.
 	ClearEntrypoint bool
 	Command         []string
 	WorkDir         string
@@ -79,17 +77,14 @@ type RunRequest struct {
 	KeepOpen time.Duration
 	// Mounts are bound into the microVM in order, after WorkDir.
 	Mounts []Mount
-	// FinishDir is watched for FinishFileName to tell when an agent that
-	// doesn't exit has finished. Such a tab is never closed when it's
-	// unset. The caller also adds its mount to Mounts.
+	// FinishDir is watched for FinishFileName to tell when an agent that doesn't exit has finished. Such a tab is
+	// never closed when it's unset. The caller also adds its mount to Mounts.
 	FinishDir string
-	// Close, when closed, closes the tab at the next check, without
-	// waiting for KeepOpen: the run has nothing left to do, such as once
-	// its agent has asked its question. It's the host's, never the guest's.
+	// Close, when closed, closes the tab at the next check without waiting for KeepOpen, such as once the agent has
+	// asked its question. It's the host's, never the guest's.
 	Close <-chan struct{}
-	// ContainerName names the container, so its logs can be found after it's
-	// removed, and so Run can remove it once the tab is gone. Podman picks
-	// a random name when it's empty, and Run then doesn't remove it.
+	// ContainerName lets the container's logs be found after it's removed, and lets Run remove it once the tab is
+	// gone. When it's empty, Podman picks a random name and Run doesn't remove it.
 	ContainerName string
 	ExtraEnv      map[string]string
 	// OnStart, when set, is called once the run's tab is open.
@@ -111,9 +106,7 @@ type RunResult struct {
 	TimedOut bool `json:"timedOut,omitempty"`
 }
 
-// ErrNotStarted is wrapped by the errors Run returns when the agent can't have
-// started: the run failed before its container was started, or Podman
-// couldn't start it.
+// ErrNotStarted is wrapped by Run's errors when the agent can't have started, such as when Podman couldn't start it.
 var ErrNotStarted = errors.New("agent not started")
 
 // notStartedError keeps err's message and also matches ErrNotStarted.
@@ -124,10 +117,7 @@ func (e notStartedError) Unwrap() []error { return []error{ErrNotStarted, e.err}
 
 func notStarted(err error) error { return notStartedError{err} }
 
-// podmanStartFailed reports whether code is one of the exit codes Podman
-// returns when it couldn't run the container's command: 125 for an error of
-// Podman's own, 126 when the command can't be invoked and 127 when it isn't
-// found.
+// podmanStartFailed checks for an error of Podman's own (125), or a command it can't invoke (126) or find (127).
 func podmanStartFailed(code int) bool {
 	return code == 125 || code == 126 || code == 127
 }
@@ -140,24 +130,21 @@ type Runner interface {
 // ExecFunc executes a command and returns stdout, exit code, and any error.
 type ExecFunc func(ctx context.Context, name string, args ...string) ([]byte, int, error)
 
-// RexKrunRunner launches rootless Podman --runtime=krun containers inside a
-// host Rex Server session.
+// RexKrunRunner runs rootless Podman containers with the krun runtime in Rex sessions.
 type RexKrunRunner struct {
 	RexBin    string
 	PodmanBin string
 	KrunBin   string
 	Exec      ExecFunc
-	// EnvDir is the folder for the files that hand a run its environment,
-	// GitHub token included, so those left by a crash can be found. It's the
-	// system's temporary folder when empty.
+	// EnvDir is the folder for the files that hand a run its environment, GitHub token included, so those left by a
+	// crash can be found. It's the system's temporary folder when empty.
 	EnvDir string
 	// GroupsFile keeps which session each group has. Every run gets a session of its own when it's empty.
 	GroupsFile string
 	// Overview returns the command that shows the runs of the group with this key, for the first tab of a session
 	// that runs share. Sessions have no such tab when it's nil.
 	Overview func(key string) []string
-	// Poll is how often a run's finish folder and tab are checked,
-	// defaultPoll when zero.
+	// Poll is how often a run's finish folder and tab are checked, defaultPoll when zero.
 	Poll time.Duration
 
 	// groups is held while a tab or session of a group opens or closes.
@@ -166,18 +153,15 @@ type RexKrunRunner struct {
 
 var errResultUnknown = errors.New("result unknown: the agent ended before hl-agentd waited on it")
 
-// defaultPoll is how often a run is checked for being finished.
 const defaultPoll = 10 * time.Second
 
-// closeTimeout bounds the wait for rex wait to return once the tab it
-// waits on was closed.
+// closeTimeout bounds the wait for rex wait to return once its tab was closed.
 const closeTimeout = 30 * time.Second
 
 // endTimeout bounds closing a run's tab and removing its container.
 const endTimeout = 30 * time.Second
 
-// Run opens a Rex tab executing podman --runtime=krun and waits up to
-// req.TTL for the microVM process to exit.
+// Run starts the microVM in a new Rex tab and waits up to req.TTL for its process to exit.
 func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	if req.Label == "" {
 		return RunResult{}, notStarted(errors.New("run label is required"))
@@ -241,8 +225,7 @@ func (r *RexKrunRunner) Run(ctx context.Context, req RunRequest) (RunResult, err
 	return r.Wait(ctx, tab, req)
 }
 
-// Wait waits up to req.TTL for the microVM process of a run that Run started,
-// as Run does, even in another process. It only uses the fields of req that
+// Wait waits for a run that Run started, as Run does, even in another process. It only uses the fields of req that
 // matter once a run has started.
 func (r *RexKrunRunner) Wait(ctx context.Context, tab Tab, req RunRequest) (RunResult, error) {
 	res := RunResult{
@@ -278,12 +261,9 @@ func (r *RexKrunRunner) Wait(ctx context.Context, tab Tab, req RunRequest) (RunR
 	return res, nil
 }
 
-// end closes the run's tab, unless KeepOpen applies, and removes its
-// container. Closing a tab doesn't stop its container, and an agent that
-// waits for input never exits by itself.
-//
-// It does nothing once ctx is canceled: hl-agentd is stopping, and the agent
-// may still be working.
+// end closes the run's tab, unless KeepOpen applies, and removes its container: closing a tab doesn't stop it, and an
+// agent that waits for input never exits by itself. Once ctx is canceled, it does nothing: hl-agentd is stopping, and
+// the agent may still be working.
 func (r *RexKrunRunner) end(ctx context.Context, tab Tab, req RunRequest, res RunResult) {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
@@ -317,8 +297,7 @@ func (r *RexKrunRunner) end(ctx context.Context, tab Tab, req RunRequest, res Ru
 	}
 }
 
-// RemoveContainer removes the container called name and its microVM, running
-// or not. One that's already gone isn't an error.
+// RemoveContainer removes a container and its microVM, running or not. One that's already gone isn't an error.
 func (r *RexKrunRunner) RemoveContainer(ctx context.Context, name string) error {
 	if _, _, err := r.execFn()(ctx, r.podmanBin(), "rm", "--force", "--ignore", "--time", "0", name); err != nil {
 		return fmt.Errorf("podman rm failed: %w", err)
@@ -335,8 +314,7 @@ func (r *RexKrunRunner) Containers(ctx context.Context) ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
-// CloseSession closes the Rex session with the ID id. One that's already gone
-// isn't an error.
+// CloseSession closes a Rex session. One that's already gone isn't an error.
 func (r *RexKrunRunner) CloseSession(ctx context.Context, id string) error {
 	err := r.rex().Kill(ctx, id)
 	if err == nil {
@@ -362,9 +340,8 @@ func (r *RexKrunRunner) SessionOpen(ctx context.Context, id string) (bool, error
 	return slices.Contains(open, id), nil
 }
 
-// SessionAlive reports whether the Rex session with the ID id, opened at
-// opened, is open and still runs what it was started with. Rex reopens its
-// sessions when it restarts, without their processes.
+// SessionAlive reports whether a Rex session, opened at opened, is open and still runs what it was started with. Rex
+// reopens its sessions when it restarts, without their processes.
 func (r *RexKrunRunner) SessionAlive(ctx context.Context, id string, opened time.Time) (bool, error) {
 	open, err := r.SessionOpen(ctx, id)
 	if err != nil || !open {
@@ -386,14 +363,11 @@ func rexFailed(command string, err error) error {
 	return err
 }
 
-// waitOrClose waits for the block's process, and closes the tab once the
-// agent has stayed finished for req.KeepOpen, or once req.Close is closed.
-// closed reports whether it closed the tab.
+// waitOrClose waits for the block's process, and closes the tab once the agent has stayed finished for req.KeepOpen or
+// req.Close is closed. closed reports whether it did.
 //
-// Clients attached to the session don't keep it open: the Rex app attaches to
-// every session on a server, whether or not anyone is looking at it. A person
-// who sends the agent a prompt starts it working again, which restarts the
-// wait; text typed but not sent is lost when the tab closes.
+// Clients attached to the session don't keep it open: the Rex app attaches to every session on a server, whether or not
+// anyone is looking at it. A prompt restarts the wait, but text typed and not sent is lost when the tab closes.
 func (r *RexKrunRunner) waitOrClose(ctx context.Context, tab Tab, req RunRequest) (closed bool, err error) {
 	waitCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -447,8 +421,7 @@ func closeNow(c <-chan struct{}) bool {
 	}
 }
 
-// podmanCommand builds the podman argv. envFile, when non-empty, is passed to
-// podman via --env-file so secrets never appear on the command line.
+// podmanCommand passes the environment in envFile, so secrets never appear on the command line.
 func (r *RexKrunRunner) podmanCommand(req RunRequest, envFile string) []string {
 	args := []string{r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin(), "-e", "IS_SANDBOX=1"}
 	if req.ContainerName != "" {
@@ -501,10 +474,8 @@ func checkMountPath(p string) error {
 	return nil
 }
 
-// writeEnvFile writes env to a new 0600 file in dir, or in the system's
-// temporary folder when dir is empty, and returns its path, or "" when env is
-// empty. The file's name starts with the container's, so it can be told whose
-// it is. The caller must remove the file.
+// writeEnvFile returns the path of a new 0600 file, which the caller must remove, or "" when env is empty.
+// The file's name starts with the container's, so it can be told whose it is.
 func writeEnvFile(dir, container string, env map[string]string) (string, error) {
 	if len(env) == 0 {
 		return "", nil

@@ -11,8 +11,7 @@ import (
 	gogithub "github.com/google/go-github/v93/github"
 )
 
-// EnsureLabel creates a label on repo unless it exists. An existing label
-// keeps its color and description.
+// EnsureLabel creates a label on repo unless it exists. An existing label keeps its color and description.
 func (c *Client) EnsureLabel(ctx context.Context, token, repo, label, color, description string) error {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {

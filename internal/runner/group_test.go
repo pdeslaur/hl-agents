@@ -18,11 +18,10 @@ import (
 
 // tabRex plays a Rex server whose sessions have tabs. Processes run until their tab closes.
 type tabRex struct {
-	mu       sync.Mutex
-	n        int
-	sessions map[string]*tabSession
-	closed   map[string]chan struct{} // by block
-	// failWindowNew makes rex window new fail.
+	mu            sync.Mutex
+	n             int
+	sessions      map[string]*tabSession
+	closed        map[string]chan struct{} // by block
 	failWindowNew bool
 	// missing is a program that Rex can't start.
 	missing string
@@ -301,7 +300,6 @@ func TestGroupsFile(t *testing.T) {
 	}
 }
 
-// overviewRunner is groupRunner with an Overview in new sessions.
 func overviewRunner(t *testing.T, f *tabRex) *RexKrunRunner {
 	r := groupRunner(f, filepath.Join(t.TempDir(), "sessions.json"))
 	r.Overview = func(key string) []string { return []string{"/bin/hl-agentctl", "watch", key} }

@@ -46,14 +46,12 @@ type groupSession struct {
 // maxSessionName is the longest name that Rex accepts.
 const maxSessionName = 128
 
-// overviewTab is the name of the tab that lists a group's runs.
 const overviewTab = "Overview"
 
 // errNotGrouped means that a run can't share a session, and that nothing was started.
 var errNotGrouped = errors.New("can't share a Rex session")
 
-// openTab starts command in the session of the run's group, or in a session of its own when it has no group or
-// the group's can't be used.
+// openTab uses a session of the run's own when it has no group or the group's can't be used.
 func (r *RexKrunRunner) openTab(ctx context.Context, req RunRequest, command []string) (Tab, error) {
 	if req.Group != nil {
 		tab, err := r.openGroupTab(ctx, *req.Group, req.KeepOpen > 0, command)
@@ -129,8 +127,7 @@ func (r *RexKrunRunner) openGroupTab(ctx context.Context, g Group, keepOpen bool
 	return Tab{SessionID: created.ID, WindowID: created.WindowID, BlockID: created.BlockID}, nil
 }
 
-// openOverview opens a session called name with only the group's Overview, and returns its ID, empty when it
-// can't.
+// openOverview returns the ID of the new session, empty when it can't open one.
 func (r *RexKrunRunner) openOverview(ctx context.Context, key, name string) string {
 	if r.Overview == nil {
 		return ""
@@ -174,8 +171,7 @@ func (r *RexKrunRunner) readGroups() (map[string]groupSession, error) {
 	return sessions, nil
 }
 
-// CloseTab closes a run's tab, and its session once that has no tabs left. One that's already gone isn't an
-// error.
+// CloseTab closes a run's tab, and its session once that has no tabs left. One that's already gone isn't an error.
 func (r *RexKrunRunner) CloseTab(ctx context.Context, tab Tab) error {
 	if tab.WindowID == "" {
 		return r.CloseSession(ctx, tab.SessionID)

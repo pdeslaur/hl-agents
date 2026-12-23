@@ -14,9 +14,8 @@ const tokenLifetime = time.Hour
 // rememberedHeader marks an answer that ETagTransport remembered.
 const rememberedHeader = "X-Hl-Agents-Remembered"
 
-// ETagTransport remembers GitHub's answers to GET requests, so that reading
-// something unchanged again with the same token uses no rate limit. Use one for
-// all requests, as it holds the answers. The zero value is ready to use.
+// ETagTransport remembers answers to GET requests, so that reading something unchanged again with the same token uses
+// no rate limit. Use one for all requests, as it holds the answers. The zero value is ready to use.
 type ETagTransport struct {
 	// Base sends the requests. It defaults to http.DefaultTransport.
 	Base http.RoundTripper
@@ -39,7 +38,6 @@ type answer struct {
 	body   []byte
 }
 
-// RoundTrip implements http.RoundTripper.
 func (t *ETagTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	base := t.Base
 	if base == nil {
@@ -107,8 +105,7 @@ func (t *ETagTransport) remember(auth string, key answerKey, a *answer) {
 	known.answers[key] = a
 }
 
-// forgetExpired drops the answers of tokens that no longer work. The caller
-// holds t.mu.
+// forgetExpired drops the answers of tokens that no longer work. The caller holds t.mu.
 func (t *ETagTransport) forgetExpired() {
 	for auth, known := range t.tokens {
 		if time.Since(known.since) >= tokenLifetime {

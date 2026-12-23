@@ -14,18 +14,15 @@ import (
 // perPage is how many items list calls ask for per page, GitHub's maximum.
 const perPage = 100
 
-// noPageLimit has readPages read every page.
 const noPageLimit = math.MaxInt
 
-// rest returns a go-github client that uses token when non-empty.
 func (c *Client) rest(token string) (*gogithub.Client, error) {
 	baseURL := c.url("/")
 	opts := []gogithub.ClientOptionsFunc{
 		gogithub.WithHTTPClient(c.httpClient()),
 		gogithub.WithURLs(&baseURL, nil),
 		gogithub.WithUserAgent(userAgent),
-		// Let GitHub answer every request, so a rate limit is always an error
-		// with GitHub's own status and message.
+		// Let GitHub answer every request, so a rate limit is always an error with GitHub's own status and message.
 		gogithub.WithDisableRateLimitCheck(),
 	}
 	if token != "" {
@@ -34,8 +31,6 @@ func (c *Client) rest(token string) (*gogithub.Client, error) {
 	return gogithub.NewClient(opts...)
 }
 
-// repoClient returns the go-github client for token, and the owner and name in
-// repo.
 func (c *Client) repoClient(token, repo string) (gh *gogithub.Client, owner, name string, err error) {
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
@@ -45,8 +40,7 @@ func (c *Client) repoClient(token, repo string) (gh *gogithub.Client, owner, nam
 	return gh, owner, name, err
 }
 
-// apiError returns err with go-github's error for an unexpected HTTP status
-// replaced by a StatusError.
+// apiError replaces go-github's error for an unexpected HTTP status with a StatusError.
 func apiError(err error) error {
 	var resp *http.Response
 	var (
@@ -71,7 +65,6 @@ func apiError(err error) error {
 	return statusError(resp)
 }
 
-// statusError returns the StatusError for a REST response.
 func statusError(resp *http.Response) *StatusError {
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 	return &StatusError{
@@ -81,12 +74,10 @@ func statusError(resp *http.Response) *StatusError {
 	}
 }
 
-// errEmptyResponse is returned for a successful response without the object
-// that was asked for, which go-github doesn't treat as an error.
+// errEmptyResponse is for a response without the object that was asked for, which go-github doesn't treat as an error.
 var errEmptyResponse = errors.New("github api: empty response")
 
-// readPages returns the items of a paged list, up to maxPages pages. more is
-// set when the list goes on after them.
+// readPages returns up to maxPages pages of a list. more is set when the list goes on after them.
 func readPages[T any](maxPages int, list func(gogithub.ListOptions) ([]T, *gogithub.Response, error)) (out []T, more bool, err error) {
 	opts := gogithub.ListOptions{PerPage: perPage}
 	for range maxPages {
@@ -97,8 +88,7 @@ func readPages[T any](maxPages int, list func(gogithub.ListOptions) ([]T, *gogit
 		out = append(out, items...)
 		next := resp.NextPage
 		if next == 0 && len(items) == perPage && resp.Header.Get(rememberedHeader) != "" {
-			// GitHub's ETag doesn't cover Link, so a full page looks unchanged when
-			// the list grows by a page after it.
+			// GitHub's ETag doesn't cover Link, so a full page looks unchanged when the list grows by a page after it.
 			next = max(opts.Page, 1) + 1
 		}
 		if next == 0 {

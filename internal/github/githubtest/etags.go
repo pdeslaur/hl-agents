@@ -22,7 +22,6 @@ func (g *ETags) HTTPClient() *http.Client {
 	return &http.Client{Transport: Transport(g)}
 }
 
-// ServeHTTP answers one request.
 func (g *ETags) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	auth := r.Header.Get("Authorization")
 	if g.Refused != "" && auth == "Bearer "+g.Refused {

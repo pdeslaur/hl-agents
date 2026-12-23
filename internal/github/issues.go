@@ -9,7 +9,6 @@ import (
 	gogithub "github.com/google/go-github/v93/github"
 )
 
-// maxIssuePages bounds how many pages of issues one list call reads.
 const maxIssuePages = 20
 
 // Issue is an issue on GitHub.
@@ -71,21 +70,18 @@ func (c *Client) GetIssue(ctx context.Context, token, repo string, number int) (
 	return newIssue(got), nil
 }
 
-// ListOpenIssues returns repo's open issues with label, newest first and
-// without pull requests. It reads up to maxIssuePages pages, and logs a warning
-// when there are more.
+// ListOpenIssues returns repo's open issues with label, newest first and without pull requests. Past maxIssuePages
+// pages, it only logs a warning.
 func (c *Client) ListOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error) {
 	return c.listOpenIssues(ctx, token, repo, label, "desc", maxIssuePages)
 }
 
-// ListOldestOpenIssues is ListOpenIssues with the oldest issues first. An empty
-// label lists all open issues.
+// ListOldestOpenIssues is ListOpenIssues with the oldest issues first. An empty label lists all open issues.
 func (c *Client) ListOldestOpenIssues(ctx context.Context, token, repo, label string) ([]Issue, error) {
 	return c.listOpenIssues(ctx, token, repo, label, "asc", maxIssuePages)
 }
 
-// ListAllOpenIssues returns every open issue of repo, oldest first and without
-// pull requests. Unlike the other lists, it has no page limit.
+// ListAllOpenIssues returns every open issue of repo, oldest first, without pull requests and without a page limit.
 func (c *Client) ListAllOpenIssues(ctx context.Context, token, repo string) ([]Issue, error) {
 	return c.listOpenIssues(ctx, token, repo, "", "asc", noPageLimit)
 }

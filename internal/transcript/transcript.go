@@ -1,8 +1,6 @@
-// Package transcript keeps the session transcripts that agents write during a
-// run, in one host folder per run, and deletes them once they're old.
+// Package transcript keeps the session transcripts that agents write, in one host folder per run, and deletes old ones.
 //
-// The guest owns everything inside its run folder, so this package treats it
-// as untrusted: it never follows a symlink in it, and it only touches it
+// The guest owns everything inside its run folder, so this package never follows a symlink in it, and only touches it
 // through an [os.Root] rooted above it.
 package transcript
 
@@ -21,12 +19,10 @@ import (
 // DefaultRetention is how long a run's transcripts are kept by default.
 const DefaultRetention = 90 * 24 * time.Hour
 
-// dirMode is the mode of every folder this package creates: only the fleet
-// user can read transcripts.
+// dirMode lets only the fleet user read transcripts.
 const dirMode = 0o700
 
-// timeLayout is the start time encoded in a run folder's name. Retention reads
-// it from there, because the guest can change its folder's modification time.
+// timeLayout is for the start time in a run folder's name, because the guest can change the folder's modification time.
 const timeLayout = "20060102T150405Z"
 
 // Run identifies one run's transcript folder.
@@ -42,15 +38,13 @@ func Root(stateDir string) string {
 	return filepath.Join(stateDir, "transcripts")
 }
 
-// NewRun names a run of agent on label that starts at start. It doesn't create
-// anything; call [Create] for that.
+// NewRun names a run of agent on label that starts at start. It doesn't create the folder: [Create] does.
 func NewRun(root, agent, label string, start time.Time) Run {
 	id := fmt.Sprintf("%s_%s-%04x", safeName(label), start.UTC().Format(timeLayout), rand.Uint32N(1<<16))
 	return Run{ID: id, Dir: filepath.Join(root, safeName(agent), id)}
 }
 
-// containerPrefix starts the name of every run's container. The proxy's name
-// doesn't start with it.
+// containerPrefix starts the name of every run's container, but not the proxy's.
 const containerPrefix = "hl-agents_"
 
 // ContainerName returns a Podman container name for a run of agent.
@@ -79,8 +73,7 @@ func ContainerOf(name, agent, label string) bool {
 		strings.HasPrefix(name, containerPrefix+safeName(agent)+"_"+safeName(label)+"_")
 }
 
-// Create makes r.Dir, and the folders above it up to root, with mode 0700. It
-// fails if r.Dir already exists, so two runs never share a folder.
+// Create makes r.Dir, and its parents up to root, with mode 0700. It fails if r.Dir exists, so runs never share one.
 func Create(root string, r Run) error {
 	agentDir := filepath.Dir(r.Dir)
 	if filepath.Dir(agentDir) != filepath.Clean(root) {
@@ -103,8 +96,7 @@ func Create(root string, r Run) error {
 	return Seal(r.Dir)
 }
 
-// Seal sets dir's mode back to 0700, without following a symlink. Call it once
-// a run ends, since the guest can change the mode of the folder mounted in it.
+// Seal sets dir's mode back to 0700 once a run ends, because the guest can change it. It doesn't follow a symlink.
 func Seal(dir string) error {
 	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
@@ -117,10 +109,8 @@ func Seal(dir string) error {
 	return nil
 }
 
-// Prune deletes the run folders under root that started more than retention
-// before now. It skips folders for which keep returns true, such as those of
-// runs still going, and folders whose name it didn't make. It returns the
-// folders it deleted.
+// Prune deletes the run folders under root that started more than retention before now, and returns them. It skips
+// folders for which keep returns true, such as those of runs still going, and folders whose name it didn't make.
 func Prune(root string, retention time.Duration, now time.Time, keep func(dir string) bool) ([]string, error) {
 	agents, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -178,16 +168,13 @@ func pruneAgent(agentDir string, cutoff time.Time, keep func(string) bool) ([]st
 	return removed, errors.Join(errs...)
 }
 
-// removeAll deletes name in r. A guest can leave folders it can't be deleted
-// from, such as ones with mode 0500, so when the first try fails it makes
-// every folder writable and tries again.
+// removeAll makes every folder writable and retries when it fails, because a guest can leave ones with mode 0500.
 func removeAll(r *os.Root, name string) error {
 	if err := r.RemoveAll(name); err == nil {
 		return nil
 	}
-	// WalkDir visits a folder before it reads it, so the chmod comes first.
-	// Its entries come from lstat, so it never enters a symlink, and os.Root
-	// keeps every chmod inside r.
+	// WalkDir visits a folder before it reads it, so the chmod comes first. Its entries come from lstat, so it never
+	// enters a symlink, and os.Root keeps every chmod inside r.
 	_ = fs.WalkDir(r.FS(), name, func(p string, d fs.DirEntry, _ error) error {
 		if d != nil && d.IsDir() {
 			_ = r.Chmod(p, dirMode)
@@ -197,7 +184,6 @@ func removeAll(r *os.Root, name string) error {
 	return r.RemoveAll(name)
 }
 
-// startTime reads the start time from a run folder's name.
 func startTime(name string) (time.Time, bool) {
 	i := strings.LastIndexByte(name, '_')
 	if i < 0 {

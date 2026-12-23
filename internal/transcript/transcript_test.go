@@ -162,8 +162,7 @@ func TestPruneDoesNotFollowSymlinks(t *testing.T) {
 	if err := Create(root, r); err != nil {
 		t.Fatal(err)
 	}
-	// What a guest could leave behind: links out of its folder, and a folder
-	// it made impossible to delete from.
+	// A guest could leave links out of its folder, and a folder that can't be deleted from.
 	if err := os.Symlink(outside, filepath.Join(r.Dir, "link")); err != nil {
 		t.Fatal(err)
 	}
