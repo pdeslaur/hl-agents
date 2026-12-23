@@ -1,6 +1,6 @@
 # Working on hl-agents
 
-Rules for coding agents and people. `CLAUDE.md` loads this file.
+Rules for coding agents and people.
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) says which folder to open, how to add a trigger and what each word means.
 
