@@ -63,11 +63,22 @@ type GitHubPRsTrigger struct {
 	Reviewers        []string `json:"reviewers,omitempty"`
 }
 
+// GitHubReviewsTrigger mirrors #GitHubReviewsTrigger in fleet.cue.
+type GitHubReviewsTrigger struct {
+	BranchPrefix  string   `json:"branchPrefix,omitempty"`
+	Label         string   `json:"label,omitempty"`
+	ExcludeLabels []string `json:"excludeLabels,omitempty"`
+	Authors       []string `json:"authors,omitempty"`
+	SkipAssigned  *bool    `json:"skipAssigned,omitempty"`
+	CheckName     string   `json:"checkName,omitempty"`
+}
+
 // Trigger mirrors #Trigger in fleet.cue.
 type Trigger struct {
-	GitHubIssues *GitHubIssuesTrigger `json:"githubIssues,omitempty"`
-	GitHubPaths  *GitHubPathsTrigger  `json:"githubPaths,omitempty"`
-	GitHubPRs    *GitHubPRsTrigger    `json:"githubPRs,omitempty"`
+	GitHubIssues  *GitHubIssuesTrigger  `json:"githubIssues,omitempty"`
+	GitHubPaths   *GitHubPathsTrigger   `json:"githubPaths,omitempty"`
+	GitHubPRs     *GitHubPRsTrigger     `json:"githubPRs,omitempty"`
+	GitHubReviews *GitHubReviewsTrigger `json:"githubReviews,omitempty"`
 }
 
 // UsageLimit mirrors #UsageLimit in fleet.cue.
@@ -116,11 +127,13 @@ type Agent struct {
 	// Its token stays on the host. Findings reconciliation is off without it.
 	IssuesIdentity string `json:"issuesIdentity,omitempty"`
 	// Issues configures how hl-agentd files GitHub issues from audit findings.
-	Issues     *Issues  `json:"issues,omitempty"`
-	AllowHosts []string `json:"allowHosts,omitempty"`
-	Schedule   string   `json:"schedule,omitempty"`
-	Trigger    *Trigger `json:"trigger,omitempty"`
-	Prompt     string   `json:"prompt,omitempty"`
+	Issues *Issues `json:"issues,omitempty"`
+	// ChecksIdentity is the octo-sts identity that hl-agentd publishes reviews with. Its token stays on the host.
+	ChecksIdentity string   `json:"checksIdentity,omitempty"`
+	AllowHosts     []string `json:"allowHosts,omitempty"`
+	Schedule       string   `json:"schedule,omitempty"`
+	Trigger        *Trigger `json:"trigger,omitempty"`
+	Prompt         string   `json:"prompt,omitempty"`
 	// Skills are mounted read-only where the agent's CLI reads them. Each name maps file names to their text.
 	Skills skill.Skills `json:"skills,omitempty"`
 }
@@ -268,6 +281,25 @@ func (a Agent) CheckIssuesIdentity() error {
 	return nil
 }
 
+// CheckChecksIdentity rejects a checksIdentity that the microVM would get a token for, or without a githubReviews
+// trigger, and a githubReviews trigger without a checksIdentity.
+func (a Agent) CheckChecksIdentity() error {
+	reviews := a.Trigger != nil && a.Trigger.GitHubReviews != nil
+	if a.ChecksIdentity == "" {
+		if reviews {
+			return fmt.Errorf("githubReviews trigger needs checksIdentity")
+		}
+		return nil
+	}
+	if a.ChecksIdentity == a.STSIdentity {
+		return fmt.Errorf("checksIdentity must differ from stsIdentity, whose token the microVM gets")
+	}
+	if !reviews {
+		return fmt.Errorf("checksIdentity needs a githubReviews trigger")
+	}
+	return nil
+}
+
 // checkTrigger rejects a trigger that doesn't set exactly one source, or has invalid settings.
 func (a Agent) checkTrigger() error {
 	if a.Trigger == nil {
@@ -283,11 +315,14 @@ func (a Agent) checkTrigger() error {
 	if a.Trigger.GitHubPRs != nil {
 		count++
 	}
+	if a.Trigger.GitHubReviews != nil {
+		count++
+	}
 	if count > 1 {
-		return fmt.Errorf("trigger must set only one of githubIssues, githubPaths, or githubPRs")
+		return fmt.Errorf("trigger must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
 	if count == 0 {
-		return fmt.Errorf("trigger must set one of githubIssues, githubPaths, or githubPRs")
+		return fmt.Errorf("trigger must set one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
 	if p := a.Trigger.GitHubPaths; p != nil {
 		if len(p.Paths) == 0 {

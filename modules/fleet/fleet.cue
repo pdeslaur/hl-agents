@@ -71,6 +71,25 @@ import "github.com/pdeslaur/hl/schema"
 	reviewers?: [...(string & != "")]
 }
 
+// #GitHubReviewsTrigger polls open pull requests across the agent's repos and
+// starts a run for the latest commit of a non-fork PR that has no conflicts,
+// passed CI and has no completed review. Needs checksIdentity.
+#GitHubReviewsTrigger: {
+	// Optional prefix matched against the PR head branch name (e.g. "agent/").
+	branchPrefix?: string & != ""
+	// Optional required label (case-insensitive).
+	label?: string & != ""
+	// Skip PRs carrying any of these labels (case-insensitive).
+	excludeLabels?: [...(string & != "")]
+	// Optional GitHub username allowlist on the PR author (case-insensitive).
+	authors?: [...(string & != "")]
+	// Skip PRs that have one or more assignees.
+	skipAssigned: *true | bool
+	// Optional name of the check that shows the review, "hl-agents/<agent>" by
+	// default. Agents that review the same repo need different names.
+	checkName?: string & != ""
+}
+
 // #Trigger selects the work source driving an agent's reconciler loop.
 #Trigger: {
 	githubIssues: #GitHubIssuesTrigger
@@ -78,6 +97,8 @@ import "github.com/pdeslaur/hl/schema"
 	githubPaths: #GitHubPathsTrigger
 } | {
 	githubPRs: #GitHubPRsTrigger
+} | {
+	githubReviews: #GitHubReviewsTrigger
 }
 
 // #UsageLimit stops an agent from starting runs once its model subscription is
@@ -165,6 +186,11 @@ import "github.com/pdeslaur/hl/schema"
 	// Optional settings for GitHub issues filed from an audit agent's findings.
 	// Needs issuesIdentity and a githubPaths trigger.
 	issues?: #Issues
+	// Optional octo-sts trust policy identity that hl-agentd uses to publish
+	// the agent's review as a check on the commit. Its token stays on the host.
+	// It must differ from stsIdentity. A githubReviews trigger requires it, and
+	// no other trigger can have it.
+	checksIdentity?: string & != ""
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]

@@ -10,6 +10,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubprs"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubreviews"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -19,6 +20,7 @@ type triggers struct {
 	client    *github.Client
 	audits    *githubpaths.Audits
 	questions *githubissues.Questions
+	reviews   *githubreviews.Reviews
 }
 
 func (s *Server) sharedTriggers() *triggers {
@@ -38,6 +40,7 @@ func (s *Server) sharedTriggers() *triggers {
 			Poll:          s.triggerPoll,
 			ResetAttempts: s.resetAttempts,
 		}
+		t.reviews = &githubreviews.Reviews{StateDir: s.Config.StateDir, Auth: s.GitHubAuth, Client: t.client, Now: s.now}
 	})
 	return t
 }
@@ -45,7 +48,7 @@ func (s *Server) sharedTriggers() *triggers {
 // triggerRoots returns the folders that hold each run's temporary folders from
 // its trigger, for every trigger there is.
 func triggerRoots(stateDir string) []string {
-	return []string{githubpaths.FindingsRoot(stateDir), githubissues.RunsRoot(stateDir)}
+	return []string{githubpaths.FindingsRoot(stateDir), githubissues.RunsRoot(stateDir), githubreviews.ReviewsRoot(stateDir)}
 }
 
 // hooksFrom restores the hooks of the trigger that saved state, which the agent
@@ -53,6 +56,9 @@ func triggerRoots(stateDir string) []string {
 func (s *Server) hooksFrom(agentName string, agent fleet.Agent, repo string, issue int, state json.RawMessage) (reconcile.Hooks, error) {
 	shared := s.sharedTriggers()
 	if hooks, err := shared.audits.Restore(agentName, agent, repo, state); hooks != nil || err != nil {
+		return hooks, err
+	}
+	if hooks, err := shared.reviews.Restore(repo, state); hooks != nil || err != nil {
 		return hooks, err
 	}
 	return shared.questions.Restore(agentName, agent, repo, issue, state)
@@ -75,8 +81,11 @@ func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Sourc
 	if t.GitHubPRs != nil {
 		count++
 	}
+	if t.GitHubReviews != nil {
+		count++
+	}
 	if count > 1 {
-		return nil, errors.New("trigger must set only one of githubIssues, githubPaths, or githubPRs")
+		return nil, errors.New("trigger must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
 	if t.GitHubIssues != nil {
 		return shared.questions.Source(agentName, agent), nil
@@ -92,6 +101,9 @@ func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Sourc
 			return nil, errors.New("githubPRs trigger maxCommits must be positive")
 		}
 		return githubprs.New(t.GitHubPRs, shared.client), nil
+	}
+	if t.GitHubReviews != nil {
+		return shared.reviews.Source(agentName, agent)
 	}
 	return nil, errors.New("unsupported or empty trigger")
 }

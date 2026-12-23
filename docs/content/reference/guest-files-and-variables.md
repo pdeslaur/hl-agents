@@ -201,3 +201,58 @@ A new issue gets the managed label and any `issues.labels`. `hl-agentd` adds no 
 `hl-agentd` stores each agent's last completed folder tree SHA, the commit it was read from and timestamp in `<stateDir>/paths/<agent>.json`.
 
 Filed issues carry the managed label `hl:<agent>:<path>` (`.` for the repository root); labels longer than 50 characters are shortened and suffixed with a 12-character hex hash. Each managed issue body ends with a hidden JSON comment (`<!-- hl-agents finding {...} -->`) that `hl-agentd` uses to match findings by `id`.
+
+## `HL_AGENTS_REVIEW_FILE`
+
+Set on [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) runs. Its value is `/run/hl-agents/review/findings.json`. The [`checksIdentity`]({{< relref "/reference/agent#agent" >}}) token is never passed to the microVM.
+
+## Review file and checks
+
+`hl-agentd` mounts a fresh per-run folder read-write at `/run/hl-agents/review` and removes it after the run ends. After a successful run, it reads `findings.json` there and publishes it as a [check]({{< relref "/reference/triggers#what-the-check-shows" >}}). `hl-agentd` does not inject format instructions into the prompt, so the agent's `prompt` must describe the JSON shape.
+
+### Review file format
+
+The file must be a single JSON object with a required `findings` array. Write `{"findings": []}` when there are no findings:
+
+```json
+{
+  "summary": "The cache is not safe for concurrent use.",
+  "findings": [
+    {
+      "title": "Lock the map in Set",
+      "body": "Two requests can write to the map at the same time.",
+      "path": "internal/cache/cache.go",
+      "line": 42,
+      "blocking": true
+    }
+  ]
+}
+```
+
+| Field | Type | Rules |
+|---|---|---|
+| `summary` | string | Optional. Markdown, at most 2 KiB (`2048` bytes). Without it, the check counts the findings. |
+
+Each entry in `findings` has these fields:
+
+| Field | Type | Rules |
+|---|---|---|
+| `title` | string | Required. Non-empty after sanitizing, single line (no `\n`), at most 256 bytes |
+| `body` | string | Required. Non-empty after sanitizing, Markdown, at most 32 KiB (`32768` bytes) |
+| `path` | string | Optional. The file, from the repository's root. Single line (no `\n`), at most 512 bytes |
+| `line` | integer | Optional. The line in the reviewed commit, `0` or more. It needs `path`, unless it's `0`, which is the same as leaving it out. |
+| `blocking` | boolean | Optional, `false` by default. One blocking finding makes the check fail. |
+
+**The check lists every finding, blocking ones first.** Text over GitHub's limit of 65,535 characters is cut off. The first 50 findings on lines that the pull request adds or changes also show next to those lines.
+
+### Host-side checks of a review
+
+`hl-agentd` treats the file as untrusted. One bad entry refuses the whole file, and the check ends as `neutral` with the reason. It refuses the file if:
+
+- the path is a symlink or anything other than a regular file
+- the file is larger than 256 KiB (`262144` bytes) or is not valid UTF-8
+- the file is not a single JSON object, has an unknown field or trailing data, or has more than 200 findings
+- any field fails a rule above
+- any text contains the run's GitHub token
+
+`hl-agentd` sanitizes `summary`, `title`, `body` and `path` with the same [sanitizing rules](#sanitizing) as questions.

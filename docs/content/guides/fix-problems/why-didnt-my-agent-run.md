@@ -47,6 +47,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 | `githubIssues trigger: skipping issue with merged agent PR` | A pull request from `agent/issue-<n>` is already merged. | Close the issue or remove its label. |
 | No log entry (GitHub issues) | Filters didn't match, an open `agent/issue-<n>` pull request exists, the issue has open blockers or sub-issues, or it is past the 2,000-item limit. | Check [What it skips]({{< relref "/reconcilers/github-issues#what-it-skips" >}}) on GitHub issues. |
 | No log entry (GitHub pull requests) | Filters didn't match, it is from a fork, it is assigned, it reached `maxCommits`, CI is pending, mergeability is unknown or there are no findings. | Check [What it skips]({{< relref "/reconcilers/github-pull-requests#what-it-skips" >}}) on GitHub pull requests. |
+| No log entry (pull request reviews) | Filters didn't match, it is from a fork, it is assigned, it has a conflict, another check failed or isn't done, or the commit already has a completed review. | Check [Which commit is reviewed]({{< relref "/reference/triggers#which-commit-is-reviewed" >}}). |
 | No log entry (Repository paths) | The folder hasn't changed since its last completed audit. | Check [What it skips]({{< relref "/reconcilers/repository-paths#what-it-skips" >}}) on Repository paths. |
 
 **If a run started and failed**, check `ERROR` in [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) or see [Read a past run]({{< relref "/guides/fix-problems/read-a-past-run" >}}).
