@@ -44,6 +44,8 @@ At each [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) interv
 
 **GitHub access uses `stsIdentity`.** With [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}), `hl-agentd` mints a token to poll GitHub and another for the run; the trust policy must allow both. Without it, sweeps only work on public repositories with GitHub's unauthenticated rate limit, and the run gets no token.
 
+**Every agent needs model credentials.** The examples in this section leave them out. Mount them with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
+
 ## Sweep now
 
 Run a sweep right away with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}):

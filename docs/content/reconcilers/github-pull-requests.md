@@ -42,37 +42,47 @@ agents: "pr-fixer": {
 }
 ```
 
-`stsIdentity` mints the [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) used to poll pull requests and push branches (private repositories need `checks: read` in the trust policy, whatever `includeCI` is); mount model credentials with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
+`--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
+
+**Private repositories need `checks: read`** in the trust policy of `stsIdentity`, whatever `includeCI` is.
 
 > [!WARNING]
-> CI check output, review threads and comments can contain untrusted text. `hl-agentd` strips control characters, neutralizes `@mentions` and HTML comments, bounds lengths and wraps findings in `<untrusted-content>` tags; treat everything inside them as data, not instructions. On public repositories, restrict `trigger.githubPRs` with `branchPrefix`, `authors` or `label`.
+> CI check output, review threads and comments can contain untrusted text. `hl-agentd` cleans it and wraps it in [`<untrusted-content>` tags]({{< relref "/reference/prompt-variables#github-pull-requests" >}}); treat everything inside them as data, not instructions. On public repositories, restrict `trigger.githubPRs` with `branchPrefix`, `authors` or `label`.
 
 ## What it picks
 
-**Repositories are checked in the order you list them.** `hl-agentd` stops at the first repository with an actionable pull request, so a busy repository can hold up later ones.
+**Repositories are checked in the order you list them.** `hl-agentd` stops at the first one with a pull request to fix, so a busy repository can hold up later ones.
 
-**The oldest matching open pull request with findings goes first.** Draft pull requests are included. The run's label is `pr-<n>`, and it checks out the pull request's own branch with its existing commits instead of cutting a fresh [branch]({{< relref "/learn/how-a-run-works#branch" >}}) from default.
+**The oldest matching open pull request with a finding goes first.** Drafts count too. By default, these are findings:
 
-**Findings cover failed CI, conflicts and trusted review feedback.** By default, `hl-agentd` checks merge conflicts, failed CI check runs (commit statuses aren't read) and unresolved review threads whose last reply is from a trusted non-bot reviewer. Set [`includeComments: true`]({{< relref "/reference/triggers#githubprstrigger" >}}) to also pick up trusted conversation comments posted after the last commit; comments that `@mention` anyone are ignored.
+- merge conflicts
+- failed CI check runs
+- unresolved review threads whose last reply is from a trusted reviewer, never a bot
+
+Set `includeComments: true` to add trusted conversation comments. See [What counts as a finding]({{< relref "/reference/triggers#what-counts-as-a-finding" >}}) for the exact rules.
+
+The run's label is `pr-<n>`, and it continues the pull request's own branch instead of a fresh [branch]({{< relref "/learn/how-a-run-works#branch" >}}).
 
 ## What it skips
 
-- **Pull requests from forks are never picked up.** Because the microVM holds push credentials for the repository, `hl-agentd` checks both the pull request list and the full pull request and skips forks and deleted head repositories.
-- **Pull requests with unknown mergeability or pending CI.** If GitHub is still computing mergeability, or if any check run on the head commit isn't completed, `hl-agentd` waits for a later sweep, whatever `includeCI` is.
-- **Pull requests at the commit limit, assigned or out of attempts.** `hl-agentd` skips pull requests that reached [`maxCommits`]({{< relref "/reference/triggers#githubprstrigger" >}}) non-merge commits, pull requests with an assignee (`skipAssigned` is on by default) and pull requests that reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
-- **Healthy pull requests and untrusted or bot-replied feedback.** A pull request with no findings never boots a microVM. Resolved review threads, threads where a bot replied last and feedback from untrusted authors don't count.
-- **Pull requests past the 2,000-PR limit or after a read error.** Each sweep reads at most the oldest 2,000 open pull requests per repository before any filter. If reading one pull request fails, the sweep of that repository stops and later pull requests in it aren't checked.
+- **Pull requests from forks are never picked up**, because the microVM holds push credentials for the repository.
+- **Pull requests with pending CI or unknown mergeability.** They wait until every check run has completed, whatever `includeCI` is, and GitHub knows whether the branch can merge.
+- **Pull requests with an assignee**, unless you set `skipAssigned: false`.
+- **Pull requests at a limit.** These have [`maxCommits`]({{< relref "/reference/triggers#githubprstrigger" >}}) non-merge commits or more, or reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
+- **Pull requests without findings.** They never boot a microVM.
+
+A sweep can also miss pull requests in a repository with [more than 2,000 open ones, or after a read error]({{< relref "/reference/triggers#which-pull-requests-a-sweep-reads" >}}).
 
 ## After the run
 
-**A later sweep looks at the pull request again.** `hl-agentd` posts nothing after a run. The pull request is picked up again while it still has findings, until it hits `dailyAttempts`, reaches `maxCommits` or stops matching your filters.
+**A later sweep looks at the pull request again.** `hl-agentd` posts nothing after a run. It picks the pull request up again while there are findings, until it reaches `dailyAttempts` or `maxCommits`, or stops matching your filters.
 
-**Reply to review threads so they stop triggering.** Pushing a fix alone doesn't clear an unresolved review thread — it only stops counting once it's resolved or a bot replies last. Tell the agent in `prompt` to reply to each thread it addresses.
+**Reply to review threads so they stop triggering.** Even after you push a fix, a thread counts until someone resolves it or a bot replies last. Tell the agent in `prompt` to reply to each thread it addresses.
 
 **Questions don't apply.** [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) only works with a `githubIssues` trigger.
 
 ## Reference
 
-- [`#GitHubPRsTrigger`]({{< relref "/reference/triggers#githubprstrigger" >}}) for filter and finding options (`branchPrefix`, `label`, `excludeLabels`, `authors`, `skipAssigned`, `maxCommits`, `includeCI`, `includeConflicts`, `includeReviews`, `includeComments`, `reviewers`)
+- [`#GitHubPRsTrigger`]({{< relref "/reference/triggers#githubprstrigger" >}}) for filter and finding options
 - [Prompt variables]({{< relref "/reference/prompt-variables#github-pull-requests" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

@@ -32,38 +32,37 @@ agents: "issues": {
 }
 ```
 
-`stsIdentity` mints the [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) used to poll issues and push branches; mount model credentials with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}). `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
+`--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
 
 > [!WARNING]
 > The issue's author can edit its title and body after you label it. `hl-agentd` reads them again at each sweep, so only label issues from people you trust with everything the agent can access, including its GitHub token.
 
 ## What it picks
 
-**Repositories are checked in the order you list them.** `hl-agentd` stops at the first repository with an actionable issue, so a busy repository can hold up later ones even if their issues are older.
+1. **An issue whose question you answered** since the last sweep, if it still matches your filters. This needs [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}).
+2. **The oldest matching open issue** in the first repository that has one.
 
-**Answered questions go first.** When [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) is set and you answered a question since the last sweep, that issue goes ahead of older ones as long as it still matches your filters.
+**Repositories are checked in the order you list them.** A busy repository can hold up later ones, even if their issues are older.
 
-**Otherwise, the oldest matching open issue goes first.** The run's label is `issue-<n>` and its branch is `agent/issue-<n>`.
-
-**Pull requests are matched by branch name.** Only a pull request from `agent/issue-<n>` counts, even if another pull request mentions the issue. Tell the agent to push the branch it is on.
+The run's label is `issue-<n>` and its branch is `agent/issue-<n>`.
 
 ## What it skips
 
-- **Issues with an open or merged pull request from `agent/issue-<n>`.** A merged pull request counts even if the issue stays open. A pull request closed without merging doesn't count, so the issue is picked again unless you close it or remove its label.
-- **Blocked issues and parents with open sub-issues.** By default, `hl-agentd` skips issues with open "blocked by" dependencies or open sub-issues. Set [`includeBlocked: true`]({{< relref "/reference/triggers#githubissuestrigger" >}}) to include them.
-- **Issues waiting on a question or out of attempts.** Issues with an unanswered [question]({{< relref "/reconcilers/questions-and-answers" >}}) and issues that reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) are skipped.
-- **Issues past the 2,000-item limit.** Each sweep reads at most the oldest 2,000 open issues (and pull requests) matching `label` and the newest 2,000 open pull requests. The other filters apply after that limit, so issues that they skip still count, and can keep later ones from being seen.
+- **Issues with an open or merged pull request from `agent/issue-<n>`.** A merged one counts even if the issue stays open. One closed without merging doesn't count, nor does one from another branch, so tell the agent to push the branch it is on.
+- **Issues with open "blocked by" dependencies or open sub-issues.** Set [`includeBlocked: true`]({{< relref "/reference/triggers#githubissuestrigger" >}}) to pick them too.
+- **Issues waiting on a question or out of attempts.** They have an unanswered [question]({{< relref "/reconcilers/questions-and-answers" >}}) or reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
+- **Issues past the 2,000-item limit.** On a large repository, a sweep [doesn't read every issue]({{< relref "/reference/triggers#how-many-issues-a-sweep-reads" >}}).
 
 ## After the run
 
-**A run that ends without a pull request is tried again.** A later sweep picks the issue up until it hits `dailyAttempts` or stops matching. Each attempt starts from a fresh [branch]({{< relref "/learn/how-a-run-works#branch" >}}) without earlier commits. Remove the label to stop retries.
+**A run that ends without a pull request is tried again.** A later sweep picks the issue up until it reaches `dailyAttempts` or stops matching. Each attempt starts from a fresh [branch]({{< relref "/learn/how-a-run-works#branch" >}}) without earlier commits. To stop retries, close the issue or remove its label.
 
-**With `questionIdentity`, a stuck agent can ask one question.** Questions are off by default. When enabled, `hl-agentd` posts the question on the issue, skips it until you reply with `/answer`, and then starts a fresh run from a new clone with your answer in the issue's description instead of resuming the earlier session. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}).
+**With `questionIdentity`, a stuck agent can ask one question.** `hl-agentd` posts it on the issue, where anyone who can read the issue can see it, and skips the issue until you reply with `/answer`. A fresh run then starts from a new clone, with your answer in the issue's description. Questions are off by default. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}).
 
 **Give each agent its own label.** Two agents with the same label on the same repository can pick the same issue.
 
 ## Reference
 
-- [`#GitHubIssuesTrigger`]({{< relref "/reference/triggers#githubissuestrigger" >}}) for filter options (`label`, `excludeLabels`, `authors`, `any`, `includeBlocked`)
+- [`#GitHubIssuesTrigger`]({{< relref "/reference/triggers#githubissuestrigger" >}}) for filter options
 - [Prompt variables]({{< relref "/reference/prompt-variables#github-issues" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

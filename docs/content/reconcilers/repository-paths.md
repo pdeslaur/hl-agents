@@ -40,43 +40,37 @@ agents: "code-audit": {
 }
 ```
 
-`stsIdentity` mints the [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) used to read repository trees and clone code (read-only is enough, or omit it for public repositories); mount model credentials with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}). Filing issues is off by default: set `issuesIdentity` to a separate trust policy with `issues: write`. Its token stays on the host and never enters the microVM.
+`--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
 
-`hl-agentd` doesn't tell the agent the findings format, so include the JSON shape and ask it to reuse earlier `id`s in `prompt`. `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first.
+**`stsIdentity` only needs to read here**, and you can omit it for public repositories.
+
+**Filing issues is off by default.** To turn it on, set `issuesIdentity` to a separate trust policy with `issues: write`. Its token stays on the host and never enters the microVM.
+
+**Describe the findings format in `prompt`.** `hl-agentd` doesn't tell the agent, so include the JSON shape and ask it to reuse earlier `id`s.
 
 ## What it picks
 
-**Patterns match folders only.** Each entry in `paths` is an exact folder path (such as `"internal/dispatcher"` or `"."` for the repository root) or a single-segment `*` glob (such as `"internal/*"`). `*` doesn't cross `/`, and files aren't matched.
+**Patterns match folders, not files.** Each entry in `paths` is an exact folder, such as `"internal/dispatcher"` or `"."` for the repository root, or a pattern such as `"internal/*"`. `*` doesn't cross `/`.
 
-**Folders are compared across every repository in `repos`.** Unlike the other reconcilers, `hl-agentd` checks all of the agent's repositories before choosing, so one busy repository doesn't hold up the rest.
-
-**Never-audited folders go first, then the one audited longest ago.** Ties follow the order of `repos`, then of `paths`, then alphabetical by folder name. Each run works on a fresh copy of the repository's default branch.
+**Never-audited folders go first, then the one audited longest ago.** `hl-agentd` compares folders [across all of the agent's `repos`]({{< relref "/reference/triggers#which-folder-goes-first" >}}), so a busy repository doesn't hold up the rest.
 
 ## What it skips
 
-- **Unchanged folders.** A folder counts as changed only when its content differs from its last completed audit. Changing `prompt` or `model` doesn't trigger another audit. Unchanged folders never boot a microVM.
-- **Folders out of attempts.** Folders that reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) are skipped; attempts count per repository and folder.
-- **Repositories with read errors.** If reading one repository fails, `hl-agentd` logs a warning and checks the rest. If GitHub truncates a repository's file tree, however, the whole sweep fails instead of guessing which folders changed.
+- **Unchanged folders.** Only a change to the folder's content since its last completed audit counts, not a new `prompt` or `model`. Unchanged folders never boot a microVM.
+- **Folders out of attempts.** [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) counts per repository and folder.
+- **Repositories that can't be read.** `hl-agentd` checks the others, but a file tree that GitHub truncates [fails the whole sweep]({{< relref "/reference/triggers#which-folder-goes-first" >}}).
 
 ## After the run
 
-**An audit counts as completed once the run succeeds and its findings are filed.** A run succeeds when the agent exits with `0` or `hl-agentd` [closes its tab once it has finished]({{< relref "/reference/agent#when-a-tab-closes" >}}). Without `issuesIdentity`, `hl-agentd` records the audit right away and files nothing. If the run fails, existing issues stay untouched and the folder stays eligible for retry.
+**An audit is complete once the run succeeds and its findings are filed.** Without `issuesIdentity`, nothing is filed and success is enough. If the run or the filing fails, a later sweep tries the folder again. The same goes for [missing or invalid findings]({{< relref "/reference/guest-files-and-variables#findingsjson-format" >}}).
 
-**Missing or invalid findings trigger a retry.** With `issuesIdentity`, if the run succeeds but `findings.json` is missing or fails validation, `hl-agentd` logs a warning, leaves existing issues untouched and doesn't record the audit, so a later sweep tries the folder again. The run itself still shows as `succeeded`.
+**Findings become GitHub issues, matched by `id`.** `hl-agentd` closes issues that the audit no longer reports, updates those that changed and opens the rest, up to `issues.maxOpenIssues` per folder (default `5`). Findings over the limit aren't filed. See [How findings become issues]({{< relref "/reference/guest-files-and-variables#how-findings-become-issues" >}}) for each step and the labels.
 
-**Findings reconcile into GitHub issues by `id`.** Before the run, `hl-agentd` passes open managed issues for that folder in `.Data.Prior` and `prior.json` so the agent can reuse their `id`s. After a successful run, `hl-agentd`:
-
-1. Closes open managed issues whose `id` isn't in `findings.json`, with a comment.
-2. Updates open managed issues whose `id` is still reported when the title or body changed. Only the managed label is updated, so labels you added stay and labels you removed stay removed.
-3. Opens issues for newly reported findings, up to `issues.maxOpenIssues` (default `5` per folder). Findings over the limit aren't filed, and the audit is still recorded.
-
-Filed issues carry the managed label `hl:<agent>:<path>` (shortened with a hash suffix if over 50 characters) plus any `issues.labels` set when the issue is created; `hl-agentd` adds no default labels.
-
-**Add `skip:<agent>` and leave the issue open to opt it out.** `hl-agentd` won't update or close a skipped issue. It still counts toward `maxOpenIssues` and is still passed to the agent as an earlier finding. Closed issues aren't read, so if you close one and a later audit reports the same finding, `hl-agentd` opens another issue.
+**Add `skip:<agent>` and leave the issue open to opt it out.** `hl-agentd` won't update or close it, but it still counts toward `maxOpenIssues`. If you close an issue instead and a later audit reports the same finding, `hl-agentd` opens another one.
 
 ## Reference
 
 - [`#GitHubPathsTrigger`]({{< relref "/reference/triggers#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/agent#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
-- [Guest files and variables]({{< relref "/reference/guest-files-and-variables#hl_agents_findings_file" >}}) for `/run/hl-agents/findings`, `findings.json` format and limits, `prior.json` and `HL_AGENTS_FINDINGS_FILE`
+- [Guest files and variables]({{< relref "/reference/guest-files-and-variables#hl_agents_findings_file" >}}) for `/run/hl-agents/findings`, `findings.json` format and limits, how findings become issues, `prior.json` and `HL_AGENTS_FINDINGS_FILE`
 - [Prompt variables]({{< relref "/reference/prompt-variables#repository-paths" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

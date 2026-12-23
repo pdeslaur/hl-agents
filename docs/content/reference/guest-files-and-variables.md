@@ -101,6 +101,24 @@ If sanitizing leaves the question or any option empty, the question is rejected.
 
 Once a question is posted, `hl-agentd` closes the tab right away without waiting for [`keepOpen`]({{< relref "/reference/agent#when-a-tab-closes" >}}) or `ttl`. A run whose question was posted is recorded as `succeeded`, whatever its exit code.
 
+## How answers are read
+
+At each sweep, `hl-agentd` uses the `questionIdentity` token to read the comments posted after an open question. It takes the first one that starts with `/answer`, followed by a space or new line and an answer. The author must be an `OWNER`, `MEMBER` or `COLLABORATOR` of the repository.
+
+For a question with three options, where option 2 is `Bake it into the images`:
+
+| Comment | Result |
+|---|---|
+| `/answer 2 keep it small` | Recorded as `Option 2: Bake it into the images`, followed by `keep it small` |
+| `/answer 2.`, `/answer option 2`, `/answer 7` or any other text | Recorded as written |
+| `/answer: 2`, `/answers`, an empty `/answer`, or a comment that only quotes `/answer` | Ignored |
+
+**The answer goes in the issue's description.** `hl-agentd` adds it under `## Decisions`, above the first collapsed `<details>` section. The question is copied from its comment as it reads at that moment, so edits to the comment count.
+
+**Answers wait while no sweep runs.** A sweep does nothing while the agent is running, and scheduled sweeps also wait while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}).
+
+**An issue holds one open question at most.** `hl-agentd` ignores another question on the issue until the first is answered or withdrawn. Only the agent that asked is paused on that issue.
+
 ## Host state and retried posts
 
 `hl-agentd` stores open questions in `<stateDir>/questions/questions.json` (with the comment ID, URL, nonce and options) so they survive restarts. `hl-agentd` identifies each question's comment by its stored ID rather than the bot account, because other agents can share the same bot account.
@@ -109,7 +127,7 @@ If posting a question comment fails, `hl-agentd` keeps the question and retries 
 
 ## `HL_AGENTS_FINDINGS_FILE`
 
-Set on `githubPaths` runs when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is configured. Its value is `/run/hl-agents/findings/findings.json`. See [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) for how audit findings are reconciled into GitHub issues.
+Set on `githubPaths` runs when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is configured. Its value is `/run/hl-agents/findings/findings.json`. See [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) to set it up.
 
 Without `issuesIdentity`, `hl-agentd` does not mount `/run/hl-agents/findings` and does not set `HL_AGENTS_FINDINGS_FILE`. The `issuesIdentity` token is never passed to the microVM.
 
@@ -161,6 +179,22 @@ Because the microVM writes `findings.json`, `hl-agentd` treats it as untrusted. 
 Before filing or updating issues, `hl-agentd` sanitizes `title`, `body` and `path` with the same [sanitizing rules](#sanitizing) as questions.
 
 If `findings.json` is missing or refused after a successful run, `hl-agentd` logs a warning, leaves existing issues untouched and does not record the path audit so a later sweep tries the folder again. The run itself still shows as `succeeded`.
+
+### How findings become issues
+
+A run [succeeds]({{< relref "/reference/agent#when-a-tab-closes" >}}) when the agent exits with `0`, or when `hl-agentd` closes its tab once it has finished. `hl-agentd` then compares `findings.json` with the folder's open managed issues by `id`, in this order:
+
+1. **Close** issues whose `id` isn't in `findings.json`, with a comment.
+2. **Update** issues whose `id` is still reported, if the title or body changed. Labels you added stay, and labels you removed stay removed.
+3. **Open** issues for the other findings, until the folder has [`maxOpenIssues`]({{< relref "/reference/agent#issues" >}}) open ones. Findings over the limit aren't filed, and the audit is still recorded.
+
+A new issue gets the managed label and any `issues.labels`. `hl-agentd` adds no other labels.
+
+**Issues labeled `skip:<agent>` are left alone.** They aren't updated or closed, but count toward `maxOpenIssues`.
+
+**Closed issues aren't read.** If a later audit reports the same finding, `hl-agentd` opens another issue.
+
+**A failed run changes no issues.** The folder stays eligible for another audit. Without `issuesIdentity`, `hl-agentd` records the audit as soon as the run succeeds.
 
 ### Host state and managed labels
 
