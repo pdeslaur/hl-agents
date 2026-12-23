@@ -40,7 +40,7 @@ func (s *Server) sharedTriggers() *triggers {
 			Poll:          s.triggerPoll,
 			ResetAttempts: s.resetAttempts,
 		}
-		t.reviews = &githubreviews.Reviews{StateDir: s.Config.StateDir, Auth: s.GitHubAuth, Client: t.client, Now: s.now}
+		t.reviews = &githubreviews.Reviews{StateDir: s.Config.StateDir, Auth: s.GitHubAuth, Client: t.client, ToolBinary: s.ToolBinary, Now: s.now}
 	})
 	return t
 }

@@ -15,6 +15,8 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -30,6 +32,8 @@ type Reviews struct {
 	// Auth mints the tokens that write the checks. They never leave the host.
 	Auth   githubauth.Minter
 	Client *github.Client
+	// ToolBinary serves the review tool in the microVM.
+	ToolBinary string
 	// CheckApp is as in Source.
 	CheckApp string
 	// Now is time.Now when nil.
@@ -47,7 +51,7 @@ func ReviewsRoot(stateDir string) string {
 }
 
 // Source returns the Source for an agent with a githubReviews trigger. It fails when the agent's reviews could not be
-// published.
+// reported or published.
 func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) {
 	if err := agent.CheckChecksIdentity(); err != nil {
 		return nil, fmt.Errorf("agent %q: %w", agentName, err)
@@ -57,6 +61,9 @@ func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) 
 	}
 	if rs.StateDir == "" {
 		return nil, fmt.Errorf("agent %q sets checksIdentity %q but the fleet has no state directory", agentName, agent.ChecksIdentity)
+	}
+	if rs.ToolBinary == "" {
+		return nil, fmt.Errorf("agent %q has a githubReviews trigger but hl-agentd can't find its own binary, which serves the %s tool", agentName, reportreview.Name)
 	}
 	store, err := rs.unpublished()
 	if err != nil {
@@ -197,8 +204,8 @@ func (r *review) Before(ctx context.Context) (reconcile.Extras, error) {
 	}
 	r.saved.Dir = dir
 	return reconcile.Extras{
-		Folders: []reconcile.Folder{{Name: "review folder", HostPath: dir, GuestPath: GuestDir}},
-		Env:     map[string]string{EnvVar: GuestFile},
+		Folders: []reconcile.Folder{{Name: "review folder", HostPath: dir, GuestPath: reportreview.GuestDir}},
+		Tools:   []tool.Tool{reportreview.Tool},
 	}, nil
 }
 
@@ -348,7 +355,7 @@ func (r *review) result(ctx context.Context, token string, end reconcile.End) Ch
 	if end.Result != reconcile.Succeeded {
 		return unfinishedCheck(end)
 	}
-	res, readErr := ReadFile(r.saved.Dir, end.GuestToken)
+	res, readErr := reportreview.ReadFile(r.saved.Dir, end.GuestToken)
 	var changed ChangedLines
 	if res != nil && len(res.Findings) > 0 {
 		var err error

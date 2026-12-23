@@ -1,40 +1,18 @@
-// Package githubreviews finds the pull request commits that need a review, reads the review that a microVM wrote,
-// and publishes it as a GitHub check run.
+// Package githubreviews finds the pull request commits that need a review, and publishes the review as a GitHub check
+// run.
 //
-// The microVM is untrusted, so the host always decides the check's name and conclusion, refuses unsafe files and
-// any that contain the run's GitHub token, and sanitizes all text before publishing it.
+// A review agent reports its review with the tool in the reportreview package. The microVM is untrusted, so what the
+// tool wrote is checked and sanitized again, and the host always decides the check's name and conclusion.
 package githubreviews
 
 import (
-	"errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
-	"github.com/pdeslaur/hl-agents/internal/untrusted"
-)
-
-// GuestDir is where a run's review folder is mounted in the microVM.
-const GuestDir = "/run/hl-agents/review"
-
-// FileName is the file the review agent writes its findings to, in GuestDir.
-const FileName = "findings.json"
-
-// GuestFile is the full path of the findings file in the microVM. Runs get it as $HL_AGENTS_REVIEW_FILE.
-const GuestFile = GuestDir + "/" + FileName
-
-// EnvVar is the variable that tells the agent where to write its findings.
-const EnvVar = "HL_AGENTS_REVIEW_FILE"
-
-// Limits on the untrusted review file and its entries. Sizes are in bytes.
-const (
-	MaxSize        = 256 << 10
-	MaxFindings    = 200
-	MaxSummarySize = 2048
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 )
 
 // GitHub Check Runs API limits. Lengths are in runes.
@@ -63,29 +41,7 @@ const (
 	AnnotationLevelFailure = "failure"
 )
 
-var (
-	// ErrTooLarge is returned for a review file over MaxSize.
-	ErrTooLarge = fmt.Errorf("review file is larger than %d bytes", MaxSize)
-	// ErrContainsSecret is returned when the review file contains the run's GitHub token.
-	ErrContainsSecret = errors.New("review file contains the run's GitHub token")
-)
-
 const truncationSuffix = "\n\n...(truncated)"
-
-// Result is the review written by an agent.
-type Result struct {
-	Summary  string    `json:"summary,omitempty"`
-	Findings []Finding `json:"findings"`
-}
-
-// Finding is one issue reported by a review agent on a pull request.
-type Finding struct {
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	Path     string `json:"path,omitempty"`
-	Line     int    `json:"line,omitempty"`
-	Blocking bool   `json:"blocking,omitempty"`
-}
 
 // Check is the completed check run conclusion and output produced from a review.
 type Check struct {
@@ -109,120 +65,10 @@ func (c ChangedLines) Contains(path string, line int) bool {
 	return ok
 }
 
-// ReadFile reads and validates FileName in dir, and returns nil when it doesn't exist. It refuses symlinks,
-// special files, files over the limits and files that contain secret, the run's GitHub token. When secret is empty,
-// it refuses any token like it. Errors never repeat untrusted content.
-func ReadFile(dir, secret string) (*Result, error) {
-	raw, err := untrusted.ReadFile(filepath.Join(dir, FileName), MaxSize)
-	if err != nil {
-		return nil, classifyReadError(err)
-	}
-	if raw == nil {
-		return nil, nil
-	}
-	if untrusted.HasGuestToken(string(raw), secret) {
-		return nil, ErrContainsSecret
-	}
-
-	var doc Result
-	if err := untrusted.DecodeJSON(raw, &doc); err != nil {
-		return nil, classifyDecodeError(err)
-	}
-
-	if doc.Findings == nil {
-		return nil, errors.New("review file is missing the findings array")
-	}
-	if len(doc.Findings) > MaxFindings {
-		return nil, fmt.Errorf("review file has %d findings, want at most %d", len(doc.Findings), MaxFindings)
-	}
-
-	summary := untrusted.Sanitize(doc.Summary)
-	if len(summary) > MaxSummarySize {
-		return nil, fmt.Errorf("review summary is longer than %d bytes", MaxSummarySize)
-	}
-
-	out := make([]Finding, 0, len(doc.Findings))
-	for i, f := range doc.Findings {
-		title, body, path := untrusted.Sanitize(f.Title), untrusted.Sanitize(f.Body), untrusted.Sanitize(f.Path)
-		for strings.HasPrefix(path, "./") {
-			path = strings.TrimPrefix(path, "./")
-		}
-		if err := untrusted.CheckFinding(title, body, path); err != nil {
-			return nil, fmt.Errorf("finding %d %w", i+1, err)
-		}
-		if f.Line < 0 {
-			return nil, fmt.Errorf("finding %d has a negative line number", i+1)
-		}
-		if f.Line > 0 && path == "" {
-			return nil, fmt.Errorf("finding %d sets a line number without a path", i+1)
-		}
-
-		out = append(out, Finding{
-			Title:    title,
-			Body:     body,
-			Path:     path,
-			Line:     f.Line,
-			Blocking: f.Blocking,
-		})
-	}
-
-	res := &Result{
-		Summary:  summary,
-		Findings: out,
-	}
-	// Again on the final text: decoding JSON and dropping control characters can put a split secret back together.
-	if ContainsSecret(res, secret) {
-		return nil, ErrContainsSecret
-	}
-	return res, nil
-}
-
-func classifyReadError(err error) error {
-	switch {
-	case errors.Is(err, untrusted.ErrTooLarge):
-		return ErrTooLarge
-	case errors.Is(err, untrusted.ErrNotRegular):
-		return errors.New("review file is not a regular file")
-	case errors.Is(err, untrusted.ErrInvalidUTF8):
-		return errors.New("review file is not valid UTF-8")
-	case errors.Is(err, syscall.ELOOP):
-		return errors.New("review file is a symlink")
-	default:
-		return errors.New("review file could not be read")
-	}
-}
-
-func classifyDecodeError(err error) error {
-	switch {
-	case errors.Is(err, untrusted.ErrTrailingData):
-		return errors.New("review file has trailing data after the JSON object")
-	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		return errors.New("review file contains an unknown JSON field")
-	default:
-		return errors.New("review file is not valid JSON")
-	}
-}
-
-// ContainsSecret reports whether any text field of r has secret, or any token like it when secret is empty.
-func ContainsSecret(r *Result, secret string) bool {
-	if r == nil {
-		return false
-	}
-	if untrusted.HasGuestToken(r.Summary, secret) {
-		return true
-	}
-	for _, f := range r.Findings {
-		if untrusted.HasGuestToken(f.Title, secret) || untrusted.HasGuestToken(f.Body, secret) || untrusted.HasGuestToken(f.Path, secret) {
-			return true
-		}
-	}
-	return false
-}
-
-// BuildCheck turns the outcome of ReadFile into a check: Failure with a blocking finding, Success without one,
-// and Neutral with the reason when the file is missing or invalid. Blocking findings come first. Annotations are
+// BuildCheck turns the outcome of reportreview.ReadFile into a check: Failure with a blocking finding, Success without one,
+// and Neutral with the reason when there is no valid review. Blocking findings come first. Annotations are
 // capped at MaxAnnotations and exclude findings outside changed, while Output.Text lists all findings.
-func BuildCheck(result *Result, readErr error, changed ChangedLines) Check {
+func BuildCheck(result *reportreview.Review, readErr error, changed ChangedLines) Check {
 	if readErr != nil {
 		return Check{
 			Conclusion: ConclusionNeutral,
@@ -237,12 +83,12 @@ func BuildCheck(result *Result, readErr error, changed ChangedLines) Check {
 			Conclusion: ConclusionNeutral,
 			Output: github.CheckOutput{
 				Title:   "Review did not produce findings",
-				Summary: fmt.Sprintf("The review agent did not write %s.", FileName),
+				Summary: "The review agent did not report a review.",
 			},
 		}
 	}
 
-	var blocking, other []Finding
+	var blocking, other []reportreview.Finding
 	for _, f := range result.Findings {
 		if f.Blocking {
 			blocking = append(blocking, f)
@@ -302,12 +148,12 @@ func BuildCheck(result *Result, readErr error, changed ChangedLines) Check {
 	}
 }
 
-func formatFindingsText(blocking, other []Finding) string {
+func formatFindingsText(blocking, other []reportreview.Finding) string {
 	if len(blocking) == 0 && len(other) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	writeSection := func(heading string, list []Finding) {
+	writeSection := func(heading string, list []reportreview.Finding) {
 		if len(list) == 0 {
 			return
 		}
@@ -346,12 +192,12 @@ func formatLocation(path string, line int) string {
 	}
 }
 
-func buildAnnotations(blocking, other []Finding, changed ChangedLines) []github.CheckAnnotation {
+func buildAnnotations(blocking, other []reportreview.Finding, changed ChangedLines) []github.CheckAnnotation {
 	if len(changed) == 0 {
 		return nil
 	}
 	var out []github.CheckAnnotation
-	appendFrom := func(list []Finding, level string) {
+	appendFrom := func(list []reportreview.Finding, level string) {
 		for _, f := range list {
 			if len(out) >= MaxAnnotations {
 				return

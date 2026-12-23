@@ -27,15 +27,10 @@ agents: {
 
 			First check out the commit to review. The branch can have moved since.
 			git fetch origin {{.PR.HeadSHA}} && git checkout --detach {{.PR.HeadSHA}}
-			If that fails, stop without writing a review.
+			If that fails, stop without reporting a review.
 
 			Review the changes in: git diff origin/{{.PR.BaseRef}}...HEAD
 			Don't change, commit or push anything.
-
-			Write your review to $HL_AGENTS_REVIEW_FILE as:
-			{"summary": "...", "findings": [{"title": "...", "body": "...", "path": "a.go", "line": 12, "blocking": true}]}
-			Set blocking only for problems that must be fixed before the merge.
-			Write {"findings": []} if there are no findings.
 			"""
 	}
 	"pr-fixer": {
@@ -70,6 +65,8 @@ agents: {
 
 **Each identity is a separate trust policy.** `reviewer` only reads, so the reviewing agent can't push. `reviewer-checks` writes the check, and its token stays on the host. See [Permissions for reviews]({{< relref "/reference/triggers#permissions-for-reviews" >}}). `agents` can [push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}), and also needs `checks: read`.
 
+**Your `prompt` doesn't need to explain how to report.** `hl-agentd` gives the reviewer a [`report_review`]({{< relref "/reference/guest-files-and-variables#report_review" >}}) tool and instructions. If the review breaks a rule, the tool tells the agent what is wrong, and it can report again.
+
 ## What it picks
 
 **The oldest matching pull request goes first**, in the first of `repos` that has one. Its latest commit must have passed CI, have no merge conflicts and have no review yet. See [Which commit is reviewed]({{< relref "/reference/triggers#which-commit-is-reviewed" >}}) for the exact rules.
@@ -90,7 +87,7 @@ The check's result decides what happens next:
 |---|---|---|
 | `failure` | The review has a blocking finding | Gets the findings and pushes a fix |
 | `success` | The review has no blocking finding | Nothing |
-| `neutral` | The review didn't finish, or its file was missing or refused | Nothing. Push a commit to get another review. |
+| `neutral` | The review didn't finish, or the agent never reported a valid one | Nothing. Push a commit to get another review. |
 | `skipped` | The pull request isn't reviewed | Nothing |
 
 **The fixer waits while a review is in progress.** It starts once every check on the commit has completed.
@@ -108,6 +105,6 @@ Don't make the check required for merging until you trust its findings:
 ## Reference
 
 - [`#GitHubReviewsTrigger`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) for options, permissions and check results
-- [Review file and checks]({{< relref "/reference/guest-files-and-variables#review-file-and-checks" >}}) for the format of the review
+- [`report_review`]({{< relref "/reference/guest-files-and-variables#report_review" >}}) for the tool, its format and limits
 - [Prompt variables]({{< relref "/reference/prompt-variables#pull-request-reviews" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

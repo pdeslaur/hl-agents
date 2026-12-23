@@ -42,7 +42,7 @@ func poll(t *testing.T, rs *Reviews) *reconcile.WorkItem {
 
 // restartDaemon returns Reviews that share only the state directory and GitHub with rs.
 func restartDaemon(rs *Reviews) *Reviews {
-	return &Reviews{StateDir: rs.StateDir, Auth: rs.Auth, Client: rs.Client}
+	return &Reviews{StateDir: rs.StateDir, Auth: rs.Auth, Client: rs.Client, ToolBinary: rs.ToolBinary}
 }
 
 func succeededRun() reconcile.End {

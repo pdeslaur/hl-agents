@@ -48,7 +48,7 @@ Open the trigger's folder. It has everything that only this trigger does: how it
 | `githubIssues` | [`internal/reconcile/githubissues`](../internal/reconcile/githubissues) | Give the agent a tool to ask a question, and post the question on the issue |
 | `githubPRs` | [`internal/reconcile/githubprs`](../internal/reconcile/githubprs) | None |
 | `githubPaths` | [`internal/reconcile/githubpaths`](../internal/reconcile/githubpaths) | Give the agent a tool to report findings, file them as issues, and record the audit |
-| `githubReviews` | [`internal/reconcile/githubreviews`](../internal/reconcile/githubreviews) | Start a check, and end it with the review |
+| `githubReviews` | [`internal/reconcile/githubreviews`](../internal/reconcile/githubreviews) | Give the agent a tool to report its review, start a check, and end it with the review |
 
 Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in [`internal/github`](../internal/github).
 

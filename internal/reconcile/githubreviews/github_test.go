@@ -10,6 +10,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 )
 
 func newTestGitHub(h http.HandlerFunc) *github.Client {
@@ -78,7 +79,8 @@ func TestPublish(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42, "html_url": "https://github.com/org/repo/runs/42"})
 		})
 
-		dir := writeReviewFile(t, []byte(`{
+		dir := t.TempDir()
+		writeReview(t, dir, `{
 			"summary": "Found a race condition.",
 			"findings": [
 				{
@@ -89,9 +91,9 @@ func TestPublish(t *testing.T) {
 					"blocking": true
 				}
 			]
-		}`))
+		}`)
 
-		res, readErr := ReadFile(dir, "guest-tok")
+		res, readErr := reportreview.ReadFile(dir, "guest-tok")
 		chk := BuildCheck(res, readErr, changed)
 		cr, err := Publish(context.Background(), gh, PublishOptions{
 			Token:   "host-tok",
@@ -130,9 +132,10 @@ func TestPublish(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": 77, "html_url": "https://github.com/org/repo/runs/77"})
 		})
 
-		dir := writeReviewFile(t, []byte(`{"findings": [{"title": "t", "body": "leaked `+secret+`"}]}`))
+		dir := t.TempDir()
+		writeReview(t, dir, `{"findings": [{"title": "t", "body": "leaked `+secret+`"}]}`)
 
-		res, readErr := ReadFile(dir, secret)
+		res, readErr := reportreview.ReadFile(dir, secret)
 		chk := BuildCheck(res, readErr, changed)
 		cr, err := Publish(context.Background(), gh, PublishOptions{
 			Token:      "host-tok",

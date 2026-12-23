@@ -4,11 +4,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubreviews"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -103,11 +105,15 @@ func TestReviewEndToEnd(t *testing.T) {
 				t.Errorf("guest GH_TOKEN = %q, want tok-reviewer", got)
 			}
 			checkNoToken(t, req, checksToken)
-			m, ok := mountAt(req, githubreviews.GuestDir)
-			if !ok || req.ExtraEnv[githubreviews.EnvVar] != githubreviews.GuestFile {
-				t.Fatalf("mounts = %+v, env = %v, want the review folder and file", req.Mounts, req.ExtraEnv)
+			m, ok := mountAt(req, reportreview.GuestDir)
+			if !ok {
+				t.Fatalf("mounts = %+v, want the review folder", req.Mounts)
 			}
-			if err := os.WriteFile(filepath.Join(m.HostPath, githubreviews.FileName), []byte(review), 0o644); err != nil {
+			i := slices.IndexFunc(req.Command, isMCPConfig)
+			if i < 0 || !strings.Contains(req.Command[i], `["mcp","report_review"]`) {
+				t.Errorf("command = %q, want an MCP config with only report_review", req.Command)
+			}
+			if err := os.WriteFile(filepath.Join(m.HostPath, reportreview.FileName), []byte(review), 0o644); err != nil {
 				t.Error(err)
 			}
 		},
@@ -117,6 +123,10 @@ func TestReviewEndToEnd(t *testing.T) {
 	srv := newTestServer(t, t.TempDir(), "reviewer", agent)
 	srv.Runner = fr
 	srv.GitHubAuth = identMinter{}
+	srv.ToolBinary = filepath.Join(t.TempDir(), "hl-agentd")
+	if err := os.WriteFile(srv.ToolBinary, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	useGitHub(srv, gh)
 	sweep := func() *RunRecord {
 		t.Helper()
@@ -177,6 +187,25 @@ func TestReviewWithoutGitHubAuth(t *testing.T) {
 	}
 }
 
+func TestReviewNeedsToolBinary(t *testing.T) {
+	gh := githubtest.New(t, "example/app", "")
+	gh.AddIssue(reviewablePR("commit-1"))
+	agent := testAgent()
+	setReviews(&agent)
+	srv := newTestServer(t, t.TempDir(), "reviewer", agent)
+	srv.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("a run started, want none") }}
+	srv.GitHubAuth = identMinter{}
+	useGitHub(srv, gh)
+
+	rec, err := srv.Reconcile(t.Context(), "reviewer", false)
+	if rec != nil || err == nil || !strings.Contains(err.Error(), "can't find its own binary") {
+		t.Errorf("Reconcile() = %+v, %v, want an error about the binary", rec, err)
+	}
+	if checks := gh.Issue(7).CheckRuns; len(checks) != 0 {
+		t.Errorf("checks = %+v, want none", checks)
+	}
+}
+
 func TestReviewAfterRestart(t *testing.T) {
 	for name, tc := range map[string]struct {
 		noAgents   bool
@@ -202,7 +231,8 @@ func TestReviewAfterRestart(t *testing.T) {
 				if check := onlyCheck(t, f.gh); check.Status != "in_progress" {
 					t.Fatalf("check while hl-agentd is stopped = %+v, want it in progress", check)
 				}
-				f.write("reviews", githubreviews.FileName, blockingReview)
+				// The literal name: a run that started before an upgrade still writes it.
+				f.write("reviews", "findings.json", blockingReview)
 				f.host.ended["block:session:1"] <- 0
 
 				f.noAgents = tc.noAgents
