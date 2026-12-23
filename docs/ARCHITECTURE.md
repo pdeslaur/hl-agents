@@ -93,7 +93,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 |---|---|
 | [`modules/fleet`](../modules/fleet) | The options of a fleet and its agents, their checks, and what `hl` installs on the host |
 | [`modules/agent`](../modules/agent) | An agent deployed on its own, and `hl agent run` |
-| [`standard`](../standard) | Registers the modules and their CUE with `hl` |
+| [`modules/standard`](../modules/standard) | Registers the modules and their CUE with `hl` |
 | [`cue.go`](../cue.go) | Embeds the CUE files |
 
 ### Internal packages
