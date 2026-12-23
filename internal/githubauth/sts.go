@@ -43,9 +43,9 @@ type SPIREMinter struct {
 
 // Token mints a GitHub token scoped to repo's owner under identity.
 func (m *SPIREMinter) Token(ctx context.Context, repo, identity string) (string, error) {
-	owner, name, ok := strings.Cut(repo, "/")
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-		return "", fmt.Errorf("invalid repo %q (expected owner/name)", repo)
+	owner, err := repoOwner(repo)
+	if err != nil {
+		return "", err
 	}
 	if identity == "" {
 		return "", errors.New("octo-sts identity is required")
@@ -61,6 +61,14 @@ func (m *SPIREMinter) Token(ctx context.Context, repo, identity string) (string,
 	}
 
 	return m.exchange(ctx, jwtToken, owner, identity)
+}
+
+func repoOwner(repo string) (string, error) {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return "", fmt.Errorf("invalid repo %q (expected owner/name)", repo)
+	}
+	return owner, nil
 }
 
 func (m *SPIREMinter) fetchJWT(ctx context.Context, audience string) (string, error) {
