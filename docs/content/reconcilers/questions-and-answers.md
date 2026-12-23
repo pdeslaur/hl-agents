@@ -5,7 +5,7 @@ aliases:
   - /guides/questions/
 ---
 
-An agent running the [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) reconciler can ask you one question on an issue and wait for your answer. Use this when an agent gets stuck on a decision that's yours to make, so its question reaches you instead of staying in its terminal.
+An agent running the [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) reconciler can ask you one question on an issue and wait for your answer. Use this when an agent can get stuck on a decision that's yours to make.
 
 Questions are off by default. They work with Claude Code and `agy`.
 
@@ -45,20 +45,20 @@ Questions are off by default. They work with Claude Code and `agy`.
      - app
    ```
 
-3. Keep `issues: read` in the policy for `stsIdentity` so the microVM cannot post on issues itself, then apply the host:
+3. Keep `issues: read` in the policy for `stsIdentity` so the microVM can't post on issues itself. Then apply the host:
 
    ```bash
    hl host apply srv01
    ```
 
-**The `questionIdentity` token stays on the host.** `hl-agentd` mints it to post the question, read comments and record the answer. The microVM never receives it.
+**The `questionIdentity` token stays on the host.** The microVM never receives it.
 
 > [!WARNING]
 > Questions let an agent publish text on your issues, which are public on a public repository. An agent can include private code, logs or other details by mistake, and `hl-agentd` only refuses a question that contains the run's own GitHub token. Tell the agent what not to include, and turn questions on only for repositories where you accept that risk.
 
 ## What a question looks like
 
-`hl-agentd` gives the agent an [`ask_question`]({{< relref "/reference/guest-files-and-variables#ask_question" >}}) tool and adds instructions to its prompt, so your prompt doesn't need to explain questions. When the agent asks, `hl-agentd` posts a comment on the issue, [closes the tab]({{< relref "/reference/agent#when-a-tab-closes" >}}), and skips the issue on later sweeps:
+`hl-agentd` gives the agent an [`ask_question`]({{< relref "/reference/guest-files-and-variables#ask_question" >}}) tool and instructions, so your prompt doesn't need to explain questions. When the agent asks, `hl-agentd` posts a comment on the issue and [closes the tab]({{< relref "/reference/agent#when-a-tab-closes" >}}):
 
 ```markdown
 **The `issues` agent has a question about this issue.** A collaborator can answer it with a comment that starts with `/answer`, followed by the answer. The agent won't work on this issue until then.
@@ -72,29 +72,29 @@ Questions are off by default. They work with Claude Code and `agy`.
 Reply with `/answer <number>` and any extra notes.
 ```
 
-**An issue holds one open question at most.** Another question while one is open is ignored. An open question pauses only the agent that asked it.
+**The agent skips the issue until you answer.** Other agents can still work on it. An issue holds one open question at most.
 
-**You can edit or withdraw a question.** Edit the comment to remove anything that shouldn't be public; the recorded decision copies the comment as it reads when answered. Delete the comment, or close the issue, to withdraw the question so the issue is worked on again at the next sweep.
+**You can edit or withdraw a question.** Edit the comment to remove anything that shouldn't be public. To withdraw the question, delete the comment and the agent works on the issue again at the next sweep. Closing the issue withdraws it too.
 
 ## Answer a question
 
-Reply on the issue with a comment that starts with `/answer`, followed by a space or new line and your answer:
+Reply on the issue with a comment that starts with `/answer`, followed by an option number, your own words or both:
 
 ```text
 /answer 2 keep it small
 ```
 
-**Use the option number first, alone.** `/answer 2 keep it small` is recorded as `Option 2: Bake it into the images`, followed by `keep it small`. `/answer 2.`, `/answer option 2`, an out-of-range number, or any other text is recorded as written. `/answer: 2`, `/answers`, an empty `/answer`, and comments that only quote `/answer` are ignored.
+See [How answers are read]({{< relref "/reference/guest-files-and-variables#how-answers-are-read" >}}) for the forms that count.
 
-**Only collaborators can answer.** `hl-agentd` accepts comments from repository `OWNER`, `MEMBER`, or `COLLABORATOR` accounts posted after the question. If several valid comments answer it, the first one counts.
+**Only collaborators can answer.** The first valid answer from the repository's owner, an organization member or a collaborator counts.
 
-**Answers are read at the next sweep**, from a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) or [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}). A sweep does nothing while the agent is running, and scheduled sweeps also wait while the agent is paused. When `hl-agentd` reads the answer, it:
+**Answers are read at the next sweep**, from a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) or [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}). `hl-agentd` then:
 
-1. Adds the question and answer to the issue's description under `## Decisions`, above the first collapsed `<details>` section.
+1. Adds the question and answer to the issue's description under `## Decisions`.
 2. Gives the issue a fresh set of [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
-3. Starts a fresh run from a new clone ahead of other issues, once [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it and as long as the issue still matches the trigger.
+3. Starts a fresh run from a new clone ahead of other issues, if the issue still matches the trigger and once [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
 
 ## Reference
 
-- [Guest files and variables]({{< relref "/reference/guest-files-and-variables" >}}) for the `ask_question` tool format, CLI setup, file checks, sanitizing, `questions.json` and retried posts
+- [Guest files and variables]({{< relref "/reference/guest-files-and-variables" >}}) for the `ask_question` tool format, CLI setup, file checks, sanitizing, answers, `questions.json` and retried posts
 - [`#Agent`]({{< relref "/reference/agent#agent" >}}) for `questionIdentity`

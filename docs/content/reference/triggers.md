@@ -51,6 +51,15 @@ Which open issues in the agent's `repos` to work on. An issue must match every f
 > [!WARNING]
 > Without `label`, `authors` or `any`, the agent works on every open issue. On a public repository, anyone can open one and so give your agent instructions.
 
+### How many issues a sweep reads
+
+In each repository it checks, a sweep reads at most:
+
+- the oldest 2,000 open issues and pull requests that match `label`
+- the newest 2,000 open pull requests, to find those from `agent/issue-<n>`
+
+**The other filters apply after that limit.** Issues that they skip still count, and can keep later ones from being seen.
+
 ## `#GitHubIssuesRule`
 
 One of the rules in `any`. An issue must match every field you set in the rule.
@@ -89,7 +98,7 @@ These fields filter pull requests:
 | `skipAssigned` | bool | `true` | Skip pull requests that have an assignee |
 | `maxCommits` | int, 1 or more | `5` | Skip pull requests with this many commits or more. Commits from any author count, but merge commits don't. |
 
-These fields choose the [findings]({{< relref "/reconcilers/github-pull-requests#what-it-picks" >}}):
+These fields choose the [findings](#what-counts-as-a-finding):
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -101,6 +110,21 @@ These fields choose the [findings]({{< relref "/reconcilers/github-pull-requests
 
 `label`, `excludeLabels`, `authors` and `reviewers` ignore case. An empty list has no effect.
 
+### What counts as a finding
+
+- **CI:** a failed check run on the latest commit. Commit statuses aren't read.
+- **Conflicts:** the branch can't merge into its base.
+- **Review threads:** an unresolved thread whose last reply is from a trusted reviewer. A thread doesn't count if a bot or someone you don't trust replied last.
+- **Comments:** a conversation comment from a trusted reviewer, posted after the last commit. A comment that `@mentions` anyone doesn't count.
+
+### Which pull requests a sweep reads
+
+**A sweep reads at most the oldest 2,000 open pull requests per repository.** The limit applies before any filter.
+
+**A read error stops the sweep of that repository.** If reading one pull request fails, later ones in the same repository aren't checked.
+
+**Forks are checked twice.** `hl-agentd` skips a pull request if the list or the full pull request shows that it comes from a fork or a deleted repository.
+
 ## `#GitHubPathsTrigger`
 
 Which folders in the agent's `repos` to audit. [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) explains how `hl-agentd` picks one of them.
@@ -108,3 +132,11 @@ Which folders in the agent's `repos` to audit. [Repository paths]({{< relref "/r
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `paths` | list of one or more strings, not empty | *required* | The folders to audit, as exact paths or [`*` patterns]({{< relref "/reconcilers/repository-paths#what-it-picks" >}}), such as `"internal/*"` |
+
+### Which folder goes first
+
+`hl-agentd` checks every repository in `repos` before it chooses. Never-audited folders go first, then the one audited longest ago. Ties follow the order of `repos`, then of `paths`, then the folder's name.
+
+**If reading a repository fails, the sweep goes on without it.** `hl-agentd` logs a warning and checks the rest.
+
+**If GitHub truncates a repository's file tree, the whole sweep fails.** `hl-agentd` doesn't guess which folders changed.

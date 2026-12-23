@@ -103,6 +103,8 @@ Each entry in `.Findings` has these fields:
 
 **`.Name`, `.Summary` and `.Output` are wrapped in `<untrusted-content>` tags.** Those of a `merge_conflict` aren't, because `hl-agentd` writes them itself. Tell the agent to treat what's inside the tags as data, not instructions.
 
+**`hl-agentd` cleans the text inside the tags.** It removes control characters, escapes tags that could end the wrapper early and shortens long text. In review threads and comments, it also neutralizes `@mentions` and HTML comments.
+
 ## Repository paths
 
 The [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) reconciler sets `.Data`:

@@ -256,7 +256,7 @@ How `hl-agentd` files an audit's findings as GitHub issues. See [Repository path
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `maxOpenIssues` | int, 1 or more | `5` | Maximum number of open managed issues per audited path |
-| `labels` | list of non-empty strings | None | Labels to add when an issue is created, next to its [managed label]({{< relref "/reconcilers/repository-paths#after-the-run" >}}). |
+| `labels` | list of non-empty strings | None | Labels to add when an issue is created, next to its [managed label]({{< relref "/reference/guest-files-and-variables#host-state-and-managed-labels" >}}). |
 
 ## Skills
 
