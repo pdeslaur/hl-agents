@@ -18,8 +18,7 @@ func NewNonce() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-// marker is the hidden line that identifies a question's comment. Questions
-// can't contain it, because untrusted.Sanitize escapes every HTML comment.
+// marker can't be in a question, because untrusted.Sanitize escapes every HTML comment.
 func marker(nonce string) string {
 	return "<!-- hl-agents question " + nonce + " -->"
 }
@@ -30,15 +29,11 @@ func header(agent string) string {
 		"The agent won't work on this issue until then.", agent)
 }
 
-// questionLabel starts the question in a comment that lists options.
 const questionLabel = "**Question:** "
 
-// answerHint ends the options in a comment that lists them.
 const answerHint = "Reply with `/answer <number>` and any extra notes."
 
-// CommentBody returns the comment that asks q, a sanitized question that
-// isn't posted yet. It numbers q's options, if it has any, and marks the
-// recommended one.
+// CommentBody returns the comment that asks q, a sanitized question that isn't posted yet.
 func CommentBody(q Question) string {
 	text := q.Text
 	if len(q.Options) > 0 {
@@ -57,15 +52,12 @@ func CommentBody(q Question) string {
 	return header(q.Agent) + "\n\n" + text + "\n\n" + marker(q.Nonce) + "\n"
 }
 
-// HasMarker reports whether body is the comment that asked the question
-// marked with nonce.
+// HasMarker reports whether body is the comment that asked the question marked with nonce.
 func HasMarker(body, nonce string) bool {
 	return strings.Contains(body, marker(nonce))
 }
 
-// QuestionText returns the question shown in a question comment, as it reads
-// now: someone with access to the repository may have edited it, for instance
-// to remove a private detail.
+// QuestionText returns the question as its comment reads now: someone may have edited it to remove a private detail.
 func QuestionText(agent, nonce, body string) string {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	body = strings.ReplaceAll(body, marker(nonce), "")

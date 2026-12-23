@@ -22,11 +22,9 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// defaultMaxOpenIssues is the cap on open managed issues per audited path when an agent omits issues.maxOpenIssues.
 const defaultMaxOpenIssues = 5
 
-// Audits makes the Sources of all agents, and what their runs do with the findings. Share one, because it holds the
-// only Store of each agent.
+// Audits makes the Sources of all agents. Share one, because it holds the only Store of each agent.
 type Audits struct {
 	// StateDir is the fleet's state directory. Without it, audits aren't remembered.
 	StateDir string
@@ -88,7 +86,7 @@ func (a *Audits) Restore(agentName string, agent fleet.Agent, repo string, state
 	return &audit{audits: a, agentName: agentName, agent: agent, repo: repo, work: *saved.Work, dir: saved.FindingsDir}, nil
 }
 
-// store returns agent's Store, opening it lazily under StateDir, or (nil, nil) without a StateDir.
+// store returns nil without a StateDir.
 func (a *Audits) store(agent string) (*Store, error) {
 	if a.StateDir == "" {
 		return nil, nil
@@ -134,7 +132,7 @@ func (a *audit) State() any {
 	return auditState{Work: &work, FindingsDir: a.dir}
 }
 
-// Before gives the run the findings tool and its folder, with prior.json in it, when the agent has an issuesIdentity.
+// Before gives an agent with an issuesIdentity the findings tool and its folder.
 func (a *audit) Before(context.Context) (reconcile.Extras, error) {
 	if a.agent.IssuesIdentity == "" {
 		return reconcile.Extras{}, nil
@@ -169,8 +167,7 @@ func (a *audit) openFindings() (string, error) {
 	return dir, nil
 }
 
-// After files the findings of a run that succeeded, then records the audit. A path whose findings weren't filed is
-// audited again.
+// After records the audit only once its findings are filed. Otherwise, the path is audited again.
 func (a *audit) After(ctx context.Context, end reconcile.End) {
 	if end.Result != reconcile.Succeeded {
 		return

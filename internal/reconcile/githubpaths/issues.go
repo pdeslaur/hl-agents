@@ -17,13 +17,10 @@ import (
 
 const (
 	// maxLabelLen is GitHub's maximum length for a label name.
-	maxLabelLen = 50
-	// managedLabelColor is the hex color used when creating a managed label.
+	maxLabelLen       = 50
 	managedLabelColor = "0e8a16"
-	// managedLabelDesc is the description set when creating a managed label.
-	managedLabelDesc = "Managed by hl-agentd audit findings reconciler"
-	// closeComment is posted when an open finding is no longer reported.
-	closeComment = "Closing: this finding was not reported in the latest audit."
+	managedLabelDesc  = "Managed by hl-agentd audit findings reconciler"
+	closeComment      = "Closing: this finding was not reported in the latest audit."
 )
 
 // OpenFinding is an open managed issue paired with its decoded finding.
@@ -38,21 +35,18 @@ type OpenFinding struct {
 type ReconcileOptions struct {
 	// Token is the GitHub token for the agent's issuesIdentity.
 	Token string
-	// Repo is the target repository in "owner/name" form.
-	Repo string
-	// Identity is the agent's identity name, used for managed and skip labels.
+	Repo  string
+	// Identity is the agent's name, used for the managed and skip labels.
 	Identity string
-	// Path is the audited path within the repo (empty or "." for the repo root).
+	// Path is the audited path, empty or "." for the root of the repository.
 	Path string
-	// Labels are the extra labels from the agent's config applied when creating issues.
+	// Labels are added to the issues that are created, not to existing ones.
 	Labels []string
-	// MaxOpenIssues caps the number of open managed issues for this path.
-	// Zero or negative means no cap.
+	// MaxOpenIssues caps the open managed issues for this path. Zero or negative means no cap.
 	MaxOpenIssues int
 }
 
-// ReconcileResult summarizes the actions taken by Reconcile and the findings
-// that remain open afterward (for use as prior input on the next run).
+// ReconcileResult counts what Reconcile did, and has the findings that are still open.
 type ReconcileResult struct {
 	Created int
 	Updated int
@@ -62,8 +56,7 @@ type ReconcileResult struct {
 	Open    []OpenFinding
 }
 
-// IssuesAPI is the part of GitHub's API that the findings reconciler uses.
-// github.Client implements it.
+// IssuesAPI is the part of github.Client that the findings reconciler uses.
 type IssuesAPI interface {
 	ListOpenIssues(ctx context.Context, token, repo, label string) ([]github.Issue, error)
 	EnsureLabel(ctx context.Context, token, repo, name, color, description string) error
@@ -85,9 +78,8 @@ func (r *FindingsReconciler) api() IssuesAPI {
 	return &github.Client{}
 }
 
-// ManagedLabel returns the label used to identify issues managed for identity
-// and auditPath. Labels longer than GitHub's 50-character limit are truncated
-// and suffixed with a deterministic SHA-256 hash.
+// ManagedLabel returns the label of the issues managed for identity and auditPath. One over GitHub's limit is cut, and
+// ends with a hash to stay unique.
 func ManagedLabel(identity, auditPath string) string {
 	clean := cleanAuditPath(auditPath)
 	raw := "hl:" + identity + ":" + clean
@@ -119,8 +111,7 @@ func cleanAuditPath(p string) string {
 	return c
 }
 
-// RenderIssue formats a finding as a GitHub issue title and body, embedding
-// the JSON finding comment at the end of the body.
+// RenderIssue returns the title and body of f's issue, with f embedded at the end of the body.
 func RenderIssue(f reportfindings.Finding) (title, body string, err error) {
 	sanitized := reportfindings.Finding{
 		ID:    f.ID,
@@ -136,9 +127,7 @@ func RenderIssue(f reportfindings.Finding) (title, body string, err error) {
 	return sanitized.Title, bodyText + "\n\n" + encoded, nil
 }
 
-// ListOpen returns all currently open managed findings for opts's repo,
-// identity, and path. Open issues without a valid embedded finding comment are
-// ignored.
+// ListOpen returns the open managed findings, and ignores issues without a valid embedded finding.
 func (r *FindingsReconciler) ListOpen(ctx context.Context, token, repo, identity, auditPath string) ([]OpenFinding, error) {
 	if repo == "" {
 		return nil, errors.New("repo is required")
@@ -173,15 +162,8 @@ func (r *FindingsReconciler) ListOpen(ctx context.Context, token, repo, identity
 	return out, nil
 }
 
-// Reconcile makes the repository's open managed issues for opts.Path match
-// latest:
-//   - Open managed issues whose ID is not in latest are closed with a comment.
-//   - Open managed issues whose ID is in latest are updated only when the
-//     rendered title or body changed; only the managed label is updated,
-//     preserving labels people added or removed.
-//   - New findings are created with opts.Labels + the managed label, up to
-//     opts.MaxOpenIssues (counted after closes).
-//   - Issues carrying skip:<identity> are left alone.
+// Reconcile makes the open managed issues for opts.Path match latest, except those with the skip label. An update keeps
+// the labels that people added, and doesn't add back those they removed.
 func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOptions, latest []reportfindings.Finding) (ReconcileResult, error) {
 	if opts.Repo == "" {
 		return ReconcileResult{}, errors.New("repo is required")
@@ -238,8 +220,7 @@ func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOption
 	var res ReconcileResult
 	openCount := 0
 
-	// 1. Close open managed issues whose ID is no longer in latest (unless skipped).
-	// Closes run before creates so freed slots count toward MaxOpenIssues.
+	// Closes run before creates, so freed slots count toward MaxOpenIssues.
 	for _, tr := range openTracked {
 		if _, exists := latestByID[tr.finding.ID]; exists {
 			continue
@@ -264,7 +245,6 @@ func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOption
 		res.Closed++
 	}
 
-	// 2. Update open managed issues that still exist in latest (only if changed).
 	for _, tr := range openTracked {
 		f, exists := latestByID[tr.finding.ID]
 		if !exists {
@@ -306,7 +286,6 @@ func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOption
 		})
 	}
 
-	// 3. Create issues for new findings, respecting MaxOpenIssues.
 	labelEnsured := false
 	for _, f := range latest {
 		if _, exists := byID[f.ID]; exists {

@@ -16,11 +16,9 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// defaultPoll is how often a run's question file is read while the run is going.
 const defaultPoll = 10 * time.Second
 
-// postTimeout bounds the GitHub calls that post a question once its run is over, which can be after the run's
-// context is done.
+// postTimeout bounds posting a question, which can happen after the run's context is done.
 const postTimeout = time.Minute
 
 func questionsRoot(stateDir string) string {
@@ -108,7 +106,6 @@ func (q *questionRun) Before(ctx context.Context) (reconcile.Extras, error) {
 	}, nil
 }
 
-// off reports whether the agent can't ask questions, and logs why.
 func (q *questionRun) off(ctx context.Context) bool {
 	reason := q.questions.offReason(q.agent)
 	if reason != "" {
@@ -153,8 +150,7 @@ func (q *questionRun) Watch(ctx context.Context, guestToken string) (done <-chan
 	}
 }
 
-// findAsked looks for the question that the run asked before a restart. No run starts on an issue with an open
-// question, so one is this run's.
+// findAsked relies on no run starting on an issue with an open question, so one is this run's from before a restart.
 func (q *questionRun) findAsked() {
 	for _, open := range q.questions.Store.List(q.agentName) {
 		if open.Repo != q.repo || open.Issue != q.issue {
@@ -167,7 +163,6 @@ func (q *questionRun) findAsked() {
 	}
 }
 
-// poll checks for a question every interval until stop is closed.
 func (q *questionRun) poll(ctx context.Context, interval time.Duration, stop <-chan struct{}) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -183,7 +178,7 @@ func (q *questionRun) poll(ctx context.Context, interval time.Duration, stop <-c
 	}
 }
 
-// check posts the run's question if it wrote one. Only the first question of a run is posted.
+// check posts only the first question of a run.
 func (q *questionRun) check(ctx context.Context) {
 	log := clog.FromContext(ctx)
 	q.mu.Lock()

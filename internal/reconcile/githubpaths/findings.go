@@ -12,12 +12,10 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
-// PriorFindingsFileName is the file listing open managed findings written by the host
-// before boot, in reportfindings.GuestDir.
+// PriorFindingsFileName is the file in reportfindings.GuestDir that lists the open findings before the run starts.
 const PriorFindingsFileName = "prior.json"
 
-// WritePriorFindings writes prior findings to PriorFindingsFileName in dir using the same
-// {"findings": [...]} envelope as reportfindings.JSONFileName.
+// WritePriorFindings writes prior to PriorFindingsFileName in dir, in the format of reportfindings.JSONFileName.
 func WritePriorFindings(dir string, prior []reportfindings.Finding) error {
 	if prior == nil {
 		prior = []reportfindings.Finding{}
@@ -43,25 +41,20 @@ const (
 	commentSuffix = " -->"
 )
 
-// EncodeFinding returns an HTML comment containing f encoded as JSON, safe to embed
-// in a GitHub issue body. Any "--" or ">" inside the JSON is escaped using
-// JSON unicode escapes so the content cannot close the HTML comment early.
+// EncodeFinding returns f as JSON in an HTML comment for an issue body. It escapes "--" and ">", so the content can't
+// close the comment early.
 func EncodeFinding(f reportfindings.Finding) (string, error) {
 	raw, err := json.Marshal(f)
 	if err != nil {
 		return "", fmt.Errorf("encode finding: %w", err)
 	}
-	// json.Marshal already escapes '<', '>', and '&' as \u003c, \u003e, \u0026.
-	// Escape "--" as well (and '>' defensively) so no sequence can close the
-	// HTML comment early.
+	// json.Marshal already escapes '>', so replacing it here is only defensive.
 	safe := strings.ReplaceAll(string(raw), "--", `\u002d\u002d`)
 	safe = strings.ReplaceAll(safe, ">", `\u003e`)
 	return commentPrefix + safe + commentSuffix, nil
 }
 
-// DecodeFinding extracts and decodes the finding embedded by EncodeFinding in body.
-// It returns ok=false with a nil error when body does not contain a finding
-// comment.
+// DecodeFinding returns the finding that EncodeFinding put in body, and false with a nil error when there's none.
 func DecodeFinding(body string) (reportfindings.Finding, bool, error) {
 	start := strings.Index(body, commentPrefix)
 	if start < 0 {

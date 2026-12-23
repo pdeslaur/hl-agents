@@ -31,8 +31,7 @@ func askingAgent() fleet.Agent {
 	}
 }
 
-// newQuestions returns Questions on a fake GitHub with the open issues 1 and 2. It adds the work items whose attempts
-// are reset to *resets.
+// newQuestions has the open issues 1 and 2, and adds the work items whose attempts are reset to *resets.
 func newQuestions(t *testing.T, resets *[]string) (*Questions, *githubtest.GitHub) {
 	t.Helper()
 	store, err := OpenQuestions(filepath.Join(t.TempDir(), "questions.json"))
@@ -74,7 +73,6 @@ func answer(gh *githubtest.GitHub, issue int) {
 	})
 }
 
-// nextFor returns the issue that Next finds, or nil.
 func nextFor(t *testing.T, qs *Questions, skip reconcile.SkipFunc) *reconcile.Issue {
 	t.Helper()
 	item, err := qs.Source("worker", askingAgent()).Next(t.Context(), []string{askRepo}, nil, skip)
