@@ -56,6 +56,7 @@ const (
 	ConclusionSuccess = "success"
 	ConclusionFailure = "failure"
 	ConclusionNeutral = "neutral"
+	ConclusionSkipped = "skipped"
 
 	AnnotationLevelNotice  = "notice"
 	AnnotationLevelWarning = "warning"

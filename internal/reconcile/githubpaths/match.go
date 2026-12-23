@@ -6,6 +6,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
 // TreeEntry is one directory entry from a GitHub git tree response.
@@ -48,10 +50,7 @@ func pathSlug(p string) string {
 func ExpandPaths(patterns []string, rootSHA string, trees []TreeEntry) ([]Work, error) {
 	cleaned := make([]string, len(patterns))
 	for i, pat := range patterns {
-		c := strings.Trim(pat, "/")
-		if c == "" {
-			c = "."
-		}
+		c := reconcile.CleanPathPattern(pat)
 		if c != "." {
 			if _, err := path.Match(c, ""); err != nil {
 				return nil, fmt.Errorf("invalid path pattern %q: %w", pat, err)

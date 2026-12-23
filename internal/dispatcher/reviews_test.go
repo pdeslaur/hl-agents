@@ -148,6 +148,9 @@ func TestReviewEndToEnd(t *testing.T) {
 	if rec := sweep(); rec != nil {
 		t.Errorf("sweep of an excluded pull request = %+v, want no run", rec)
 	}
+	if check := onlyCheck(t, gh); check.Conclusion != "skipped" {
+		t.Errorf("check of an excluded pull request = %+v, want skipped", check)
+	}
 
 	review = `{"findings": []}`
 	gh.AddIssue(reviewablePR("commit-2"))

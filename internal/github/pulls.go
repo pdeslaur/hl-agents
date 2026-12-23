@@ -14,13 +14,15 @@ const (
 	// reads.
 	maxPullRequestPages = 20
 	// GitHub lists at most 250 commits of a pull request.
-	maxCommitPages = 3
-	// GitHub lists at most 3,000 files of a pull request.
-	maxPullRequestFilePages = 30
+	maxCommitPages          = 3
+	maxPullRequestFilePages = MaxPullRequestFiles / perPage
 	// maxReviewThreadPages bounds how many pages of review threads one list call
 	// reads.
 	maxReviewThreadPages = 10
 )
+
+// MaxPullRequestFiles is how many files of a pull request GitHub lists at most.
+const MaxPullRequestFiles = 3000
 
 // BranchRef is the head or base of a pull request.
 type BranchRef struct {
@@ -175,13 +177,15 @@ func (c *Client) ListPullRequestCommits(ctx context.Context, token, repo string,
 // PullRequestFile is a file that a pull request changes.
 type PullRequestFile struct {
 	Path string
+	// PreviousPath is empty unless the file was renamed.
+	PreviousPath string
 	// Patch is the file's unified diff. It's empty for binary files and when the
 	// diff is too large.
 	Patch string
 }
 
 // ListPullRequestFiles returns the files that a pull request changes. GitHub
-// lists at most 3,000.
+// lists at most MaxPullRequestFiles.
 func (c *Client) ListPullRequestFiles(ctx context.Context, token, repo string, number int) ([]PullRequestFile, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {
@@ -199,7 +203,7 @@ func (c *Client) ListPullRequestFiles(ctx context.Context, token, repo string, n
 	}
 	var out []PullRequestFile
 	for _, i := range items {
-		out = append(out, PullRequestFile{Path: i.GetFilename(), Patch: i.GetPatch()})
+		out = append(out, PullRequestFile{Path: i.GetFilename(), PreviousPath: i.GetPreviousFilename(), Patch: i.GetPatch()})
 	}
 	return out, nil
 }

@@ -70,6 +70,7 @@ type GitHubReviewsTrigger struct {
 	ExcludeLabels []string `json:"excludeLabels,omitempty"`
 	Authors       []string `json:"authors,omitempty"`
 	SkipAssigned  *bool    `json:"skipAssigned,omitempty"`
+	Paths         []string `json:"paths,omitempty"`
 	CheckName     string   `json:"checkName,omitempty"`
 }
 
@@ -328,18 +329,28 @@ func (a Agent) checkTrigger() error {
 		if len(p.Paths) == 0 {
 			return fmt.Errorf("githubPaths trigger requires at least one path pattern")
 		}
-		for _, pat := range p.Paths {
-			if pat == "" {
-				return fmt.Errorf("githubPaths trigger contains an empty path pattern")
-			}
-			if _, err := path.Match(pat, ""); err != nil {
-				return fmt.Errorf("githubPaths trigger invalid pattern %q: %w", pat, err)
-			}
+		if err := checkPathPatterns("githubPaths", p.Paths); err != nil {
+			return err
 		}
 	}
 	if p := a.Trigger.GitHubPRs; p != nil {
 		if p.MaxCommits < 0 {
 			return fmt.Errorf("githubPRs trigger maxCommits must be positive")
+		}
+	}
+	if p := a.Trigger.GitHubReviews; p != nil {
+		return checkPathPatterns("githubReviews", p.Paths)
+	}
+	return nil
+}
+
+func checkPathPatterns(trigger string, patterns []string) error {
+	for _, pat := range patterns {
+		if pat == "" {
+			return fmt.Errorf("%s trigger contains an empty path pattern", trigger)
+		}
+		if _, err := path.Match(pat, ""); err != nil {
+			return fmt.Errorf("%s trigger invalid pattern %q: %w", trigger, pat, err)
 		}
 	}
 	return nil

@@ -72,6 +72,7 @@ func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) 
 			Authors:       t.Authors,
 			SkipAssigned:  t.SkipAssigned == nil || *t.SkipAssigned,
 		},
+		Paths:     t.Paths,
 		CheckName: checkName,
 		CheckApp:  rs.CheckApp,
 		Client:    rs.Client,
@@ -85,6 +86,22 @@ func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) 
 		},
 		unpublished: func(repo, commit string) bool { return store.has(repo, commit, checkName) },
 		publish:     func(ctx context.Context) { rs.publishAll(ctx, store) },
+		publishSkipped: func(ctx context.Context, repo, commit string, output github.CheckOutput) error {
+			r := &review{reviews: rs, repo: repo, saved: savedReview{Identity: agent.ChecksIdentity}}
+			token, err := r.token(ctx)
+			if err != nil {
+				return err
+			}
+			_, err = Publish(ctx, rs.Client, PublishOptions{
+				Token:   token,
+				Repo:    repo,
+				Name:    checkName,
+				HeadSHA: commit,
+				Check:   Check{Conclusion: ConclusionSkipped, Output: output},
+				Now:     rs.Now,
+			})
+			return err
+		},
 	}, nil
 }
 
