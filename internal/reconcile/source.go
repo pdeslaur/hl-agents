@@ -26,7 +26,7 @@ type Issue struct {
 	Labels  []string `json:"labels,omitempty"`
 }
 
-// WorkItem is one unit of actionable work discovered by a trigger Source.
+// WorkItem is one unit of actionable work discovered by a reconciler Source.
 type WorkItem struct {
 	Repo   string
 	Label  string
@@ -40,7 +40,7 @@ type WorkItem struct {
 	// Session names the Rex session that the item's run shares with others in Repo. When it's empty, the runs for
 	// one issue or pull request share theirs.
 	Session string
-	// Hooks is nil for a trigger that does nothing around a run.
+	// Hooks is nil for a reconciler that does nothing around a run.
 	Hooks Hooks
 }
 

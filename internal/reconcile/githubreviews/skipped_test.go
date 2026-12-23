@@ -12,11 +12,11 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// pollWith returns the next review of a reviewer with trigger.
-func pollWith(t *testing.T, rs *Reviews, trigger fleet.GitHubReviewsTrigger) *reconcile.WorkItem {
+// pollWith returns the next review of a reviewer with reconciler.
+func pollWith(t *testing.T, rs *Reviews, reconciler fleet.GitHubReviewsReconciler) *reconcile.WorkItem {
 	t.Helper()
 	agent := reviewAgent()
-	agent.Trigger.GitHubReviews = &trigger
+	agent.Reconciler.GitHubReviews = &reconciler
 	src, err := rs.Source("reviewer", agent)
 	if err != nil {
 		t.Fatal(err)
@@ -35,27 +35,27 @@ func changePR(gh *githubtest.GitHub, change func(*githubtest.Issue)) {
 	gh.AddIssue(pr)
 }
 
-func excludeSkipReview() fleet.GitHubReviewsTrigger {
-	return fleet.GitHubReviewsTrigger{BranchPrefix: "agent/", ExcludeLabels: []string{"skip-review"}}
+func excludeSkipReview() fleet.GitHubReviewsReconciler {
+	return fleet.GitHubReviewsReconciler{BranchPrefix: "agent/", ExcludeLabels: []string{"skip-review"}}
 }
 
 func TestSkippedCheckIsPublishedOnce(t *testing.T) {
 	for name, tc := range map[string]struct {
-		trigger fleet.GitHubReviewsTrigger
-		change  func(*githubtest.Issue)
-		reason  string
+		reconciler fleet.GitHubReviewsReconciler
+		change     func(*githubtest.Issue)
+		reason     string
 	}{
 		"excluded label": {excludeSkipReview(), func(pr *githubtest.Issue) { pr.Labels = []string{"Skip-Review"} }, `"skip-review"`},
 		"excluded label with a conflict": {excludeSkipReview(), func(pr *githubtest.Issue) {
 			pr.Labels, pr.Mergeable, pr.MergeableState = []string{"skip-review"}, new(false), "dirty"
 		}, `"skip-review"`},
-		"no path changed": {fleet.GitHubReviewsTrigger{Paths: []string{"internal/*", "cmd/*"}}, func(*githubtest.Issue) {}, "internal/*, cmd/*"},
+		"no path changed": {fleet.GitHubReviewsReconciler{Paths: []string{"internal/*", "cmd/*"}}, func(*githubtest.Issue) {}, "internal/*, cmd/*"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rs, gh := newReviews(t)
 			changePR(gh, tc.change)
 			for i := range 2 {
-				if item := pollWith(t, rs, tc.trigger); item != nil {
+				if item := pollWith(t, rs, tc.reconciler); item != nil {
 					t.Fatalf("poll %d: Next() = %+v, want nil", i+1, item)
 				}
 				check := onlyCheck(t, gh)
@@ -123,9 +123,9 @@ func TestOtherFiltersGetNoCheck(t *testing.T) {
 				pr.Labels = []string{"skip-review"}
 				change(pr)
 			})
-			trigger := excludeSkipReview()
-			trigger.Paths = []string{"internal/*"}
-			if item := pollWith(t, rs, trigger); item != nil {
+			reconciler := excludeSkipReview()
+			reconciler.Paths = []string{"internal/*"}
+			if item := pollWith(t, rs, reconciler); item != nil {
 				t.Errorf("Next() = %+v, want nil", item)
 			}
 			if writes := gh.Writes(); len(writes) != 0 {
@@ -144,7 +144,7 @@ func TestChangedPathGetsReview(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rs, gh := newReviews(t)
 			changePR(gh, func(pr *githubtest.Issue) { pr.Files = files })
-			if item := pollWith(t, rs, fleet.GitHubReviewsTrigger{Paths: []string{"internal/*"}}); item == nil {
+			if item := pollWith(t, rs, fleet.GitHubReviewsReconciler{Paths: []string{"internal/*"}}); item == nil {
 				t.Error("Next() = nil, want #7")
 			}
 			if writes := gh.Writes(); len(writes) != 0 {

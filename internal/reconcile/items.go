@@ -23,7 +23,7 @@ type ItemKinds struct {
 	Issues, PullRequests, Head bool
 }
 
-// Matcher selects the items that a trigger wants, by what lists of them show.
+// Matcher selects the items that a reconciler wants, by what lists of them show.
 type Matcher interface {
 	Kinds() ItemKinds
 	// Match returns the keys of the items to look up with a Resolver, in the order to work on them. repo has to be

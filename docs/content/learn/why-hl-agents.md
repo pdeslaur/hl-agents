@@ -29,7 +29,7 @@ modules: "fleet": fleet.#Fleet & {
 
 **GitHub tokens are minted per run.** By default, a run gets no GitHub token. With [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) on an agent and `spiffe: true` on the fleet, `hl-agentd` exchanges the host's SPIRE identity for a short-lived token at [octo-sts](https://github.com/octo-sts/app) instead of storing a personal access token. See [Let an agent push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}).
 
-**Runs are capped and scheduled.** Each agent can start 10 runs in any 24 hours by default ([`rateLimits`]({{< relref "/reference/agent#agent" >}})). Start runs by hand, on a [`schedule`]({{< relref "/reference/agent#agent" >}}), or with a **reconciler** — a loop selected by [`trigger`]({{< relref "/reference/agent#agent" >}}) that finds work, checks limits, runs the agent and follows up. See [What starts a run]({{< relref "/learn/what-starts-a-run" >}}) and [What limits a run]({{< relref "/learn/what-limits-a-run" >}}).
+**Runs are capped and scheduled.** Each agent can start 10 runs in any 24 hours by default ([`rateLimits`]({{< relref "/reference/agent#agent" >}})). Start runs by hand, on a [`schedule`]({{< relref "/reference/agent#agent" >}}), or with a **reconciler** — a loop set with [`reconciler`]({{< relref "/reference/agent#agent" >}}) that finds work, checks limits, runs the agent and follows up. See [What starts a run]({{< relref "/learn/what-starts-a-run" >}}) and [What limits a run]({{< relref "/learn/what-limits-a-run" >}}).
 
 ## The parts
 

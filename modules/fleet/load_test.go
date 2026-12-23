@@ -182,6 +182,8 @@ func TestLoadConfigKeepsOutdatedAgentsApart(t *testing.T) {
 		"agents/valid-alone.json":    `{"clis": [{"image": "img"}], "rateLimits": []}`,
 		"agents/no-entry.json":       `{"clis": [], "rateLimits": []}`,
 		"agents/daily-cap.json":      `{"clis": [{"image": "img"}], "dailyCap": 4}`,
+		"agents/trigger.json":        `{"clis": [{"image": "img"}], "rateLimits": [], "schedule": "1h", "trigger": {"githubIssues": {}}, "prompt": "Work"}`,
+		"agents/reconciler.json":     `{"clis": [{"image": "img"}], "rateLimits": [], "schedule": "1h", "reconciler": {"githubIssues": {}}, "prompt": "Work"}`,
 		"agents/two-entries.json":    `{"clis": [{"image": "img"}, {"image": "img"}], "rateLimits": []}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
@@ -193,10 +195,10 @@ func TestLoadConfigKeepsOutdatedAgentsApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := slices.Sorted(maps.Keys(cfg.Agents)), []string{"two-entries", "updated-alone", "valid-alone", "valid-in-fleet"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(cfg.Agents)), []string{"reconciler", "two-entries", "updated-alone", "valid-alone", "valid-in-fleet"}; !slices.Equal(got, want) {
 		t.Errorf("Agents = %v, want %v", got, want)
 	}
-	if got, want := slices.Sorted(maps.Keys(cfg.Outdated)), []string{"daily-cap", "no-entry", "outdated-alone", "outdated-in-fleet"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(cfg.Outdated)), []string{"daily-cap", "no-entry", "outdated-alone", "outdated-in-fleet", "trigger"}; !slices.Equal(got, want) {
 		t.Errorf("Outdated = %v, want %v", got, want)
 	}
 	if got, want := cfg.Outdated["outdated-alone"].AllowHosts, []string{"alone.example.com"}; !slices.Equal(got, want) {

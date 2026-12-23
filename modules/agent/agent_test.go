@@ -34,7 +34,7 @@ func TestRender(t *testing.T) {
 			KeepOpen:      "10m",
 			STSIdentity:   "hl-agents-issue-worker",
 			Schedule:      "1h",
-			Trigger:       &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
+			Reconciler:    &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}},
 			Prompt:        "Work on #{{.Issue.Number}} in {{.Repo}}",
 		},
 	}
@@ -113,10 +113,10 @@ func TestRenderChecksSettings(t *testing.T) {
 		want  string
 	}{
 		"prompt":           {fleet.Agent{CLIs: clis, Prompt: "{{.Unclosed"}, `agent "worker" invalid prompt template: template: prompt:1: unclosed action`},
-		"questionIdentity": {fleet.Agent{CLIs: clis, QuestionIdentity: "questions"}, `agent "worker": questionIdentity needs a githubIssues trigger`},
-		"issuesIdentity":   {fleet.Agent{CLIs: clis, IssuesIdentity: "audit-issues"}, `agent "worker": issuesIdentity needs a githubPaths trigger`},
-		"checksIdentity":   {fleet.Agent{CLIs: clis, ChecksIdentity: "checks"}, `agent "worker": checksIdentity needs a githubReviews trigger`},
-		"trigger":          {fleet.Agent{CLIs: clis, Trigger: &fleet.Trigger{}}, `agent "worker": trigger must set one of githubIssues, githubPaths, githubPRs, or githubReviews`},
+		"questionIdentity": {fleet.Agent{CLIs: clis, QuestionIdentity: "questions"}, `agent "worker": questionIdentity needs a githubIssues reconciler`},
+		"issuesIdentity":   {fleet.Agent{CLIs: clis, IssuesIdentity: "audit-issues"}, `agent "worker": issuesIdentity needs a githubPaths reconciler`},
+		"checksIdentity":   {fleet.Agent{CLIs: clis, ChecksIdentity: "checks"}, `agent "worker": checksIdentity needs a githubReviews reconciler`},
+		"reconciler":       {fleet.Agent{CLIs: clis, Reconciler: &fleet.Reconciler{}}, `agent "worker": reconciler must set one of githubIssues, githubPaths, githubPRs, or githubReviews`},
 		"clis":             {fleet.Agent{}, `agent "worker": clis must have at least one entry`},
 		"skills":           {fleet.Agent{CLIs: clis, Skills: map[string]map[string]string{"issue": {}}}, `agent "worker": skill "issue" has no SKILL.md`},
 		"memory":           {fleet.Agent{CLIs: clis, Memory: "128m"}, `agent "worker": memory "128m" is less than 256m`},

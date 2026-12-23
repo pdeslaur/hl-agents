@@ -52,7 +52,7 @@ func newQuestionGitHub(t *testing.T) *githubtest.GitHub {
 	return gh
 }
 
-// questionRequests returns the requests for a single issue or comment, which only questions send: the trigger lists.
+// questionRequests returns the requests for a single issue or comment, which only questions send: the reconciler lists.
 func questionRequests(gh *githubtest.GitHub) []githubtest.Request {
 	return slices.DeleteFunc(gh.Requests(), func(r githubtest.Request) bool { return !strings.HasPrefix(r.Path, qIssuesPath) })
 }
@@ -152,7 +152,7 @@ func questionAgent() fleet.Agent {
 		DailyAttempts:    2,
 		STSIdentity:      "runner",
 		QuestionIdentity: "asker",
-		Trigger:          &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}},
+		Reconciler:       &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}},
 		Prompt:           "Work on #{{.Issue.Number}}.\n{{.Issue.Body}}",
 	}
 }
@@ -474,7 +474,7 @@ func TestQuestionEndsRun(t *testing.T) {
 			gh := newQuestionGitHub(t)
 			r := &askRunner{ask: "Which flag?", interactive: true}
 			srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
-			srv.triggerPoll = 0 // the trigger's own
+			srv.triggerPoll = 0 // the reconciler's own
 			rec := reconcileOnce(t, srv)
 			if rec == nil || rec.Status != "succeeded" || rec.Error != "" {
 				t.Fatalf("run = %+v, want succeeded", rec)

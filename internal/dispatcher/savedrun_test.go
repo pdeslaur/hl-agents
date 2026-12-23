@@ -292,10 +292,10 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	agent.Skills = map[string]map[string]string{"review": {"SKILL.md": "---\nname: review\ndescription: Reviews.\n---\n"}}
 	if f.paths {
 		agent.IssuesIdentity = "issues"
-		agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal"}}}
+		agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal"}}}
 	} else {
 		agent.QuestionIdentity = "questions"
-		agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+		agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 	}
 	if f.change != nil {
 		f.change(&agent)
@@ -593,7 +593,7 @@ func TestReconcileSkipsHeldIssue(t *testing.T) {
 		f.host.restartRex()
 		s, ctx, _ = f.start()
 		var skipped bool
-		s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+		s.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) {
 			return sourceFunc(func(skip reconcile.SkipFunc) {
 				skipped = skip("example/app", "issue-7") && !skip("example/app", "issue-9")
 			}), nil
@@ -1287,7 +1287,7 @@ func TestPickUpRunThatAsked(t *testing.T) {
 	})
 }
 
-// The saved run is one that hl-agentd wrote before the trigger watched its runs.
+// The saved run is one that hl-agentd wrote before the reconciler watched its runs.
 func TestPickUpQuestionSavedBeforeHooks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)

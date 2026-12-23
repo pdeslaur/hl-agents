@@ -20,7 +20,7 @@ agents: {
 		schedule:       "5m"
 		stsIdentity:    "reviewer"
 		checksIdentity: "reviewer-checks"
-		trigger: githubReviews: {
+		reconciler: githubReviews: {
 			branchPrefix:  "agent/"
 			excludeLabels: ["skip-review"]
 		}
@@ -43,7 +43,7 @@ agents: {
 		repos:       ["example/app"]
 		schedule:    "5m"
 		stsIdentity: "agents"
-		trigger: githubPRs: {
+		reconciler: githubPRs: {
 			branchPrefix:  "agent/"
 			excludeLabels: ["needs-human"]
 		}
@@ -65,13 +65,13 @@ agents: {
 
 `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
 
-**Each identity is a separate trust policy.** `reviewer` only reads, so the reviewing agent can't push. `reviewer-checks` writes the check, and its token stays on the host. See [Permissions for reviews]({{< relref "/reference/triggers#permissions-for-reviews" >}}). `agents` can [push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}), and also needs `checks: read`.
+**Each identity is a separate trust policy.** `reviewer` only reads, so the reviewing agent can't push. `reviewer-checks` writes the check, and its token stays on the host. See [Permissions for reviews]({{< relref "/reference/reconcilers#permissions-for-reviews" >}}). `agents` can [push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}), and also needs `checks: read`.
 
 **Your `prompt` doesn't need to explain how to report.** `hl-agentd` gives the reviewer a [`report_review`]({{< relref "/reference/guest-files-and-variables#report_review" >}}) tool and instructions. If the review breaks a rule, the tool tells the agent what is wrong, and it can report again.
 
 ## What it picks
 
-**The matching pull request that was queued first goes first.** Those found by the same poll are [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) oldest first. Its latest commit must have passed CI, have no merge conflicts and have no review yet. See [Which commit is reviewed]({{< relref "/reference/triggers#which-commit-is-reviewed" >}}) for the exact rules.
+**The matching pull request that was queued first goes first.** Those found by the same poll are [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) oldest first. Its latest commit must have passed CI, have no merge conflicts and have no review yet. See [Which commit is reviewed]({{< relref "/reference/reconcilers#which-commit-is-reviewed" >}}) for the exact rules.
 
 **Each commit is reviewed once.** After a push, the latest commit gets its own review when its CI passes.
 
@@ -106,7 +106,7 @@ Don't make the check required for merging until you trust its findings:
 
 ## Reference
 
-- [`#GitHubReviewsTrigger`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) for options, permissions and check results
+- [`#GitHubReviewsReconciler`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}) for options, permissions and check results
 - [`report_review`]({{< relref "/reference/guest-files-and-variables#report_review" >}}) for the tool, its format and limits
 - [Prompt variables]({{< relref "/reference/prompt-variables#pull-request-reviews" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

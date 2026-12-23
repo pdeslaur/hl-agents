@@ -36,7 +36,7 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 		agent := testAgent()
 		agent.Repos = []string{"pdeslaur/hl-agents"}
 		agent.DailyAttempts = 2
-		agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*", "cmd/*"}}}
+		agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*", "cmd/*"}}}
 		agent.Prompt = "Audit {{.Data.Path}}@{{.Data.TreeSHA}} on {{.Branch}}"
 		srv := newTestServer(t, stateDir, "auditor", agent)
 		srv.Runner = fr
@@ -114,7 +114,7 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 	agent := testAgent()
 	agent.Repos = []string{"pdeslaur/hl-agents"}
 	agent.DailyAttempts = 1
-	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}
 	agent.Prompt = "Audit {{.Data.Path}}"
 	srv := newTestServer(t, stateDir, "auditor", agent)
 	srv.Runner = fr
@@ -165,7 +165,7 @@ func TestReconcileGitHubPathsPreviousCommit(t *testing.T) {
 	}
 	agent := testAgent()
 	agent.DailyAttempts = 10
-	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"docs"}}}
+	agent.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"docs"}}}
 	agent.Prompt = "{{if .Data.PreviousCommit}}{{.Data.PreviousCommit}}..{{.Data.Commit}}{{else}}first {{.Data.Commit}}{{end}}"
 	srv := newTestServer(t, stateDir, "docs", agent)
 	srv.Runner = fr

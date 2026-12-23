@@ -180,7 +180,7 @@ func TestCheckDocsExamples(t *testing.T) {
 	}{
 		"fleet option":                    {code: "transcriptRetentionDays: 30"},
 		"agent":                           {code: "agents: a: {\n\t" + cli + "\n}"},
-		"trigger":                         {code: `trigger: githubIssues: label: "agent"`},
+		"reconciler":                      {code: `reconciler: githubIssues: label: "agent"`},
 		"whole file":                      {code: imports + "hosts: srv01: modules: \"fleet\": fleet.#Fleet & {\n\tagents: a: {" + cli + "}\n}"},
 		"partial example":                 {info: " {partial=true}", code: `agents: a: clis: [{model: "claude-opus"}]`},
 		"another language":                {info: "-output", code: "not CUE"},
@@ -331,7 +331,7 @@ func exampleSource(block docBlock) (string, error) {
 		open = agentImport
 	case "modules":
 		open, end = fleetImport+`hosts: srv01: {`, "}"
-	case "trigger", "prompt":
+	case "reconciler", "prompt":
 		open = fleetOpen + `sources: github: observerIdentity: "hl-agents-reader", agents: "example": {clis: [{image: "ghcr.io/example/agent:latest"}], prompt: *"Work." | string, `
 		end = "}}"
 	default:

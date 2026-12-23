@@ -26,7 +26,7 @@ const pullRequestTimeout = 30 * time.Second
 
 const errInterrupted = "interrupted by a restart of hl-agentd"
 
-// GroupRuns is returned by GET /groups/{key}: the runs that triggers started for one issue and its pull request, or for
+// GroupRuns is returned by GET /groups/{key}: the runs that reconcilers started for one issue and its pull request, or
 // another group that shares a session. Title is untrusted text.
 type GroupRuns struct {
 	Key   string `json:"key"`

@@ -46,7 +46,7 @@ func newReviews(t *testing.T, checks ...githubtest.CheckRun) (*Reviews, *githubt
 }
 
 func reviewAgent() fleet.Agent {
-	return fleet.Agent{ChecksIdentity: "reviewer-checks", Trigger: &fleet.Trigger{GitHubReviews: &fleet.GitHubReviewsTrigger{}}}
+	return fleet.Agent{ChecksIdentity: "reviewer-checks", Reconciler: &fleet.Reconciler{GitHubReviews: &fleet.GitHubReviewsReconciler{}}}
 }
 
 // nextHooks returns the hooks of the review of #7.
@@ -217,7 +217,7 @@ func TestRestoreWithoutCheckID(t *testing.T) {
 	}
 }
 
-func TestRestoreStateOfAnotherTrigger(t *testing.T) {
+func TestRestoreStateOfAnotherReconciler(t *testing.T) {
 	rs, _ := newReviews(t)
 	if hooks, err := rs.Restore("o/r", json.RawMessage(`{"ttl": 1, "questionDir": "/q"}`)); hooks != nil || err != nil {
 		t.Errorf("Restore() = %v, %v, want nil, nil", hooks, err)
@@ -286,7 +286,7 @@ func TestSourceNeedsWhatReviewsNeed(t *testing.T) {
 	}
 }
 
-func TestSourceFromTrigger(t *testing.T) {
+func TestSourceFromReconciler(t *testing.T) {
 	rs, _ := newReviews(t)
 	agent := reviewAgent()
 	src, err := rs.Source("reviewer", agent)
@@ -297,7 +297,7 @@ func TestSourceFromTrigger(t *testing.T) {
 		t.Errorf("Source() = %+v, want check hl-agents/reviewer that skips assigned pull requests", src)
 	}
 
-	agent.Trigger.GitHubReviews = &fleet.GitHubReviewsTrigger{
+	agent.Reconciler.GitHubReviews = &fleet.GitHubReviewsReconciler{
 		BranchPrefix: "agent/", Label: "review", ExcludeLabels: []string{"skip-review"}, Authors: []string{"alice"},
 		SkipAssigned: new(false), Paths: []string{"cmd/*"}, CheckName: "review",
 	}

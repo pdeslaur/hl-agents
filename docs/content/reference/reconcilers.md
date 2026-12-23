@@ -1,9 +1,11 @@
 ---
-title: Triggers
+title: Reconcilers
 weight: 3
+aliases:
+  - /reference/triggers/
 ---
 
-An agent's `trigger` selects the [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}) that finds its work: GitHub issues, pull requests to fix or review, or repository paths. Look up here the options that choose which ones it works on.
+An agent's `reconciler` setting selects the [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}) that finds its work: GitHub issues, pull requests to fix or review, or repository paths. Look up here the options that choose which ones it works on.
 
 This agent works on open issues labeled `agent`, except those that are also labeled `needs-human`:
 
@@ -18,7 +20,7 @@ agents: "issues": {
 	repos:       ["example/app"]
 	schedule:    "15m"
 	stsIdentity: "agents"
-	trigger: githubIssues: {
+	reconciler: githubIssues: {
 		label:         "agent"
 		excludeLabels: ["needs-human"]
 	}
@@ -26,18 +28,18 @@ agents: "issues": {
 }
 ```
 
-## `#Trigger`
+## `#Reconciler`
 
-Where `hl-agentd` looks for work before it starts a run. Set exactly one of these fields. Without a `trigger`, a [schedule]({{< relref "/learn/what-starts-a-run#schedules" >}}) starts a run each time.
+Where `hl-agentd` looks for work before it starts a run. Set exactly one of these fields. Without a `reconciler`, a [schedule]({{< relref "/learn/what-starts-a-run#schedules" >}}) starts a run each time.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `githubIssues` | [`#GitHubIssuesTrigger`](#githubissuestrigger) | None | Work on open issues |
-| `githubPRs` | [`#GitHubPRsTrigger`](#githubprstrigger) | None | Fix open pull requests |
-| `githubReviews` | [`#GitHubReviewsTrigger`](#githubreviewstrigger) | None | Review open pull requests |
-| `githubPaths` | [`#GitHubPathsTrigger`](#githubpathstrigger) | None | Audit folders that changed |
+| `githubIssues` | [`#GitHubIssuesReconciler`](#githubissuesreconciler) | None | Work on open issues |
+| `githubPRs` | [`#GitHubPRsReconciler`](#githubprsreconciler) | None | Fix open pull requests |
+| `githubReviews` | [`#GitHubReviewsReconciler`](#githubreviewsreconciler) | None | Review open pull requests |
+| `githubPaths` | [`#GitHubPathsReconciler`](#githubpathsreconciler) | None | Audit folders that changed |
 
-## `#GitHubIssuesTrigger`
+## `#GitHubIssuesReconciler`
 
 Which open issues in the agent's `repos` to work on. An issue must match every field you set. [GitHub issues]({{< relref "/reconcilers/github-issues" >}}) explains how `hl-agentd` picks one of them.
 
@@ -72,10 +74,10 @@ One of the rules in `any`. An issue must match every field you set in the rule.
 | `label` | string, not empty | None | Match issues with this label |
 | `authors` | list of strings, not empty | None | Match issues opened by one of these GitHub users |
 
-This trigger picks issues that `alice` opened, and issues from anyone that have the label `agent`. It skips both if they have the label `blocked`:
+This reconciler picks issues that `alice` opened, and issues from anyone that have the label `agent`. It skips both if they have the label `blocked`:
 
 ```cue
-trigger: githubIssues: {
+reconciler: githubIssues: {
 	excludeLabels: ["blocked"]
 	any: [
 		{authors: ["alice"]},
@@ -86,7 +88,7 @@ trigger: githubIssues: {
 
 **A rule without fields matches every issue.**
 
-## `#GitHubPRsTrigger`
+## `#GitHubPRsReconciler`
 
 Which open pull requests in the agent's `repos` to fix, and which problems count as findings. A pull request must match every filter you set and have at least one finding. [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}) explains how `hl-agentd` picks one of them.
 
@@ -128,9 +130,9 @@ These fields choose the [findings](#what-counts-as-a-finding):
 
 **Forks are checked twice.** `hl-agentd` skips a pull request if the list or the full pull request shows that it comes from a fork or a deleted repository.
 
-## `#GitHubReviewsTrigger`
+## `#GitHubReviewsReconciler`
 
-Which open pull requests in the agent's `repos` to review. `hl-agentd` shows each review as a check on the commit, written with [`checksIdentity`]({{< relref "/reference/agent#agent" >}}), which this trigger requires. [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) shows how to pair it with an agent that fixes what it finds.
+Which open pull requests in the agent's `repos` to review. `hl-agentd` shows each review as a check on the commit, written with [`checksIdentity`]({{< relref "/reference/agent#agent" >}}), which this reconciler requires. [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) shows how to pair it with an agent that fixes what it finds.
 
 This agent reviews pull requests from `agent/` branches, except those labeled `skip-review`:
 
@@ -146,7 +148,7 @@ agents: "reviewer": {
 	schedule:       "5m"
 	stsIdentity:    "reviewer"
 	checksIdentity: "reviewer-checks"
-	trigger: githubReviews: {
+	reconciler: githubReviews: {
 		branchPrefix:  "agent/"
 		excludeLabels: ["skip-review"]
 	}
@@ -221,7 +223,7 @@ Each identity needs these permissions in its trust policy:
 
 **`checksIdentity` tokens must come from the GitHub App `octo-sts`**, as those from `octo-sts.dev` do. With another app, `hl-agentd` ends the check as `neutral` and fails the run before the agent starts, because it couldn't recognize its own checks later.
 
-## `#GitHubPathsTrigger`
+## `#GitHubPathsReconciler`
 
 Which folders in the agent's `repos` to audit. [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) explains how `hl-agentd` picks one of them.
 

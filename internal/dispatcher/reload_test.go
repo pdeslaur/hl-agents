@@ -320,7 +320,7 @@ func TestUpdateAgentsNoConcurrentLookupsOfQueuedWork(t *testing.T) {
 			entered: make(chan context.Context, 8),
 			release: make(chan struct{}),
 		}
-		f.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil }
+		f.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) { return bs, nil }
 		f.found(1, 2)
 		f.start()
 		f.waitUntil(time.Hour)

@@ -22,7 +22,7 @@ func setReviews(agent *fleet.Agent) {
 	agent.STSIdentity = "reviewer"
 	agent.QuestionIdentity = ""
 	agent.ChecksIdentity = "reviewer-checks"
-	agent.Trigger = &fleet.Trigger{GitHubReviews: &fleet.GitHubReviewsTrigger{
+	agent.Reconciler = &fleet.Reconciler{GitHubReviews: &fleet.GitHubReviewsReconciler{
 		BranchPrefix:  "agent/",
 		ExcludeLabels: []string{"skip-review"},
 	}}

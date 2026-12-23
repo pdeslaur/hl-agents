@@ -26,7 +26,7 @@ agents: "code-audit": {
 		maxOpenIssues: 5
 		labels:        ["needs-human"]
 	}
-	trigger: githubPaths: {
+	reconciler: githubPaths: {
 		paths: ["internal/*", "cmd/*"]
 	}
 	prompt: """
@@ -69,7 +69,7 @@ agents: "code-audit": {
 
 ## Reference
 
-- [`#GitHubPathsTrigger`]({{< relref "/reference/triggers#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/agent#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
+- [`#GitHubPathsReconciler`]({{< relref "/reference/reconcilers#githubpathsreconciler" >}}) and [`#Issues`]({{< relref "/reference/agent#issues" >}}) for reconciler and issue options (`paths`, `maxOpenIssues`, `labels`)
 - [Guest files and variables]({{< relref "/reference/guest-files-and-variables#report_findings" >}}) for the `report_findings` tool, its format and limits, how findings become issues, and `prior.json`
 - [Prompt variables]({{< relref "/reference/prompt-variables#repository-paths" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

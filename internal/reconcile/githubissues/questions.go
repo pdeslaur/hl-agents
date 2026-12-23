@@ -34,9 +34,9 @@ type Questions struct {
 	ResetAttempts func(agentName, repo, label string) error
 }
 
-// Source returns the Source for an agent with a githubIssues trigger.
+// Source returns the Source for an agent with a githubIssues reconciler.
 func (qs *Questions) Source(agentName string, agent fleet.Agent) *Source {
-	src := New(agent.Trigger.GitHubIssues, qs.Client)
+	src := New(agent.Reconciler.GitHubIssues, qs.Client)
 	src.hooks = func(repo string, issue int) reconcile.Hooks { return qs.Hooks(agentName, agent, repo, issue) }
 	if qs.offReason(agent) == "" {
 		src.questions, src.agentName, src.agent = qs, agentName, agent

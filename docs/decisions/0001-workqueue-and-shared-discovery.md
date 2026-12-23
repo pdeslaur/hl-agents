@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Everything is built except webhooks ([#292](https://github.com/pdeslaur/hl-agents/issues/292)). [Architecture](../ARCHITECTURE.md#from-trigger-to-outcome) shows how the parts work together.
+Accepted. Everything is built except webhooks ([#292](https://github.com/pdeslaur/hl-agents/issues/292)). [Architecture](../ARCHITECTURE.md#from-work-to-outcome) shows how the parts work together.
 
 ## Date
 
@@ -46,13 +46,13 @@ Introduce a **source-agnostic, key-based, deduplicating workqueue** (modeled aft
 
 Avoid adding GitHub-specific fields directly to the top level of `fleet.Fleet`. Instead, scope observer settings under a per-source block, `sources.github`:
 
-- **`sources.github.observerIdentity`** (host-only, read-only: `issues: read`, `pull_requests: read`, `contents: read`): required in every fleet with a `trigger`, with no fallback to polling per agent. Its token never enters a microVM, and validation rejects `observerIdentity == agent.STSIdentity`. Polls never mint an agent's write-scoped `stsIdentity`.
+- **`sources.github.observerIdentity`** (host-only, read-only: `issues: read`, `pull_requests: read`, `contents: read`): required in every fleet with a `reconciler`, with no fallback to polling per agent. Its token never enters a microVM, and validation rejects `observerIdentity == agent.STSIdentity`. Polls never mint an agent's write-scoped `stsIdentity`.
 - **`sources.github.pollInterval`** (optional, 2 minutes by default): controls how often the shared GitHub observer polls, and how often `hl-agentd` looks for answers to questions.
 - Future entity sources (alerts, other trackers, etc.) add their own sibling source block with their own auth and polling/event settings, without changing the workqueue or worker loop.
 
 ### 2. Pluggable Source Observers (Discovery)
 
-Replace the polling loops of agents with a `trigger` with source-specific observers. An agent with a `schedule` and no `trigger` has nothing to discover, so it keeps a timer of its own. The first implementation is a shared **GitHub Repo Observer** (`discovery.Poller`) watching the union of those agents' `repos`:
+Replace the polling loops of agents with a `reconciler` with source-specific observers. An agent with a `schedule` and no `reconciler` has nothing to discover, so it keeps a timer of its own. The first implementation is a shared **GitHub Repo Observer** (`discovery.Poller`) watching the union of those agents' `repos`:
 
 - Fetches the superset of open issues, open PRs, and default-branch git trees that its agents need **once per repo** using `sources.github.observerIdentity`.
 - Reads every page of the lists, without a limit.
@@ -133,7 +133,7 @@ type Resolver interface {
 - **Cleaner `dispatcher.Server`:** Combined with `reconcile.Hooks` (#278, #281), `dispatcher.Server` has no trigger-specific polling or double-`Next()` logic.
 
 ### Negative / Trade-offs
-- **Required `observerIdentity`:** Every fleet with a `trigger` must set it, and needs a read-only octo-sts trust policy for its repos. This broke existing configs.
+- **Required `observerIdentity`:** Every fleet with a `reconciler` must set it, and needs a read-only octo-sts trust policy for its repos. This broke existing configs.
 - **Two ways to find work:** `hl-agentctl reconcile` still searches GitHub through `Source.Next()`, so each trigger has that search as well as its `Matcher` and `Resolver`.
 - **Higher initial complexity than a ticker:** `internal/workqueue`, a router, and a shared observer are moving parts that need careful unit testing (deduplication, in-flight keys that are queued again, restart recovery, and live `UpdateAgents` reconciliation).
 - **Pagination memory/latency:** Superset polling fetches all open issues/PRs per repo rather than only those with one label, without an upper bound. ETag caching mitigates repeat cost.

@@ -2,7 +2,7 @@
 
 Rules for coding agents and people.
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) says which folder to open, how to add a trigger and what each word means.
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) says which folder to open, how to add a reconciler and what each word means.
 
 ## Checks
 

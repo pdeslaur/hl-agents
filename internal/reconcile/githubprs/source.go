@@ -35,7 +35,7 @@ type Filter struct {
 	Reviewers []string
 }
 
-// Work is the trigger data exposed as .Data for a githubPRs work item.
+// Work is the reconciler data exposed as .Data for a githubPRs work item.
 type Work struct {
 	PR       *reconcile.PullRequest `json:"pr"`
 	Findings []reconcile.PRFinding  `json:"findings"`
@@ -48,7 +48,7 @@ type Source struct {
 }
 
 // New returns the Source that t configures.
-func New(t *fleet.GitHubPRsTrigger, client *github.Client) *Source {
+func New(t *fleet.GitHubPRsReconciler, client *github.Client) *Source {
 	return &Source{
 		Filter: Filter{
 			PRSelector: reconcile.PRSelector{
@@ -87,14 +87,14 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 			var err error
 			tok, err = tokenFor(ctx, repo)
 			if err != nil {
-				log.Warn("githubPRs trigger: mint token failed", "repo", repo, "err", err)
+				log.Warn("githubPRs reconciler: mint token failed", "repo", repo, "err", err)
 				errs = append(errs, fmt.Errorf("mint token %s: %w", repo, err))
 				continue
 			}
 		}
 		item, err := s.nextInRepo(ctx, repo, tok, skip)
 		if err != nil {
-			log.Warn("githubPRs trigger: poll failed", "repo", repo, "err", err)
+			log.Warn("githubPRs reconciler: poll failed", "repo", repo, "err", err)
 			errs = append(errs, fmt.Errorf("poll %s: %w", repo, err))
 			continue
 		}
@@ -104,7 +104,7 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 		}
 	}
 	if !polled && len(errs) > 0 {
-		return nil, fmt.Errorf("githubPRs trigger: all repositories failed: %w", errors.Join(errs...))
+		return nil, fmt.Errorf("githubPRs reconciler: all repositories failed: %w", errors.Join(errs...))
 	}
 	return nil, nil
 }

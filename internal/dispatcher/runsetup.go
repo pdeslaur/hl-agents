@@ -71,7 +71,7 @@ func (r *runSetup) onCleanUp(f func()) {
 	r.cleanups = append(r.cleanups, f)
 }
 
-// cleanUp undoes the steps, last one first. Call it once the outcome is recorded: triggers need their folders for that.
+// cleanUp undoes the steps, last one first. Call it once the outcome is recorded: that needs the reconcilers' folders.
 func (r *runSetup) cleanUp() {
 	for _, f := range r.cleanups {
 		defer f()
@@ -223,7 +223,7 @@ func (r *runSetup) openUsage(context.Context) error {
 	return nil
 }
 
-// askTrigger adds what the run's trigger needs in its microVM.
+// askTrigger adds what the run's reconciler needs in its microVM.
 func (r *runSetup) askTrigger(ctx context.Context) error {
 	if r.p.hooks == nil {
 		return nil

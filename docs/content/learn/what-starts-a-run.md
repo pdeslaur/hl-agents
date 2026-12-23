@@ -22,7 +22,7 @@ agents: "deps": {
 
 ## Ways to start a run
 
-| Way | How you start it | Uses `prompt` | Uses `trigger` |
+| Way | How you start it | Uses `prompt` | Uses `reconciler` |
 |---|---|---|---|
 | By hand | [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) or [`POST /runs`]({{< relref "/reference/http-api#post-runs" >}}) | No | No |
 | Interactive session | [`hl agent run`]({{< relref "/guides/give-agents-work/interactive-runs" >}}) | No | No |
@@ -30,7 +30,7 @@ agents: "deps": {
 | Answer | [`/answer`]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}) on an issue, for an agent with a `schedule` | Yes | Yes |
 | Manual sweep | [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) or [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) | Yes | If set |
 
-**A manual sweep doesn't wait for the schedule.** Without a `trigger`, [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) starts a run using the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}). With a `trigger`, it looks for work on GitHub first and only starts a run when it finds some.
+**A manual sweep doesn't wait for the schedule.** Without a `reconciler`, [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) starts a run using the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}). With a `reconciler`, it looks for work on GitHub first and only starts a run when it finds some.
 
 ## Schedules
 
@@ -38,11 +38,11 @@ agents: "deps": {
 
 **The next interval starts when a scheduled run ends.** An agent with `schedule: "15m"` waits 15 minutes after its last scheduled run finishes before starting again, however long that run took.
 
-**With a `trigger`, a schedule runs a reconciler.** A **reconciler** is the whole loop — find work, check limits, run the agent, follow up — selected by [`trigger`]({{< relref "/reference/triggers#trigger" >}}). `hl-agentd` looks for work all the time and queues it, and the schedule sets how often the agent starts on it. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
+**With a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}), a scheduled agent finds its own work.** A **reconciler** is the whole loop: find work, check limits, run the agent, follow up. `hl-agentd` looks for work all the time and queues it, and the schedule sets how often the agent starts on it. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
 
 ## When a schedule skips a run
 
-A schedule skips a run when the agent is already running, paused or over its limits. `hl-agentd` logs the reason and tries again at the next interval. With a `trigger`, the work stays queued instead, and starts once the agent can run, also after `hl-agentd` restarts. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) for every skip reason and log message.
+A schedule skips a run when the agent is already running, paused or over its limits. `hl-agentd` logs the reason and tries again at the next interval. With a `reconciler`, the work stays queued instead, and starts once the agent can run, also after `hl-agentd` restarts. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) for every skip reason and log message.
 
 **A hung agent holds back its schedule until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).** `hl-agentd` then ends the run, so the schedule can start another one. To end it sooner, see [Stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}).
 

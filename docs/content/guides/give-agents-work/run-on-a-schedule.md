@@ -28,7 +28,7 @@ agents: "deps": {
 
 **`hl check` doesn't validate durations.** With an invalid `schedule`, `hl-agentd` logs a warning and never starts the agent on its own.
 
-**Without a `trigger`, use one repository per scheduled agent.** A schedule can't choose between several, so with more than one repository the run gets an empty `/work` and no GitHub token. To work across repositories or only run when there is work, add a [`trigger`]({{< relref "/reconcilers/how-reconcilers-work" >}}).
+**Without a `reconciler`, use one repository per scheduled agent.** A schedule can't choose between several, so with more than one repository the run gets an empty `/work` and no GitHub token. To work across repositories or only run when there is work, add a [`reconciler`]({{< relref "/reconcilers/how-reconcilers-work" >}}).
 
 **`hl-agentd` adds `prompt` to the end of `command`.** See [Prompt variables]({{< relref "/reference/prompt-variables#without-a-trigger" >}}) for the variables it can use.
 

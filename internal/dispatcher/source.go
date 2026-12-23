@@ -14,7 +14,7 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// triggers is what the triggers of all agents share. It's set on first use.
+// triggers is what the reconcilers of all agents share. It's set on first use.
 type triggers struct {
 	once      sync.Once
 	client    *github.Client
@@ -45,12 +45,12 @@ func (s *Server) sharedTriggers() *triggers {
 	return t
 }
 
-// triggerRoots returns the folders that hold each run's temporary folders from its trigger, for every trigger there is.
+// triggerRoots returns the folders that hold each run's temporary folders from its reconciler, for every reconciler.
 func triggerRoots(stateDir string) []string {
 	return []string{githubpaths.FindingsRoot(stateDir), githubissues.RunsRoot(stateDir), githubreviews.ReviewsRoot(stateDir)}
 }
 
-// hooksFrom restores the hooks of the trigger that saved state, which the agent may no longer have, or returns nil.
+// hooksFrom restores the hooks of the reconciler that saved state, which the agent may no longer have, or returns nil.
 func (s *Server) hooksFrom(agentName string, agent fleet.Agent, repo string, issue int, state json.RawMessage) (reconcile.Hooks, error) {
 	shared := s.sharedTriggers()
 	if hooks, err := shared.audits.Restore(agentName, agent, repo, state); hooks != nil || err != nil {
@@ -63,9 +63,9 @@ func (s *Server) hooksFrom(agentName string, agent fleet.Agent, repo string, iss
 }
 
 func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Source, error) {
-	t := agent.Trigger
+	t := agent.Reconciler
 	if t == nil {
-		return nil, errors.New("trigger is nil")
+		return nil, errors.New("reconciler is nil")
 	}
 	shared := s.sharedTriggers()
 	count := 0
@@ -82,25 +82,25 @@ func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Sourc
 		count++
 	}
 	if count > 1 {
-		return nil, errors.New("trigger must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
+		return nil, errors.New("reconciler must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
 	if t.GitHubIssues != nil {
 		return shared.questions.Source(agentName, agent), nil
 	}
 	if t.GitHubPaths != nil {
 		if len(t.GitHubPaths.Paths) == 0 {
-			return nil, errors.New("githubPaths trigger requires at least one path pattern")
+			return nil, errors.New("githubPaths reconciler requires at least one path pattern")
 		}
 		return shared.audits.Source(agentName, agent)
 	}
 	if t.GitHubPRs != nil {
 		if t.GitHubPRs.MaxCommits < 0 {
-			return nil, errors.New("githubPRs trigger maxCommits must be positive")
+			return nil, errors.New("githubPRs reconciler maxCommits must be positive")
 		}
 		return githubprs.New(t.GitHubPRs, shared.client), nil
 	}
 	if t.GitHubReviews != nil {
 		return shared.reviews.Source(agentName, agent)
 	}
-	return nil, errors.New("unsupported or empty trigger")
+	return nil, errors.New("unsupported or empty reconciler")
 }

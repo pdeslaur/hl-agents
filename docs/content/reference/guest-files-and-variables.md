@@ -30,9 +30,9 @@ Every run gets these, with or without a token:
 
 | Tool | Runs that get it |
 |---|---|
-| [`ask_question`](#ask_question) | Issue runs, when [`questionIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubIssues` trigger |
-| [`report_findings`](#report_findings) | Audits, when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubPaths` trigger |
-| [`report_review`](#report_review) | Every run that a [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) trigger starts |
+| [`ask_question`](#ask_question) | Issue runs, when [`questionIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubIssues` reconciler |
+| [`report_findings`](#report_findings) | Audits, when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubPaths` reconciler |
+| [`report_review`](#report_review) | Every run that a [`githubReviews`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}) reconciler starts |
 
 A run that you start by hand gets none of them.
 
@@ -226,7 +226,7 @@ Filed issues carry the managed label `hl:<agent>:<path>` (`.` for the repository
 
 ## `report_review`
 
-Reports the review of a commit, which `hl-agentd` publishes as a [check]({{< relref "/reference/triggers#what-the-check-shows" >}}) once the run succeeds. See [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) to set it up.
+Reports the review of a commit, which `hl-agentd` publishes as a [check]({{< relref "/reference/reconcilers#what-the-check-shows" >}}) once the run succeeds. See [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) to set it up.
 
 The instructions tell the agent to report once the review is done, also without findings, to set `blocking` only for problems that must be fixed before the merge, not to report a review that it couldn't do, and to leave out secrets and private details.
 

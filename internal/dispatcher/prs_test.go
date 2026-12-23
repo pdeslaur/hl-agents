@@ -15,7 +15,7 @@ func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
 	gh := githubtest.New(t, "pdeslaur/hl-agents", "")
 	pr := githubtest.Issue{
 		Number:         107,
-		Title:          "Add githubPRs trigger",
+		Title:          "Add githubPRs reconciler",
 		IsPullRequest:  true,
 		Branch:         "agent/issue-107",
 		HeadSHA:        "deadbeef",
@@ -40,7 +40,7 @@ func TestReconcileGitHubPRsEndToEnd(t *testing.T) {
 	agent := testAgent()
 	agent.Repos = []string{"pdeslaur/hl-agents"}
 	agent.DailyAttempts = 1
-	agent.Trigger = &fleet.Trigger{GitHubPRs: &fleet.GitHubPRsTrigger{BranchPrefix: "agent/"}}
+	agent.Reconciler = &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}
 	agent.Prompt = "Fix PR #{{.PR.Number}} on {{.Branch}}: {{range .Findings}}{{.Kind}} {{.Name}} {{.Summary}}{{end}}"
 	srv := newTestServer(t, t.TempDir(), "pr-fixer", agent)
 	srv.Runner = fr

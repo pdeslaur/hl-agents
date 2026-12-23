@@ -20,7 +20,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
-// Work is the trigger data exposed as .Data for a githubPaths work item.
+// Work is the reconciler data exposed as .Data for a githubPaths work item.
 type Work struct {
 	Path    string `json:"path"`
 	TreeSHA string `json:"treeSha"`
@@ -44,7 +44,7 @@ type Source struct {
 // Next returns the next path to audit, or nil when all matching paths are unchanged or skipped.
 func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
 	if len(s.Paths) == 0 {
-		return nil, errors.New("githubPaths trigger: paths must not be empty")
+		return nil, errors.New("githubPaths reconciler: paths must not be empty")
 	}
 	log := clog.FromContext(ctx)
 
@@ -58,7 +58,7 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 			var err error
 			tok, err = tokenFor(ctx, repo)
 			if err != nil {
-				log.Warn("githubPaths trigger: mint token failed", "repo", repo, "err", err)
+				log.Warn("githubPaths reconciler: mint token failed", "repo", repo, "err", err)
 				errs = append(errs, fmt.Errorf("mint token %s: %w", repo, err))
 				continue
 			}
@@ -68,7 +68,7 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 			if errors.Is(err, reconcile.ErrTreeTruncated) {
 				return nil, err
 			}
-			log.Warn("githubPaths trigger: poll failed", "repo", repo, "err", err)
+			log.Warn("githubPaths reconciler: poll failed", "repo", repo, "err", err)
 			errs = append(errs, err)
 			continue
 		}
@@ -76,7 +76,7 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 
 		changed, err := s.changed(repo, head)
 		if err != nil {
-			return nil, fmt.Errorf("githubPaths trigger: %w", err)
+			return nil, fmt.Errorf("githubPaths reconciler: %w", err)
 		}
 		for _, c := range changed {
 			if skip == nil || !skip(repo, RunLabel(c.work.Path)) {
@@ -86,7 +86,7 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 	}
 
 	if !polled && len(errs) > 0 {
-		return nil, fmt.Errorf("githubPaths trigger: all repositories failed: %w", errors.Join(errs...))
+		return nil, fmt.Errorf("githubPaths reconciler: all repositories failed: %w", errors.Join(errs...))
 	}
 	if len(candidates) == 0 {
 		return nil, nil

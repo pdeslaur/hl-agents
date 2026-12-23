@@ -248,7 +248,7 @@ func (f *fakeSource) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, 
 	return f.item, nil
 }
 
-func TestReconcileTrigger(t *testing.T) {
+func TestReconcileWithReconciler(t *testing.T) {
 	fr := &fakeRunner{
 		result: runner.RunResult{SessionID: "session:1", BlockID: "block:1", ExitCode: 0},
 	}
@@ -259,15 +259,15 @@ func TestReconcileTrigger(t *testing.T) {
 	agent.Repos = []string{"pdeslaur/hl-agents", "pdeslaur/hl"}
 	agent.DailyAttempts = 1
 	agent.STSIdentity = "hl-agents"
-	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
+	agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}}
 	agent.Prompt = "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}."
 	srv := newTestServer(t, t.TempDir(), "worker", agent)
 	srv.Config.StateDir = "" // the command has no settings without it
 	srv.Runner = fr
 	srv.GitHubAuth = &fakeMinter{token: "ghs_reconcile"}
-	srv.SourceFor = func(tr *fleet.Trigger) (reconcile.Source, error) {
+	srv.SourceFor = func(tr *fleet.Reconciler) (reconcile.Source, error) {
 		if tr.GitHubIssues == nil || tr.GitHubIssues.Label != "agent" {
-			t.Errorf("unexpected trigger: %+v", tr)
+			t.Errorf("unexpected reconciler: %+v", tr)
 		}
 		return fs, nil
 	}
@@ -330,7 +330,7 @@ func TestDispatchModel(t *testing.T) {
 	worker := testAgent()
 	worker.CLIs[0].Command = []string{"claude"}
 	worker.CLIs[0].Model = "opus"
-	worker.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+	worker.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 	worker.Prompt = "Fix #{{.Issue.Number}}"
 	srv := newTestServer(t, t.TempDir(), "worker", worker)
 	noModel := testAgent()
@@ -338,7 +338,7 @@ func TestDispatchModel(t *testing.T) {
 	srv.Config.Agents["default"] = noModel
 	srv.Config.StateDir = "" // the command has no settings without it
 	srv.Runner = fr
-	srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+	srv.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) {
 		iss := &reconcile.Issue{Number: 7}
 		return &fakeSource{item: &reconcile.WorkItem{Repo: "example/app", Label: "issue-7", Issue: iss, Data: iss}}, nil
 	}
@@ -469,7 +469,7 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 	}{
 		"questionIdentity": {
 			edit: func(a *fleet.Agent) { a.QuestionIdentity = "asker" },
-			want: "questionIdentity needs a githubIssues trigger",
+			want: "questionIdentity needs a githubIssues reconciler",
 		},
 		"unused clis entry": {
 			edit: func(a *fleet.Agent) {
@@ -486,9 +486,9 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 			command: []string{"claude", "-p", "hi"},
 			want:    "clis[0]: ",
 		},
-		"trigger": {
-			edit: func(a *fleet.Agent) { a.Trigger = &fleet.Trigger{} },
-			want: "trigger must set one of",
+		"reconciler": {
+			edit: func(a *fleet.Agent) { a.Reconciler = &fleet.Reconciler{} },
+			want: "reconciler must set one of",
 		},
 		"prompt": {
 			edit: func(a *fleet.Agent) { a.Prompt = "{{" },
@@ -508,11 +508,11 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 			edit: func(a *fleet.Agent) { a.CLIs[0].TranscriptPath = "rel" },
 			want: "clis[0]: transcriptPath ",
 		},
-		"trigger without prompt": {
+		"reconciler without prompt": {
 			edit: func(a *fleet.Agent) {
-				a.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+				a.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 			},
-			want: "trigger needs a prompt",
+			want: "reconciler needs a prompt",
 		},
 		"the fleet's observerIdentity": {
 			edit: func(a *fleet.Agent) { a.STSIdentity = "reader" },
@@ -625,7 +625,7 @@ func TestReconcileCheckoutExisting(t *testing.T) {
 	fs := &fakeSource{}
 	agent := testAgent()
 	agent.Repos = []string{"pdeslaur/demo"}
-	agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
+	agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}}
 	agent.Prompt = "Work on {{.Branch}}"
 	srv := newTestServer(t, filepath.Join(tmp, "state"), "worker", agent)
 	srv.Runner = fr
@@ -633,7 +633,7 @@ func TestReconcileCheckoutExisting(t *testing.T) {
 		Root:    filepath.Join(tmp, "worktrees"),
 		BaseURL: "file://" + remoteRoot,
 	}
-	srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) {
+	srv.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) {
 		return fs, nil
 	}
 	ctx := context.Background()

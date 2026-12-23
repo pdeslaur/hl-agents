@@ -326,10 +326,10 @@ func TestQueuedWorkIsDroppedWithoutLookup(t *testing.T) {
 		return map[string]fleet.Agent{"worker": agent}
 	}
 	for name, agents := range map[string]map[string]fleet.Agent{
-		"agent removed":      {},
-		"no trigger":         scheduled(func(a *fleet.Agent) { a.Trigger = nil }),
-		"no schedule":        scheduled(func(a *fleet.Agent) { a.Schedule = "" }),
-		"other trigger kind": scheduled(func(a *fleet.Agent) { a.Trigger = &fleet.Trigger{GitHubPRs: &fleet.GitHubPRsTrigger{}} }),
+		"agent removed":         {},
+		"no reconciler":         scheduled(func(a *fleet.Agent) { a.Reconciler = nil }),
+		"no schedule":           scheduled(func(a *fleet.Agent) { a.Schedule = "" }),
+		"other reconciler kind": scheduled(func(a *fleet.Agent) { a.Reconciler = &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{}} }),
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -479,7 +479,7 @@ func TestReconcileWaitsForLookupOfQueuedWork(t *testing.T) {
 		f := newQueueFixture(t, nil)
 		f.runFor = 10 * time.Minute
 		src := &slowResolver{item: reconcile.WorkItem{Repo: qRepo, Label: "issue-1", Issue: &reconcile.Issue{Number: 1}}}
-		f.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return src, nil }
+		f.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) { return src, nil }
 		f.answered(1)
 		f.start()
 

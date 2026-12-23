@@ -10,15 +10,15 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-func sourceOf(t *testing.T, trigger *fleet.Trigger) (reconcile.Source, error) {
+func sourceOf(t *testing.T, reconciler *fleet.Reconciler) (reconcile.Source, error) {
 	agent := testAgent()
-	agent.Trigger = trigger
+	agent.Reconciler = reconciler
 	return newTestServer(t, t.TempDir(), "dev", agent).sourceFor("dev", agent)
 }
 
 func TestSourceForGitHubPRs(t *testing.T) {
-	src, err := sourceOf(t, &fleet.Trigger{
-		GitHubPRs: &fleet.GitHubPRsTrigger{
+	src, err := sourceOf(t, &fleet.Reconciler{
+		GitHubPRs: &fleet.GitHubPRsReconciler{
 			BranchPrefix:  "agent/",
 			ExcludeLabels: []string{"needs-human"},
 		},
@@ -34,8 +34,8 @@ func TestSourceForGitHubPRs(t *testing.T) {
 		t.Fatalf("unexpected default filter: %+v", ps.Filter)
 	}
 
-	src2, err := sourceOf(t, &fleet.Trigger{
-		GitHubPRs: &fleet.GitHubPRsTrigger{
+	src2, err := sourceOf(t, &fleet.Reconciler{
+		GitHubPRs: &fleet.GitHubPRsReconciler{
 			SkipAssigned:     new(false),
 			MaxCommits:       3,
 			IncludeCI:        new(false),
@@ -53,17 +53,17 @@ func TestSourceForGitHubPRs(t *testing.T) {
 		t.Fatalf("unexpected explicit filter: %+v", ps2.Filter)
 	}
 
-	if _, err := sourceOf(t, &fleet.Trigger{
-		GitHubIssues: &fleet.GitHubIssuesTrigger{},
-		GitHubPRs:    &fleet.GitHubPRsTrigger{},
+	if _, err := sourceOf(t, &fleet.Reconciler{
+		GitHubIssues: &fleet.GitHubIssuesReconciler{},
+		GitHubPRs:    &fleet.GitHubPRsReconciler{},
 	}); err == nil {
 		t.Fatal("expected error when both githubIssues and githubPRs are set")
 	}
 }
 
 func TestSourceForGitHubPaths(t *testing.T) {
-	src, err := sourceOf(t, &fleet.Trigger{
-		GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}},
+	src, err := sourceOf(t, &fleet.Reconciler{
+		GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}},
 	})
 	if err != nil {
 		t.Fatalf("sourceFor(githubPaths) error = %v", err)
@@ -73,9 +73,9 @@ func TestSourceForGitHubPaths(t *testing.T) {
 		t.Fatalf("sourceFor(githubPaths) = %#v", src)
 	}
 
-	if _, err := sourceOf(t, &fleet.Trigger{
-		GitHubIssues: &fleet.GitHubIssuesTrigger{},
-		GitHubPaths:  &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}},
+	if _, err := sourceOf(t, &fleet.Reconciler{
+		GitHubIssues: &fleet.GitHubIssuesReconciler{},
+		GitHubPaths:  &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}},
 	}); err == nil {
 		t.Fatal("expected error when both githubIssues and githubPaths are set")
 	}

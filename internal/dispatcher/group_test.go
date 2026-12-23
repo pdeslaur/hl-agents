@@ -38,10 +38,10 @@ func TestReconcileGroupsRuns(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			agent := testAgent()
 			agent.Prompt = "Work"
-			agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{}}
+			agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 			s := newTestServer(t, t.TempDir(), "dev", agent)
 			tt.item.Repo = "example/app"
-			s.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return tt.item, nil }
+			s.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) { return tt.item, nil }
 			if _, err := s.Reconcile(t.Context(), "dev", false); err != nil {
 				t.Fatal(err)
 			}

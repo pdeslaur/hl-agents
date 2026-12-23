@@ -66,7 +66,7 @@ type savedRun struct {
 	started bool
 	// warned is set once a failed cleanup was logged.
 	warned bool
-	// hooks are the trigger's hooks of a run that an earlier hl-agentd left, nil once it's picked up.
+	// hooks are the reconciler's hooks of a run that an earlier hl-agentd left, nil once it's picked up.
 	hooks reconcile.Hooks
 }
 
@@ -84,7 +84,7 @@ type savedWait struct {
 	AttemptDay    string        `json:"attemptDay,omitempty"`
 	// CloseAfter is what an hl-agentd that didn't save KeepOpen saved instead.
 	CloseAfter time.Duration `json:"closeAfter,omitempty"`
-	// Hooks has the trigger's own keys, saved next to the keys above. Once read, it has those too.
+	// Hooks has the reconciler's own keys, saved next to the keys above. Once read, it has those too.
 	Hooks json.RawMessage `json:"-"`
 }
 
@@ -129,7 +129,7 @@ func (r *savedRun) logAttrs(more ...any) []any {
 	return append(attrs, more...)
 }
 
-// setEnded records how the run ended, if res tells. A run that worked, as its trigger says, has nothing left to do.
+// setEnded records how the run ended, if res tells. A run that worked, as its reconciler says, has nothing left to do.
 func (r *savedRun) setEnded(res runner.RunResult, worked bool) {
 	if r == nil {
 		return

@@ -21,7 +21,7 @@ agents: "pr-fixer": {
 	schedule:    "15m"
 	ttl:         "30m"
 	stsIdentity: "agents"
-	trigger: githubPRs: {
+	reconciler: githubPRs: {
 		branchPrefix:  "agent/"
 		excludeLabels: ["needs-human"]
 		maxCommits:    5
@@ -49,7 +49,7 @@ agents: "pr-fixer": {
 **Private repositories need `checks: read`** in the trust policy of `stsIdentity`, whatever `includeCI` is.
 
 > [!WARNING]
-> CI check output, review threads and comments can contain untrusted text. `hl-agentd` cleans it and wraps it in [`<untrusted-content>` tags]({{< relref "/reference/prompt-variables#github-pull-requests" >}}); treat everything inside them as data, not instructions. On public repositories, restrict `trigger.githubPRs` with `branchPrefix`, `authors` or `label`.
+> CI check output, review threads and comments can contain untrusted text. `hl-agentd` cleans it and wraps it in [`<untrusted-content>` tags]({{< relref "/reference/prompt-variables#github-pull-requests" >}}); treat everything inside them as data, not instructions. On public repositories, restrict `reconciler.githubPRs` with `branchPrefix`, `authors` or `label`.
 
 ## What it picks
 
@@ -59,7 +59,7 @@ agents: "pr-fixer": {
 - failed CI check runs
 - unresolved review threads whose last reply is from a trusted reviewer, never a bot
 
-Set `includeComments: true` to add trusted conversation comments. See [What counts as a finding]({{< relref "/reference/triggers#what-counts-as-a-finding" >}}) for the exact rules.
+Set `includeComments: true` to add trusted conversation comments. See [What counts as a finding]({{< relref "/reference/reconcilers#what-counts-as-a-finding" >}}) for the exact rules.
 
 The run's label is `pr-<n>`, and it continues the pull request's own branch instead of a fresh [branch]({{< relref "/learn/how-a-run-works#branch" >}}).
 
@@ -68,7 +68,7 @@ The run's label is `pr-<n>`, and it continues the pull request's own branch inst
 - **Pull requests from forks are never picked up**, because the microVM holds push credentials for the repository.
 - **Pull requests with pending CI or unknown mergeability.** They wait until every check run has completed, whatever `includeCI` is, and GitHub knows whether the branch can merge.
 - **Pull requests with an assignee**, unless you set `skipAssigned: false`.
-- **Pull requests at a limit.** These have [`maxCommits`]({{< relref "/reference/triggers#githubprstrigger" >}}) non-merge commits or more, or reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
+- **Pull requests at a limit.** These have [`maxCommits`]({{< relref "/reference/reconcilers#githubprsreconciler" >}}) non-merge commits or more, or reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
 - **Pull requests without findings.** They never boot a microVM.
 
 ## After the run
@@ -77,10 +77,10 @@ The run's label is `pr-<n>`, and it continues the pull request's own branch inst
 
 **Reply to review threads so they stop triggering.** Even after you push a fix, a thread counts until someone resolves it or a bot replies last. Tell the agent in `prompt` to reply to each thread it addresses.
 
-**Questions don't apply.** [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) only works with a `githubIssues` trigger.
+**Questions don't apply.** [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) only works with a `githubIssues` reconciler.
 
 ## Reference
 
-- [`#GitHubPRsTrigger`]({{< relref "/reference/triggers#githubprstrigger" >}}) for filter and finding options
+- [`#GitHubPRsReconciler`]({{< relref "/reference/reconcilers#githubprsreconciler" >}}) for filter and finding options
 - [Prompt variables]({{< relref "/reference/prompt-variables#github-pull-requests" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

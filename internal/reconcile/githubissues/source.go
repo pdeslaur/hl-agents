@@ -55,7 +55,7 @@ type Source struct {
 }
 
 // New returns the Source that t configures.
-func New(t *fleet.GitHubIssuesTrigger, client *github.Client) *Source {
+func New(t *fleet.GitHubIssuesReconciler, client *github.Client) *Source {
 	anyRules := make([]Rule, 0, len(t.Any))
 	for _, r := range t.Any {
 		anyRules = append(anyRules, Rule{Label: r.Label, Authors: r.Authors})
@@ -112,14 +112,14 @@ func (s *Source) next(ctx context.Context, repos []string, tokenFor reconcile.To
 			var err error
 			tok, err = tokenFor(ctx, repo)
 			if err != nil {
-				log.Warn("githubIssues trigger: mint token failed", "repo", repo, "err", err)
+				log.Warn("githubIssues reconciler: mint token failed", "repo", repo, "err", err)
 				errs = append(errs, fmt.Errorf("mint token %s: %w", repo, err))
 				continue
 			}
 		}
 		iss, err := s.nextInRepo(ctx, repo, tok, skip)
 		if err != nil {
-			log.Warn("githubIssues trigger: poll failed", "repo", repo, "err", err)
+			log.Warn("githubIssues reconciler: poll failed", "repo", repo, "err", err)
 			errs = append(errs, fmt.Errorf("poll %s: %w", repo, err))
 			continue
 		}
@@ -130,7 +130,7 @@ func (s *Source) next(ctx context.Context, repos []string, tokenFor reconcile.To
 		return s.workItem(repo, iss), nil
 	}
 	if !polled && len(errs) > 0 {
-		return nil, fmt.Errorf("githubIssues trigger: all repositories failed: %w", errors.Join(errs...))
+		return nil, fmt.Errorf("githubIssues reconciler: all repositories failed: %w", errors.Join(errs...))
 	}
 	return nil, nil
 }
@@ -385,7 +385,7 @@ func (s *Source) hasMergedPR(ctx context.Context, repo string, issue int, token 
 	}
 	for _, pr := range prs {
 		if pr.Merged {
-			clog.FromContext(ctx).Info("githubIssues trigger: skipping issue with merged agent PR",
+			clog.FromContext(ctx).Info("githubIssues reconciler: skipping issue with merged agent PR",
 				"repo", repo, "issue", issue, "pr", pr.Number)
 			return true, nil
 		}
