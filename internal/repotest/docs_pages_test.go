@@ -1,4 +1,4 @@
-package agents
+package repotest
 
 import (
 	"io/fs"

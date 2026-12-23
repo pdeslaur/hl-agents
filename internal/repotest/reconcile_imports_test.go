@@ -1,4 +1,4 @@
-package agents
+package repotest
 
 import (
 	"fmt"
@@ -14,7 +14,7 @@ import (
 
 // TestTriggersAreIndependent keeps each trigger readable on its own.
 func TestTriggersAreIndependent(t *testing.T) {
-	for _, msg := range checkTriggerImports(os.DirFS(".")) {
+	for _, msg := range checkTriggerImports(os.DirFS("../..")) {
 		t.Error(msg)
 	}
 }

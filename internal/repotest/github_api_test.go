@@ -1,4 +1,4 @@
-package agents
+package repotest
 
 import (
 	"fmt"
@@ -15,7 +15,7 @@ import (
 
 // TestOnlyGitHubPackageCallsGitHub enforces the rule in AGENTS.md.
 func TestOnlyGitHubPackageCallsGitHub(t *testing.T) {
-	for _, msg := range checkGitHubAPIUse(os.DirFS(".")) {
+	for _, msg := range checkGitHubAPIUse(os.DirFS("../..")) {
 		t.Error(msg)
 	}
 }

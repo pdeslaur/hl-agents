@@ -1,4 +1,4 @@
-package agents
+package repotest
 
 import (
 	"fmt"
@@ -20,7 +20,7 @@ var (
 
 // TestDocsLinks checks the headings that links point to. Hugo only checks the pages.
 func TestDocsLinks(t *testing.T) {
-	for _, msg := range checkDocsLinks(os.DirFS("docs/content")) {
+	for _, msg := range checkDocsLinks(os.DirFS("../../docs/content")) {
 		t.Error("docs/content/" + msg)
 	}
 }
