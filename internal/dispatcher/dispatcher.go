@@ -443,7 +443,7 @@ func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	var suffix string
 	if item.PR != nil {
 		g.Title = item.PR.Title
-		issue = githubissues.IssueOfBranch(item.PR.HeadRef)
+		issue = reconcile.IssueOfBranch(item.PR.HeadRef)
 		g.TitleIsFallback = issue > 0
 		suffix = fmt.Sprintf(" PR #%d", item.PR.Number)
 	}

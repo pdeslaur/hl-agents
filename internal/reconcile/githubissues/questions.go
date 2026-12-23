@@ -174,7 +174,7 @@ func (qs *Questions) sweep(ctx context.Context, agentName string, agent fleet.Ag
 			clog.FromContext(ctx).Warn("check question failed", "agent", agentName, "repo", q.Repo, "issue", q.Issue, "err", err)
 		}
 		if ok {
-			answered[q.Repo+" "+RunLabel(q.Issue)] = true
+			answered[q.Repo+" "+reconcile.IssueRunLabel(q.Issue)] = true
 		}
 	}
 	return answered
@@ -234,7 +234,7 @@ func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet
 	}
 	// The issue gets a fresh set of dailyAttempts for the run that follows
 	// the answer. dailyCap and usageLimit still apply to it.
-	if err := qs.ResetAttempts(agentName, q.Repo, RunLabel(q.Issue)); err != nil {
+	if err := qs.ResetAttempts(agentName, q.Repo, reconcile.IssueRunLabel(q.Issue)); err != nil {
 		return false, err
 	}
 	if err := qs.Store.Delete(q.Repo, q.Issue); err != nil {
@@ -248,7 +248,7 @@ func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet
 // issue with this label.
 func (qs *Questions) isOpen(ctx context.Context, agentName, repo, label string) bool {
 	for _, q := range qs.Store.List(agentName) {
-		if q.Repo == repo && RunLabel(q.Issue) == label {
+		if q.Repo == repo && reconcile.IssueRunLabel(q.Issue) == label {
 			clog.FromContext(ctx).Info("skipping work item: question open", "agent", agentName, "repo", repo, "label", label)
 			return true
 		}

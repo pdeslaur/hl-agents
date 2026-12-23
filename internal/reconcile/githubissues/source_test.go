@@ -100,8 +100,8 @@ func TestSourceNext(t *testing.T) {
 	prompt, err := reconcile.RenderPrompt(tmpl, reconcile.PromptData{
 		Agent:  "issue-worker",
 		Repo:   "pdeslaur/hl-agents",
-		Label:  RunLabel(iss.Number),
-		Branch: BranchName(iss.Number),
+		Label:  reconcile.IssueRunLabel(iss.Number),
+		Branch: reconcile.IssueBranch(iss.Number),
 		Issue:  iss,
 	})
 	if err != nil {

@@ -98,7 +98,7 @@ func (q *questionRun) Before(ctx context.Context) (reconcile.Extras, error) {
 	}
 	dir, err := q.openDir()
 	if err != nil {
-		clog.FromContext(ctx).Warn("create question folder failed", "label", RunLabel(q.issue), "err", err)
+		clog.FromContext(ctx).Warn("create question folder failed", "label", reconcile.IssueRunLabel(q.issue), "err", err)
 		return reconcile.Extras{}, nil
 	}
 	q.dir = dir
@@ -122,7 +122,7 @@ func (q *questionRun) openDir() (string, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", err
 	}
-	return os.MkdirTemp(root, RunLabel(q.issue)+"-")
+	return os.MkdirTemp(root, reconcile.IssueRunLabel(q.issue)+"-")
 }
 
 // Watch posts the run's question soon after the agent asked it, which ends the run.
@@ -221,6 +221,6 @@ func (q *questionRun) posted() bool {
 // After only logs: Watch already posted the question. A run that never started can have one too.
 func (q *questionRun) After(ctx context.Context, end reconcile.End) {
 	if end.Result == reconcile.Succeeded && q.posted() {
-		clog.FromContext(ctx).Info("run ended after its question", "agent", q.agentName, "label", RunLabel(q.issue), "exitCode", end.ExitCode)
+		clog.FromContext(ctx).Info("run ended after its question", "agent", q.agentName, "label", reconcile.IssueRunLabel(q.issue), "exitCode", end.ExitCode)
 	}
 }

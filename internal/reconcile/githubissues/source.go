@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/chainguard-dev/clog"
@@ -131,8 +130,8 @@ func (s *Source) next(ctx context.Context, repos []string, tokenFor reconcile.To
 func (s *Source) workItem(repo string, iss *reconcile.Issue) *reconcile.WorkItem {
 	item := &reconcile.WorkItem{
 		Repo:   repo,
-		Label:  RunLabel(iss.Number),
-		Branch: BranchName(iss.Number),
+		Label:  reconcile.IssueRunLabel(iss.Number),
+		Branch: reconcile.IssueBranch(iss.Number),
 		Issue:  iss,
 		Data:   iss,
 	}
@@ -150,7 +149,7 @@ func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcil
 }
 
 func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
-	number := IssueOfBranch("agent/" + label)
+	number := reconcile.IssueOfBranch("agent/" + label)
 	if number == 0 {
 		return nil, fmt.Errorf("%q is not the label of an issue: %w", label, reconcile.ErrNotAKey)
 	}
@@ -185,7 +184,7 @@ func (s *Source) resolve(ctx context.Context, repo, token, label string) (*recon
 	if err != nil {
 		return nil, err
 	}
-	if openBranches[BranchName(number)] {
+	if openBranches[reconcile.IssueBranch(number)] {
 		return nil, nil
 	}
 	merged, err := s.hasMergedPR(ctx, repo, number, token)
@@ -205,7 +204,7 @@ func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
 	openBranches := headBranches(items.PullRequests)
 	var keys []string
 	for _, item := range items.Issues {
-		if openBranches[BranchName(item.Number)] || !s.Filter.hasLabel(item) || s.Filter.match(item) == nil {
+		if openBranches[reconcile.IssueBranch(item.Number)] || !s.Filter.hasLabel(item) || s.Filter.match(item) == nil {
 			continue
 		}
 		if s.questions != nil {
@@ -213,32 +212,13 @@ func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
 				continue
 			}
 		}
-		keys = append(keys, reconcile.ItemKey(repo, RunLabel(item.Number)))
+		keys = append(keys, reconcile.ItemKey(repo, reconcile.IssueRunLabel(item.Number)))
 	}
 	return keys, nil
 }
 
-// RunLabel returns the worktree/session label used for an issue number.
-func RunLabel(number int) string {
-	return fmt.Sprintf("issue-%d", number)
-}
-
-// BranchName returns the git branch created by worktree.Manager for an issue.
-func BranchName(number int) string {
-	return "agent/" + RunLabel(number)
-}
-
-// IssueOfBranch returns the number of the issue whose BranchName is branch, or 0 when it's another kind of branch.
-func IssueOfBranch(branch string) int {
-	number, err := strconv.Atoi(branch[strings.LastIndex(branch, "-")+1:])
-	if err != nil || BranchName(number) != branch {
-		return 0
-	}
-	return number
-}
-
 // nextInRepo returns the oldest open issue in repo that matches s.Filter, that skip doesn't pass over, and that has
-// no open or merged pull request from its BranchName, or nil when there's none. A merged one counts even while
+// no open or merged pull request from its IssueBranch, or nil when there's none. A merged one counts even while
 // GitHub still lists its issue as open, so the issue isn't worked on twice.
 func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconcile.SkipFunc) (*reconcile.Issue, error) {
 	if repo == "" {
@@ -259,10 +239,10 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 	}
 
 	for _, iss := range issues {
-		if openBranches[BranchName(iss.Number)] {
+		if openBranches[reconcile.IssueBranch(iss.Number)] {
 			continue
 		}
-		if skip != nil && skip(repo, RunLabel(iss.Number)) {
+		if skip != nil && skip(repo, reconcile.IssueRunLabel(iss.Number)) {
 			continue
 		}
 		merged, err := s.hasMergedPR(ctx, repo, iss.Number, token)
@@ -388,10 +368,10 @@ func headBranches(prs []github.PullRequest) map[string]bool {
 	return branches
 }
 
-// hasMergedPR reports whether issue has a merged pull request from its BranchName. It lists only that branch's closed
+// hasMergedPR reports whether issue has a merged pull request from its IssueBranch. It lists only that branch's closed
 // pull requests, so it costs one small request per candidate issue.
 func (s *Source) hasMergedPR(ctx context.Context, repo string, issue int, token string) (bool, error) {
-	prs, err := s.Client.ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "closed", Branch: BranchName(issue)})
+	prs, err := s.Client.ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "closed", Branch: reconcile.IssueBranch(issue)})
 	if err != nil {
 		return false, err
 	}
