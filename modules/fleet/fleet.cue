@@ -129,7 +129,7 @@ import "github.com/pdeslaur/hl/schema"
 #CLI: {
 	image: schema.#Image
 	// Program the image runs. It sets how hl-agentd passes the prompt, model,
-	// usage report and question instructions, and where transcripts go by
+	// usage report and tool instructions, and where transcripts go by
 	// default: "claude" for Claude Code, "agy" for the Antigravity CLI. agy
 	// needs a command that ends with "-p" and runs once with the prompt, and
 	// its usageLimit must use plan "google".
@@ -178,10 +178,10 @@ import "github.com/pdeslaur/hl/schema"
 	// trigger. Questions are off when it's not set.
 	questionIdentity?: string & != ""
 	// Optional octo-sts trust policy identity that hl-agentd uses to list open
-	// managed issues before an audit run and reconcile findings.json into
-	// GitHub issues after a successful exit. Its token stays on the host. It
-	// must differ from stsIdentity and needs a githubPaths trigger. Findings
-	// reconciliation is off when it's not set.
+	// managed issues before an audit run and reconcile what the agent reports
+	// with the report_findings tool into GitHub issues after a successful exit.
+	// Its token stays on the host. It must differ from stsIdentity and needs a
+	// githubPaths trigger. Findings reconciliation is off when it's not set.
 	issuesIdentity?: string & != ""
 	// Optional settings for GitHub issues filed from an audit agent's findings.
 	// Needs issuesIdentity and a githubPaths trigger.

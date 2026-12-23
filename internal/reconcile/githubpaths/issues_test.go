@@ -10,13 +10,14 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 )
 
 func newReconciler(gh *githubtest.GitHub) *FindingsReconciler {
 	return &FindingsReconciler{API: &github.Client{APIURL: "https://api.github.test", HTTPClient: gh.HTTPClient()}}
 }
 
-func mustRender(t *testing.T, f Finding) (string, string) {
+func mustRender(t *testing.T, f reportfindings.Finding) (string, string) {
 	t.Helper()
 	title, body, err := RenderIssue(f)
 	if err != nil {
@@ -94,7 +95,7 @@ func TestReconcileCreateAndLabels(t *testing.T) {
 	r := newReconciler(gh)
 
 	managed := ManagedLabel("auditor", "internal/findings")
-	latest := []Finding{
+	latest := []reportfindings.Finding{
 		{ID: "f-one", Title: "First finding", Body: "Details one.", Path: "internal/findings"},
 		{ID: "f-two", Title: "Second finding", Body: "Details two.", Path: "internal/findings"},
 	}
@@ -147,7 +148,7 @@ func TestReconcileNoDefaultNeedsHuman(t *testing.T) {
 		Identity: "auditor",
 		Path:     "pkg/a",
 		// No config labels set.
-	}, []Finding{{ID: "only-managed", Title: "Title", Body: "Body"}})
+	}, []reportfindings.Finding{{ID: "only-managed", Title: "Title", Body: "Body"}})
 	if err != nil {
 		t.Fatalf("Reconcile() err = %v", err)
 	}
@@ -163,7 +164,7 @@ func TestReconcileUnchangedIsNoOp(t *testing.T) {
 	r := newReconciler(gh)
 
 	managed := ManagedLabel("auditor", "pkg/a")
-	f := Finding{ID: "same-id", Title: "Unchanged title", Body: "Line 1\nLine 2"}
+	f := reportfindings.Finding{ID: "same-id", Title: "Unchanged title", Body: "Line 1\nLine 2"}
 	title, body := mustRender(t, f)
 	// Seed with CRLF to verify newline normalization does not cause false updates.
 	gh.AddIssue(githubtest.Issue{
@@ -178,7 +179,7 @@ func TestReconcileUnchangedIsNoOp(t *testing.T) {
 		Identity: "auditor",
 		Path:     "pkg/a",
 		Labels:   []string{"audit"},
-	}, []Finding{f})
+	}, []reportfindings.Finding{f})
 	if err != nil {
 		t.Fatalf("Reconcile() err = %v", err)
 	}
@@ -198,7 +199,7 @@ func TestReconcileUpdatePreservesPersonLabels(t *testing.T) {
 	r := newReconciler(gh)
 
 	managed := ManagedLabel("auditor", "pkg/a")
-	oldFinding := Finding{ID: "upd-id", Title: "Old title", Body: "Old body"}
+	oldFinding := reportfindings.Finding{ID: "upd-id", Title: "Old title", Body: "Old body"}
 	oldTitle, oldBody := mustRender(t, oldFinding)
 
 	num := gh.AddIssue(githubtest.Issue{
@@ -207,14 +208,14 @@ func TestReconcileUpdatePreservesPersonLabels(t *testing.T) {
 		Labels: []string{managed, "hl:auditor:stale-managed", "priority:p1", "triaged"},
 	})
 
-	newFinding := Finding{ID: "upd-id", Title: "New title", Body: "Updated body"}
+	newFinding := reportfindings.Finding{ID: "upd-id", Title: "New title", Body: "Updated body"}
 	res, err := r.Reconcile(context.Background(), ReconcileOptions{
 		Token:    "tok-1",
 		Repo:     "o/r",
 		Identity: "auditor",
 		Path:     "pkg/a",
 		Labels:   []string{"audit"},
-	}, []Finding{newFinding})
+	}, []reportfindings.Finding{newFinding})
 	if err != nil {
 		t.Fatalf("Reconcile() err = %v", err)
 	}
@@ -246,7 +247,7 @@ func TestReconcileCloseWithComment(t *testing.T) {
 	r := newReconciler(gh)
 
 	managed := ManagedLabel("auditor", "pkg/a")
-	f := Finding{ID: "fixed-id", Title: "Fixed issue", Body: "Was broken."}
+	f := reportfindings.Finding{ID: "fixed-id", Title: "Fixed issue", Body: "Was broken."}
 	title, body := mustRender(t, f)
 	num := gh.AddIssue(githubtest.Issue{
 		Title:  title,
@@ -284,7 +285,7 @@ func TestReconcileSkipLabel(t *testing.T) {
 	skip := SkipLabel("auditor")
 
 	// 1. Skipped issue whose finding changed -> must NOT update.
-	fChanged := Finding{ID: "skip-changed", Title: "Old", Body: "Old body"}
+	fChanged := reportfindings.Finding{ID: "skip-changed", Title: "Old", Body: "Old body"}
 	t1, b1 := mustRender(t, fChanged)
 	num1 := gh.AddIssue(githubtest.Issue{
 		Title:  t1,
@@ -293,7 +294,7 @@ func TestReconcileSkipLabel(t *testing.T) {
 	})
 
 	// 2. Skipped issue whose finding disappeared -> must NOT close.
-	fGone := Finding{ID: "skip-gone", Title: "Gone", Body: "Gone body"}
+	fGone := reportfindings.Finding{ID: "skip-gone", Title: "Gone", Body: "Gone body"}
 	t2, b2 := mustRender(t, fGone)
 	num2 := gh.AddIssue(githubtest.Issue{
 		Title:  t2,
@@ -302,7 +303,7 @@ func TestReconcileSkipLabel(t *testing.T) {
 	})
 
 	// 3. Issue with config label "needs-human" (NOT skip:<identity>) -> MUST update.
-	fConfigLabel := Finding{ID: "needs-human-ok", Title: "Before", Body: "Before"}
+	fConfigLabel := reportfindings.Finding{ID: "needs-human-ok", Title: "Before", Body: "Before"}
 	t3, b3 := mustRender(t, fConfigLabel)
 	num3 := gh.AddIssue(githubtest.Issue{
 		Title:  t3,
@@ -316,7 +317,7 @@ func TestReconcileSkipLabel(t *testing.T) {
 		Identity: "auditor",
 		Path:     "pkg/a",
 		Labels:   []string{"needs-human"},
-	}, []Finding{
+	}, []reportfindings.Finding{
 		{ID: "skip-changed", Title: "New", Body: "New body"},
 		{ID: "needs-human-ok", Title: "After", Body: "After"},
 	})
@@ -346,11 +347,11 @@ func TestReconcileMaxOpenIssuesClosesBeforeCreates(t *testing.T) {
 
 	managed := ManagedLabel("auditor", "pkg/a")
 	// Seed 2 open issues: one will be closed, one stays open.
-	fKeep := Finding{ID: "keep", Title: "Keep", Body: "Keep body"}
+	fKeep := reportfindings.Finding{ID: "keep", Title: "Keep", Body: "Keep body"}
 	t1, b1 := mustRender(t, fKeep)
 	gh.AddIssue(githubtest.Issue{Title: t1, Body: b1, Labels: []string{managed}})
 
-	fClose := Finding{ID: "close-me", Title: "Close", Body: "Close body"}
+	fClose := reportfindings.Finding{ID: "close-me", Title: "Close", Body: "Close body"}
 	t2, b2 := mustRender(t, fClose)
 	closeNum := gh.AddIssue(githubtest.Issue{Title: t2, Body: b2, Labels: []string{managed}})
 
@@ -361,7 +362,7 @@ func TestReconcileMaxOpenIssuesClosesBeforeCreates(t *testing.T) {
 		Identity:      "auditor",
 		Path:          "pkg/a",
 		MaxOpenIssues: 2,
-	}, []Finding{
+	}, []reportfindings.Finding{
 		fKeep,
 		{ID: "new-1", Title: "New 1", Body: "Body 1"},
 		{ID: "new-2", Title: "New 2", Body: "Body 2"},
@@ -385,7 +386,7 @@ func TestReconcileIgnoresPRsAndNonFindingIssues(t *testing.T) {
 	r := newReconciler(gh)
 
 	managed := ManagedLabel("auditor", "pkg/a")
-	f := Finding{ID: "pr-finding", Title: "PR", Body: "PR body"}
+	f := reportfindings.Finding{ID: "pr-finding", Title: "PR", Body: "PR body"}
 	prTitle, prBody := mustRender(t, f)
 
 	// PR carrying the managed label and even a finding comment -> must be dropped.
@@ -429,9 +430,9 @@ func TestReconcilePagination(t *testing.T) {
 	managed := ManagedLabel("auditor", "pkg/a")
 	// Seed 105 items (100 on page 1 including 5 PRs, 5 on page 2) so ListOpenIssues
 	// must fetch page 2 even though page 1 yields fewer than 100 non-PR issues.
-	var latest []Finding
+	var latest []reportfindings.Finding
 	for i := range 100 {
-		f := Finding{
+		f := reportfindings.Finding{
 			ID:    fmt.Sprintf("finding-%03d", i),
 			Title: fmt.Sprintf("Finding %d", i),
 			Body:  fmt.Sprintf("Body %d", i),

@@ -11,6 +11,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -147,7 +148,7 @@ func (c CLI) Name() string {
 }
 
 // Harness returns the program that c, an entry of a's clis, runs, and the options that c and a ask of every run.
-// Questions are asked for when a has a questionIdentity, though a run only gets them when it works on an issue.
+// They include every MCP tool that a's identities allow, though only runs that a's trigger started get one.
 func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
 	cli, err := harness.Lookup(c.CLI)
 	if err != nil {
@@ -162,8 +163,15 @@ func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
 			return nil, harness.Options{}, fmt.Errorf("usageLimit plan %q needs cli %q", usage.PlanGoogle, harness.Agy)
 		}
 	}
+	var tools []tool.Tool
 	if a.QuestionIdentity != "" {
-		o.MCPServers = []harness.MCPServer{tool.Server(askquestion.Tool)}
+		tools = append(tools, askquestion.Tool)
+	}
+	if a.IssuesIdentity != "" {
+		tools = append(tools, reportfindings.Tool)
+	}
+	if len(tools) > 0 {
+		o.MCPServers = []harness.MCPServer{tool.Server(tools...)}
 	}
 	return cli, o, nil
 }

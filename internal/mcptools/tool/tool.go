@@ -19,8 +19,7 @@ const Binary = "/run/hl-agents/bin/hl-agentd"
 // Subcommand is the subcommand of Binary that serves the tools named after it.
 const Subcommand = "mcp"
 
-// Tool is one MCP tool. A successful call writes one file, which the host reads as untrusted, and a run can
-// make only one.
+// Tool is one MCP tool. A successful call writes one file, which the host reads as untrusted.
 type Tool struct {
 	Name string
 	// Description tells the agent how the tool works.
@@ -42,7 +41,8 @@ type Tool struct {
 	Succeeded string
 	// Failed starts the answer to a failed call, before the reason.
 	Failed string
-	// AlreadyCalled is the reason a call fails after a successful one.
+	// AlreadyCalled is the reason a call fails after a successful one. When it's empty, a later successful call
+	// replaces the file.
 	AlreadyCalled string
 }
 

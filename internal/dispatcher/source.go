@@ -30,7 +30,7 @@ func (s *Server) sharedTriggers() *triggers {
 		if t.client == nil {
 			t.client = &github.Client{}
 		}
-		t.audits = &githubpaths.Audits{StateDir: s.Config.StateDir, Auth: s.GitHubAuth, Client: t.client, Now: s.now}
+		t.audits = &githubpaths.Audits{StateDir: s.Config.StateDir, Auth: s.GitHubAuth, Client: t.client, ToolBinary: s.ToolBinary, Now: s.now}
 		t.questions = &githubissues.Questions{
 			Store:         s.Questions,
 			Auth:          s.GitHubAuth,

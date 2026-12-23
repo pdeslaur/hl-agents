@@ -26,22 +26,35 @@ Every run gets these, with or without a token:
 | `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1` |
 | `IS_SANDBOX` | `1` |
 
-## `ask_question`
+## MCP tools
 
-When [`questionIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubIssues` trigger, `hl-agentd` gives each issue run the `ask_question` MCP tool. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}) for how questions work end to end.
+| Tool | Runs that get it |
+|---|---|
+| [`ask_question`](#ask_question) | Issue runs, when [`questionIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubIssues` trigger |
+| [`report_findings`](#report_findings) | Audits, when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubPaths` trigger |
+
+A run that you start by hand gets neither.
 
 ### How the tool is served
 
-`hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`. The agent CLI starts `hl-agentd mcp ask_question` from it as the `hl-agents` MCP server over stdio (stdin and stdout). The image needs nothing installed, and the server opens no network connection and never reaches the host.
+`hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`. The agent CLI starts `hl-agentd mcp <tool>` from it as the `hl-agents` MCP server over stdio (stdin and stdout). The image needs nothing installed, and the server opens no network connection and never reaches the host.
+
+If `hl-agentd` can't find its own binary, it logs a warning when it starts. Issue runs then can't ask questions, and audits with `issuesIdentity` don't start.
 
 ### How each CLI is configured
 
-| `cli` | MCP server config | Permission & hooks | Prompt instructions |
+| `cli` | MCP server config | Permission | Prompt instructions |
 |---|---|---|---|
-| `"claude"` | `--mcp-config=…` | `--settings` allows `mcp__hl-agents__ask_question` without `--dangerously-skip-permissions` and adds a `PostToolUse` hook on `mcp__hl-agents__ask_question` that stops Claude Code right after the tool succeeds (exiting with `-p`, stopping the turn interactively) | `--append-system-prompt` |
-| `"agy"` | Mounted read-only at `/root/.gemini/config/mcp_config.json` | `--settings` allows `mcp(hl-agents/ask_question)`; `command` must not pass `--settings` when `questionIdentity` is set | Appended to the prompt |
+| `"claude"` | `--mcp-config=…` | `--settings` allows `mcp__hl-agents__<tool>` without `--dangerously-skip-permissions` | `--append-system-prompt` |
+| `"agy"` | Mounted read-only at `/root/.gemini/config/mcp_config.json` | `--settings` allows `mcp(hl-agents/<tool>)`; `command` must not pass `--settings` when `questionIdentity` or `issuesIdentity` is set | Appended to the prompt |
+
+## `ask_question`
+
+Asks one question on the issue that the run works on. See [Questions and answers]({{< relref "/reconcilers/questions-and-answers" >}}) for how questions work end to end.
 
 The instructions tell the agent when to ask, to ask one question only with options and a recommendation, to leave out secrets and private details, to stop after asking, and to follow decisions recorded under `## Decisions` on the next run.
+
+**Claude Code stops right after the tool succeeds.** A `PostToolUse` hook in `--settings` exits it with `-p`, and stops the turn interactively.
 
 ### Input format
 
@@ -125,25 +138,15 @@ For a question with three options, where option 2 is `Bake it into the images`:
 
 If posting a question comment fails, `hl-agentd` keeps the question and retries at the next sweep while the issue stays paused. Before creating a new comment, it lists comments since the question was created and looks for the hidden nonce marker so a post that succeeded despite an error is not duplicated. After 3 failed posts, the question is dropped and the issue is worked on again.
 
-## `HL_AGENTS_FINDINGS_FILE`
+## `report_findings`
 
-Set on `githubPaths` runs when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is configured. Its value is `/run/hl-agents/findings/findings.json`. See [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) to set it up.
+Reports all findings of an audit, which `hl-agentd` files as GitHub issues once the run succeeds. See [Repository paths]({{< relref "/reconcilers/repository-paths" >}}) to set it up.
 
-Without `issuesIdentity`, `hl-agentd` does not mount `/run/hl-agents/findings` and does not set `HL_AGENTS_FINDINGS_FILE`. The `issuesIdentity` token is never passed to the microVM.
+The instructions tell the agent to report once the audit is done, also without findings, to reuse the `id` of an earlier finding, that open findings it leaves out are closed, and to leave out secrets and private details.
 
-## Findings files and checks
+### Findings format
 
-When `issuesIdentity` is configured on a `githubPaths` agent, `hl-agentd` mounts a fresh per-run folder read-write at `/run/hl-agents/findings` and removes it after the run ends.
-
-### `prior.json`
-
-Before booting the microVM, `hl-agentd` writes `/run/hl-agents/findings/prior.json` with the open managed findings for the audited folder, using the same `{"findings": [...]}` envelope as `findings.json` (or `{"findings": []}` when there are none). Issues labeled `skip:<agent>` are included so the agent sees them as earlier findings.
-
-### `findings.json` format
-
-After a successful run, `hl-agentd` reads `/run/hl-agents/findings/findings.json`. `hl-agentd` does not inject format instructions into the prompt, so the agent's `prompt` must describe the JSON shape.
-
-`findings.json` must be a single JSON object with a required `findings` array and no additional fields or trailing data. Write `{"findings": []}` when there are no findings:
+`report_findings` takes a JSON object with a required `findings` array, which is empty when there are no findings, and no additional properties:
 
 ```json
 {
@@ -160,31 +163,49 @@ After a successful run, `hl-agentd` reads `/run/hl-agents/findings/findings.json
 
 | Field | Type | Rules |
 |---|---|---|
-| `id` | string | Required. 1 to 64 lowercase ASCII letters, digits and hyphens (`[a-z0-9][a-z0-9-]{0,63}`); cannot start with a hyphen; unique within the file |
-| `title` | string | Required. Non-empty after sanitizing, single line (no `\n`), at most 256 bytes |
+| `id` | string | Required. 1 to 64 lowercase ASCII letters, digits and hyphens (`[a-z0-9][a-z0-9-]{0,63}`); cannot start with a hyphen; unique within the report |
+| `title` | string | Required. Non-empty after [sanitizing](#sanitizing), single line (no `\n`), at most 256 bytes |
 | `body` | string | Required. Non-empty after sanitizing, Markdown, at most 32 KiB (`32768` bytes) |
 | `path` | string | Optional. Single line (no `\n`), at most 512 bytes |
 
-### Host-side checks
+A report has at most 50 findings, and is at most 256 KiB (`262144` bytes) as JSON.
 
-Because the microVM writes `findings.json`, `hl-agentd` treats it as untrusted. One bad entry refuses the whole file. `hl-agentd` refuses `findings.json` if:
+**A report that breaks a rule returns an error to the agent, which can report again:**
 
-- the file does not exist
+```text
+The findings weren't reported: finding "missing-lock" has an empty body
+```
+
+**The last valid report counts.** It replaces the ones before it, and an invalid one changes nothing.
+
+On a valid call, the tool writes `/run/hl-agents/findings/findings.json` through a temporary file in the same directory and renames it into place.
+
+## Findings files and checks
+
+When `issuesIdentity` is configured on a `githubPaths` agent, `hl-agentd` mounts a fresh per-run folder read-write at `/run/hl-agents/findings` and removes it after the run ends. The `issuesIdentity` token is never passed to the microVM.
+
+### `prior.json`
+
+Before booting the microVM, `hl-agentd` writes `/run/hl-agents/findings/prior.json` with the open managed findings for the audited folder, in the same [format](#findings-format) as a report. Issues labeled `skip:<agent>` are included so the agent sees them as earlier findings.
+
+### Host-side checks of findings
+
+Because the guest can write to `/run/hl-agents/findings` directly without calling `report_findings`, `hl-agentd` treats `findings.json` as untrusted. One bad entry refuses the whole file. After a successful run, `hl-agentd` refuses `findings.json` if:
+
 - the path is a symlink or anything other than a regular file
-- the file is larger than 256 KiB (`262144` bytes) or is not valid UTF-8
-- the file is not a single JSON object with only `findings` (a non-null array) and no trailing data, or contains more than 50 findings
-- any entry has an unknown field, fails a field rule above, or duplicates an `id`
+- the file is not valid UTF-8, or not a single JSON object (with no trailing data)
+- it breaks any [`report_findings`](#findings-format) rule
 - any finding's `title`, `body` or `path` contains the run's GitHub token
 
 Before filing or updating issues, `hl-agentd` sanitizes `title`, `body` and `path` with the same [sanitizing rules](#sanitizing) as questions.
 
-If `findings.json` is missing or refused after a successful run, `hl-agentd` logs a warning, leaves existing issues untouched and does not record the path audit so a later sweep tries the folder again. The run itself still shows as `succeeded`.
+If the agent never reported, or `findings.json` is refused, `hl-agentd` logs a warning, leaves existing issues untouched and does not record the path audit so a later sweep tries the folder again. The run itself still shows as `succeeded`.
 
 ### How findings become issues
 
-A run [succeeds]({{< relref "/reference/agent#when-a-tab-closes" >}}) when the agent exits with `0`, or when `hl-agentd` closes its tab once it has finished. `hl-agentd` then compares `findings.json` with the folder's open managed issues by `id`, in this order:
+A run [succeeds]({{< relref "/reference/agent#when-a-tab-closes" >}}) when the agent exits with `0`, or when `hl-agentd` closes its tab once it has finished. `hl-agentd` then compares the report with the folder's open managed issues by `id`, in this order:
 
-1. **Close** issues whose `id` isn't in `findings.json`, with a comment.
+1. **Close** issues whose `id` isn't in the report, with a comment.
 2. **Update** issues whose `id` is still reported, if the title or body changed. Labels you added stay, and labels you removed stay removed.
 3. **Open** issues for the other findings, until the folder has [`maxOpenIssues`]({{< relref "/reference/agent#issues" >}}) open ones. Findings over the limit aren't filed, and the audit is still recorded.
 

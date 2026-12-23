@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
@@ -29,7 +30,7 @@ const (
 type OpenFinding struct {
 	IssueNumber int
 	HTMLURL     string
-	Finding     Finding
+	Finding     reportfindings.Finding
 	Skipped     bool
 }
 
@@ -120,8 +121,8 @@ func cleanAuditPath(p string) string {
 
 // RenderIssue formats a finding as a GitHub issue title and body, embedding
 // the JSON finding comment at the end of the body.
-func RenderIssue(f Finding) (title, body string, err error) {
-	sanitized := Finding{
+func RenderIssue(f reportfindings.Finding) (title, body string, err error) {
+	sanitized := reportfindings.Finding{
 		ID:    f.ID,
 		Title: untrusted.Sanitize(f.Title),
 		Body:  untrusted.Sanitize(f.Body),
@@ -181,7 +182,7 @@ func (r *FindingsReconciler) ListOpen(ctx context.Context, token, repo, identity
 //   - New findings are created with opts.Labels + the managed label, up to
 //     opts.MaxOpenIssues (counted after closes).
 //   - Issues carrying skip:<identity> are left alone.
-func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOptions, latest []Finding) (ReconcileResult, error) {
+func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOptions, latest []reportfindings.Finding) (ReconcileResult, error) {
 	if opts.Repo == "" {
 		return ReconcileResult{}, errors.New("repo is required")
 	}
@@ -189,7 +190,7 @@ func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOption
 		return ReconcileResult{}, errors.New("identity is required")
 	}
 
-	latestByID := make(map[string]Finding, len(latest))
+	latestByID := make(map[string]reportfindings.Finding, len(latest))
 	for _, f := range latest {
 		if f.ID == "" {
 			return ReconcileResult{}, errors.New("finding has empty id")
@@ -211,7 +212,7 @@ func (r *FindingsReconciler) Reconcile(ctx context.Context, opts ReconcileOption
 
 	type tracked struct {
 		issue   github.Issue
-		finding Finding
+		finding reportfindings.Finding
 		skipped bool
 	}
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -22,11 +23,11 @@ func (fakeMinter) Token(_ context.Context, _, identity string) (string, error) {
 func TestResolveGivesItemOfNext(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "")
 	gh.Push("commit-2", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-2"})
-	prior := Finding{ID: "bug", Title: "A bug", Body: "It's wrong."}
+	prior := reportfindings.Finding{ID: "bug", Title: "A bug", Body: "It's wrong."}
 	title, body := mustRender(t, prior)
 	gh.AddIssue(githubtest.Issue{Title: title, Body: body, Labels: []string{ManagedLabel("auditor", "internal/a")}})
 
-	audits := &Audits{StateDir: t.TempDir(), Auth: fakeMinter{}, Client: testClient(gh)}
+	audits := &Audits{StateDir: t.TempDir(), Auth: fakeMinter{}, Client: testClient(gh), ToolBinary: "/opt/hl-agentd"}
 	st, err := audits.store("auditor")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func TestResolveGivesItemOfNext(t *testing.T) {
 	if got.Hooks == nil {
 		t.Error("Hooks = nil, want those of the audit")
 	}
-	wantWork := &Work{Path: "internal/a", TreeSHA: "sha-2", Commit: "commit-2", PreviousCommit: "commit-1", Prior: []Finding{prior}}
+	wantWork := &Work{Path: "internal/a", TreeSHA: "sha-2", Commit: "commit-2", PreviousCommit: "commit-1", Prior: []reportfindings.Finding{prior}}
 	if !reflect.DeepEqual(got.Data, wantWork) {
 		t.Errorf("Data = %+v, want %+v", got.Data, wantWork)
 	}

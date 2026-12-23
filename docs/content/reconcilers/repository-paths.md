@@ -33,9 +33,6 @@ agents: "code-audit": {
 		Open findings from earlier runs (reuse their id if still present):
 		{{range .Data.Prior}}- [{{.ID}}] {{.Title}}
 		{{end}}{{end}}
-		Write your findings to $HL_AGENTS_FINDINGS_FILE as:
-		{"findings": [{"id": "slug", "title": "...", "body": "...", "path": "optional"}]}
-		Write {"findings": []} if there are no findings.
 		"""
 }
 ```
@@ -46,7 +43,7 @@ agents: "code-audit": {
 
 **Filing issues is off by default.** To turn it on, set `issuesIdentity` to a separate trust policy with `issues: write`. Its token stays on the host and never enters the microVM.
 
-**Describe the findings format in `prompt`.** `hl-agentd` doesn't tell the agent, so include the JSON shape and ask it to reuse earlier `id`s.
+**Your `prompt` doesn't need to explain how to report.** With `issuesIdentity`, `hl-agentd` gives the agent a [`report_findings`]({{< relref "/reference/guest-files-and-variables#report_findings" >}}) tool and instructions. If a finding breaks a rule, the tool tells the agent what is wrong, and it can report again.
 
 ## What it picks
 
@@ -62,7 +59,7 @@ agents: "code-audit": {
 
 ## After the run
 
-**An audit is complete once the run succeeds and its findings are filed.** Without `issuesIdentity`, nothing is filed and success is enough. If the run or the filing fails, a later sweep tries the folder again. The same goes for [missing or invalid findings]({{< relref "/reference/guest-files-and-variables#findingsjson-format" >}}).
+**An audit is complete once the run succeeds and its findings are filed.** Without `issuesIdentity`, nothing is filed and success is enough. If the run or the filing fails, a later sweep tries the folder again. The same goes for an audit that [never reports]({{< relref "/reference/guest-files-and-variables#host-side-checks-of-findings" >}}), which is not the same as reporting no findings.
 
 **Findings become GitHub issues, matched by `id`.** `hl-agentd` closes issues that the audit no longer reports, updates those that changed and opens the rest, up to `issues.maxOpenIssues` per folder (default `5`). Findings over the limit aren't filed. See [How findings become issues]({{< relref "/reference/guest-files-and-variables#how-findings-become-issues" >}}) for each step and the labels.
 
@@ -71,6 +68,6 @@ agents: "code-audit": {
 ## Reference
 
 - [`#GitHubPathsTrigger`]({{< relref "/reference/triggers#githubpathstrigger" >}}) and [`#Issues`]({{< relref "/reference/agent#issues" >}}) for trigger and issue options (`paths`, `maxOpenIssues`, `labels`)
-- [Guest files and variables]({{< relref "/reference/guest-files-and-variables#hl_agents_findings_file" >}}) for `/run/hl-agents/findings`, `findings.json` format and limits, how findings become issues, `prior.json` and `HL_AGENTS_FINDINGS_FILE`
+- [Guest files and variables]({{< relref "/reference/guest-files-and-variables#report_findings" >}}) for the `report_findings` tool, its format and limits, how findings become issues, and `prior.json`
 - [Prompt variables]({{< relref "/reference/prompt-variables#repository-paths" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`

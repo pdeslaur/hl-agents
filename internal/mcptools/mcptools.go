@@ -18,12 +18,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 )
 
 // all are the tools a run can name.
 var all = []tool.Tool{
 	askquestion.Tool,
+	reportfindings.Tool,
 }
 
 // Serve serves the tools called names on stdin and stdout, until stdin ends or ctx is done.
@@ -82,10 +84,12 @@ func call(t tool.Tool, args json.RawMessage) error {
 		return err
 	}
 	target := filepath.Join(t.Dir, t.FileName)
-	if _, err := os.Lstat(target); err == nil {
-		return errors.New(t.AlreadyCalled)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
+	if t.AlreadyCalled != "" {
+		if _, err := os.Lstat(target); err == nil {
+			return errors.New(t.AlreadyCalled)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	f, err := os.CreateTemp(t.Dir, "."+t.FileName+"-*")
 	if err != nil {

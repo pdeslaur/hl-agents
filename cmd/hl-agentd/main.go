@@ -75,13 +75,13 @@ func main() {
 		log.Fatalf("open question store: %v", err)
 	}
 
-	// The binary is mounted in the guest to serve the question tool there, and hl-agentctl is installed next to it.
+	// The binary is mounted in the guest to serve the MCP tools there, and hl-agentctl is installed next to it.
 	toolBinary, err := os.Executable()
 	if err == nil {
 		toolBinary, err = filepath.EvalSymlinks(toolBinary)
 	}
 	if err != nil {
-		log.Warn("questions and Overview tabs are off: can't find the hl-agentd binary", "err", err)
+		log.Warn("questions, audits that file issues and Overview tabs are off: can't find the hl-agentd binary", "err", err)
 		toolBinary = ""
 	}
 

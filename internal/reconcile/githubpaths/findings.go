@@ -6,63 +6,24 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
-// FindingsGuestDir is where a run's findings folder is mounted in the microVM.
-const FindingsGuestDir = "/run/hl-agents/findings"
-
-// FindingsFileName is the file the audit agent writes its findings to, in FindingsGuestDir.
-const FindingsFileName = "findings.json"
-
 // PriorFindingsFileName is the file listing open managed findings written by the host
-// before boot, in FindingsGuestDir.
+// before boot, in reportfindings.GuestDir.
 const PriorFindingsFileName = "prior.json"
 
-// FindingsGuestFile is the full path of the findings file in the microVM. Runs get it
-// as $HL_AGENTS_FINDINGS_FILE.
-const FindingsGuestFile = FindingsGuestDir + "/" + FindingsFileName
-
-// PriorFindingsGuestFile is the full path of the prior findings file in the microVM.
-const PriorFindingsGuestFile = FindingsGuestDir + "/" + PriorFindingsFileName
-
-// FindingsEnvVar is the variable that tells the agent where to write its findings.
-const FindingsEnvVar = "HL_AGENTS_FINDINGS_FILE"
-
-// Limits on the untrusted findings file and its entries.
-const (
-	// MaxFindingsSize is the largest findings file that's accepted, in bytes.
-	MaxFindingsSize = 256 << 10
-	// MaxFindings is the maximum number of findings allowed in one file.
-	MaxFindings = 50
-)
-
-// ErrFindingsTooLarge is returned for a findings file over MaxFindingsSize.
-var ErrFindingsTooLarge = fmt.Errorf("findings file is larger than %d bytes", MaxFindingsSize)
-
-// findingIDRe matches a stable slug ID: lowercase ASCII letters, digits, and hyphens,
-// starting with a letter or digit, 1 to 64 characters long.
-var findingIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-
-// Finding is one audit finding reported by an agent.
-type Finding struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	Path  string `json:"path,omitempty"`
-}
-
 // WritePriorFindings writes prior findings to PriorFindingsFileName in dir using the same
-// {"findings": [...]} envelope as FindingsFileName.
-func WritePriorFindings(dir string, prior []Finding) error {
+// {"findings": [...]} envelope as reportfindings.JSONFileName.
+func WritePriorFindings(dir string, prior []reportfindings.Finding) error {
 	if prior == nil {
-		prior = []Finding{}
+		prior = []reportfindings.Finding{}
 	}
 	doc := struct {
-		Findings []Finding `json:"findings"`
+		Findings []reportfindings.Finding `json:"findings"`
 	}{
 		Findings: prior,
 	}
@@ -77,69 +38,6 @@ func WritePriorFindings(dir string, prior []Finding) error {
 	return nil
 }
 
-// ReadFindings reads and validates FindingsFileName in dir, returning nil when the file
-// does not exist. It refuses symlinks, non-regular files, files over MaxFindingsSize,
-// invalid UTF-8, unknown JSON fields, too many findings, duplicate or invalid
-// IDs, and oversized or empty titles/bodies. Titles, bodies, and paths are
-// sanitized to neutralize @mentions, HTML comments, and control characters.
-func ReadFindings(dir string) ([]Finding, error) {
-	raw, err := readUntrusted(filepath.Join(dir, FindingsFileName), MaxFindingsSize)
-	if raw == nil || err != nil {
-		return nil, err
-	}
-	var doc struct {
-		Findings []Finding `json:"findings"`
-	}
-	if err := untrusted.DecodeJSON(raw, &doc); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", FindingsFileName, err)
-	}
-	if doc.Findings == nil {
-		return nil, fmt.Errorf("parse %s: missing findings array", FindingsFileName)
-	}
-	if len(doc.Findings) > MaxFindings {
-		return nil, fmt.Errorf("%s has %d findings, want at most %d", FindingsFileName, len(doc.Findings), MaxFindings)
-	}
-
-	seen := make(map[string]struct{}, len(doc.Findings))
-	out := make([]Finding, 0, len(doc.Findings))
-	for i, f := range doc.Findings {
-		if !findingIDRe.MatchString(f.ID) {
-			return nil, fmt.Errorf("finding %d has invalid id %q", i+1, f.ID)
-		}
-		if _, dup := seen[f.ID]; dup {
-			return nil, fmt.Errorf("duplicate finding id %q", f.ID)
-		}
-		seen[f.ID] = struct{}{}
-
-		title, body, path := untrusted.Sanitize(f.Title), untrusted.Sanitize(f.Body), untrusted.Sanitize(f.Path)
-		if err := untrusted.CheckFinding(title, body, path); err != nil {
-			return nil, fmt.Errorf("finding %q %w", f.ID, err)
-		}
-
-		out = append(out, Finding{
-			ID:    f.ID,
-			Title: title,
-			Body:  body,
-			Path:  path,
-		})
-	}
-	return out, nil
-}
-
-// readUntrusted returns the content of the file an agent wrote at path, or
-// nil when there's none. It refuses a symlink or anything else that isn't a
-// regular file, a file over maxSize, and one that isn't valid UTF-8.
-func readUntrusted(path string, maxSize int) ([]byte, error) {
-	raw, err := untrusted.ReadFile(path, maxSize)
-	if errors.Is(err, untrusted.ErrTooLarge) {
-		return nil, ErrFindingsTooLarge
-	}
-	if errors.Is(err, untrusted.ErrInvalidUTF8) {
-		return nil, errors.New("findings file is not valid UTF-8")
-	}
-	return raw, err
-}
-
 const (
 	commentPrefix = "<!-- hl-agents finding "
 	commentSuffix = " -->"
@@ -148,7 +46,7 @@ const (
 // EncodeFinding returns an HTML comment containing f encoded as JSON, safe to embed
 // in a GitHub issue body. Any "--" or ">" inside the JSON is escaped using
 // JSON unicode escapes so the content cannot close the HTML comment early.
-func EncodeFinding(f Finding) (string, error) {
+func EncodeFinding(f reportfindings.Finding) (string, error) {
 	raw, err := json.Marshal(f)
 	if err != nil {
 		return "", fmt.Errorf("encode finding: %w", err)
@@ -164,19 +62,19 @@ func EncodeFinding(f Finding) (string, error) {
 // DecodeFinding extracts and decodes the finding embedded by EncodeFinding in body.
 // It returns ok=false with a nil error when body does not contain a finding
 // comment.
-func DecodeFinding(body string) (Finding, bool, error) {
+func DecodeFinding(body string) (reportfindings.Finding, bool, error) {
 	start := strings.Index(body, commentPrefix)
 	if start < 0 {
-		return Finding{}, false, nil
+		return reportfindings.Finding{}, false, nil
 	}
 	rest := body[start+len(commentPrefix):]
 	end := strings.Index(rest, commentSuffix)
 	if end < 0 {
-		return Finding{}, false, errors.New("unterminated finding comment")
+		return reportfindings.Finding{}, false, errors.New("unterminated finding comment")
 	}
-	var f Finding
+	var f reportfindings.Finding
 	if err := untrusted.DecodeJSON([]byte(rest[:end]), &f); err != nil {
-		return Finding{}, false, fmt.Errorf("decode finding: %w", err)
+		return reportfindings.Finding{}, false, fmt.Errorf("decode finding: %w", err)
 	}
 	return f, true, nil
 }
