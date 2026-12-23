@@ -260,9 +260,8 @@ func TestUpdateAgentsKeepsRunningScheduledRun(t *testing.T) {
 					}
 				}
 
-				srv.mu.Lock()
-				firstStatus := srv.runs[0].Status
-				srv.mu.Unlock()
+				runs := srv.runs.list()
+				firstStatus := runs[len(runs)-1].Status
 				if firstStatus != "succeeded" {
 					t.Fatalf("first run status = %q, want succeeded", firstStatus)
 				}

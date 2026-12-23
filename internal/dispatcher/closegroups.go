@@ -185,7 +185,7 @@ func (s *Server) forgetGroup(key string) error {
 	if err != nil {
 		return err
 	}
-	g.Runs = slices.DeleteFunc(g.Runs, func(r RunRecord) bool { return !s.inProgress(r.ContainerName) })
+	g.Runs = slices.DeleteFunc(g.Runs, func(r RunRecord) bool { return !s.runs.inProgress(r.ContainerName) })
 	if len(g.Runs) > 0 {
 		return statefile.WriteJSON(s.groupFile(key), g, 0o700, 0o600)
 	}
@@ -193,12 +193,4 @@ func (s *Server) forgetGroup(key string) error {
 		return fmt.Errorf("delete runs of group: %w", err)
 	}
 	return nil
-}
-
-func (s *Server) inProgress(container string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.runs, func(r *RunRecord) bool {
-		return r.ContainerName == container && r.Status == "running"
-	})
 }

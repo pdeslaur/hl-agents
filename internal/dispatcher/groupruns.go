@@ -109,9 +109,7 @@ func (s *Server) saveGroupRun(ctx context.Context, p *preparedRun) {
 	if p.group == nil {
 		return
 	}
-	s.mu.Lock()
-	rec := *p.record
-	s.mu.Unlock()
+	rec := s.runs.copyOf(p.record)
 	s.updateGroup(ctx, p.group.Key, func(g *GroupRuns) { g.setRun(rec) })
 }
 

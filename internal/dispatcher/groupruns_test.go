@@ -145,7 +145,7 @@ func TestGroupRunsFailureDoesNotStopRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileItem(t, s, issue118)
-	if got := s.runs[0]; got.Status != "succeeded" {
+	if got := s.runs.list()[0]; got.Status != "succeeded" {
 		t.Errorf("record = %+v, want succeeded", got)
 	}
 	if w := getGroupRuns(t, s, "example/app #118"); w.Code != http.StatusInternalServerError {

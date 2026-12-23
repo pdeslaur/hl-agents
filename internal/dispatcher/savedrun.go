@@ -646,7 +646,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	delete(s.heldRuns, run.ContainerName)
 	s.mu.Unlock()
 	s.keepRun(run)
-	s.recordStart(p.record)
+	s.runs.start(p.record)
 	s.saveGroupRun(ctx, p)
 	s.holdTranscripts(p.record.TranscriptDir)
 	clog.FromContext(ctx).Info("picked up run after a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339), "cli", p.record.CLI)...)
@@ -656,7 +656,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 // followPickedUp is what execute does once a run has started. clone is the
 // run's clone, empty when it has none.
 func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone string) {
-	defer s.recordEnd(p.record)
+	defer s.runs.end(p.record)
 	defer s.closeTranscripts(ctx, p.label, p.record.TranscriptDir)
 	run, wait, folders := p.saved, p.saved.Wait, p.saved.Folders
 	defer s.runOver(ctx, run)
@@ -682,9 +682,7 @@ func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone strin
 		})
 	})
 
-	s.mu.Lock()
-	rec := *p.record
-	s.mu.Unlock()
+	rec := s.runs.copyOf(p.record)
 	if rec.Status != "running" {
 		attrs := run.logAttrs("status", rec.Status, "exit", rec.ExitCode)
 		if rec.Error != "" {

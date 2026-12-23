@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/chainguard-dev/clog"
@@ -36,6 +37,47 @@ func pauseFor(failures int) time.Duration {
 	return min(d, maxPause)
 }
 
+// pauses knows which agents wait after a run that never started. The zero value
+// has none and is ready to use.
+type pauses struct {
+	mu sync.Mutex
+	// byAgent keeps a pause that's over, so that the next failure doubles it.
+	byAgent map[string]Pause
+}
+
+// fail pauses agent from now, for longer after each failure in a row.
+func (p *pauses) fail(agent, reason string, now time.Time) Pause {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.byAgent == nil {
+		p.byAgent = map[string]Pause{}
+	}
+	pause := p.byAgent[agent]
+	pause.Failures++
+	pause.Until = now.Add(pauseFor(pause.Failures)).UTC()
+	pause.Reason = reason
+	p.byAgent[agent] = pause
+	return pause
+}
+
+// clear ends agent's pause and forgets its failures.
+func (p *pauses) clear(agent string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.byAgent, agent)
+}
+
+// current returns agent's pause, if it isn't over at now.
+func (p *pauses) current(agent string, now time.Time) (Pause, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pause, ok := p.byAgent[agent]
+	if !ok || !now.Before(pause.Until) {
+		return Pause{}, false
+	}
+	return pause, true
+}
+
 func (s *Server) clock() time.Time {
 	if s.now != nil {
 		return s.now()
@@ -60,39 +102,11 @@ func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, 
 		}
 	}
 
-	s.mu.Lock()
-	if s.pauses == nil {
-		s.pauses = map[string]Pause{}
-	}
-	pause := s.pauses[p.record.Agent]
-	pause.Failures++
-	pause.Until = s.clock().Add(pauseFor(pause.Failures)).UTC()
-	pause.Reason = p.label + ": " + err.Error()
-	s.pauses[p.record.Agent] = pause
-	s.mu.Unlock()
-
+	pause := s.pauses.fail(p.record.Agent, p.label+": "+err.Error(), s.clock())
 	log.Warn("agent paused: run failed before the agent started", "agent", p.record.Agent, "label", p.label,
 		"until", pause.Until.Format(time.RFC3339), "failures", pause.Failures, "err", err, "cli", p.record.CLI)
 }
 
-// started clears agent's pause, since one of its runs got to start.
-func (s *Server) started(agent string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.pauses, agent)
-}
-
-// pausedLocked returns agent's pause, if it isn't over.
-func (s *Server) pausedLocked(agent string) (Pause, bool) {
-	pause, ok := s.pauses[agent]
-	if !ok || !s.clock().Before(pause.Until) {
-		return Pause{}, false
-	}
-	return pause, true
-}
-
 func (s *Server) paused(agent string) (Pause, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.pausedLocked(agent)
+	return s.pauses.current(agent, s.clock())
 }

@@ -153,9 +153,10 @@ type Server struct {
 	// trigger's own default when zero.
 	triggerPoll time.Duration
 
+	runs   runHistory
+	pauses pauses
+
 	mu         sync.Mutex
-	runs       []*RunRecord
-	running    map[string]int
 	sweeping   map[string]bool
 	schedCtx   context.Context
 	schedulers map[string]schedulerEntry
@@ -170,8 +171,6 @@ type Server struct {
 	// cleaned up yet. No other run can take their label.
 	heldRuns map[string]bool
 
-	// pauses holds the agents whose last run failed before they started.
-	pauses map[string]Pause
 	// triggers is what the triggers of all agents share.
 	triggers triggers
 	// restoreHooks, when set, replaces hooksFrom.
@@ -190,8 +189,6 @@ type schedulerEntry struct {
 	interval time.Duration
 	cancel   context.CancelFunc
 }
-
-const maxRunHistory = 100
 
 // Handler returns the HTTP handler for the dispatcher API.
 func (s *Server) Handler(baseCtx context.Context) http.Handler {
@@ -356,9 +353,9 @@ func (s *Server) handleListAgents(w http.ResponseWriter, _ *http.Request) {
 		st := AgentStatus{
 			Agent:     a,
 			UsedToday: counts[name],
-			Running:   s.running[name] > 0,
+			Running:   s.runs.isRunning(name),
 		}
-		if pause, ok := s.pausedLocked(name); ok {
+		if pause, ok := s.paused(name); ok {
 			st.Paused = &pause
 		}
 		out[name] = st
@@ -370,15 +367,8 @@ func (s *Server) handleListAgents(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleListRuns(w http.ResponseWriter, _ *http.Request) {
-	s.mu.Lock()
-	out := make([]RunRecord, 0, len(s.runs))
-	for i := len(s.runs) - 1; i >= 0; i-- {
-		out = append(out, *s.runs[i])
-	}
-	s.mu.Unlock()
-
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
+	_ = json.NewEncoder(w).Encode(s.runs.list())
 }
 
 func (s *Server) handleDispatch(baseCtx context.Context, w http.ResponseWriter, r *http.Request) {
@@ -443,7 +433,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, agentName)
 	}
-	if s.isRunning(agentName) {
+	if s.runs.isRunning(agentName) {
 		return nil, nil
 	}
 
@@ -657,7 +647,8 @@ type preparedRun struct {
 	// attempt.
 	attemptKey string
 	attemptDay string
-	record     *RunRecord
+	// record is shared with Server.runs, which guards what changes in it.
+	record *RunRecord
 	// saved is the run as saved on disk, nil when the fleet has no state
 	// directory.
 	saved *savedRun
@@ -778,7 +769,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 			req.interactive.TranscriptDir = r.Dir
 		}
 	}
-	s.recordStart(rec)
+	s.runs.start(rec)
 
 	p := &preparedRun{
 		agent:            agent,
@@ -871,10 +862,7 @@ func (s *Server) Dispatch(ctx context.Context, req DispatchRequest) (RunRecord, 
 		return RunRecord{}, err
 	}
 	s.execute(ctx, p)
-	s.mu.Lock()
-	out := *p.record
-	s.mu.Unlock()
-	return out, nil
+	return s.runs.copyOf(p.record), nil
 }
 
 // DispatchAsync validates, consumes quota, and runs an agent in the background.
@@ -883,17 +871,14 @@ func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRec
 	if err != nil {
 		return RunRecord{}, err
 	}
-	s.mu.Lock()
-	initial := *p.record
-	s.mu.Unlock()
-
+	initial := s.runs.copyOf(p.record)
 	go s.execute(ctx, p)
 	return initial, nil
 }
 
 func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	// Last, so the agent doesn't count as idle before the cleanup is done.
-	defer s.recordEnd(p.record)
+	defer s.runs.end(p.record)
 	r := newRunSetup(s, p)
 	defer r.cleanUp()
 
@@ -926,18 +911,18 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-ch
 	}
 
 	p.saved.setEnded(res, worked)
-	s.mu.Lock()
-	p.record.SessionID = res.SessionID
-	p.record.WindowID = res.WindowID
-	p.record.BlockID = res.BlockID
-	s.mu.Unlock()
+	s.runs.update(p.record, func(rec *RunRecord) {
+		rec.SessionID = res.SessionID
+		rec.WindowID = res.WindowID
+		rec.BlockID = res.BlockID
+	})
 
 	if errors.Is(err, runner.ErrNotStarted) {
 		s.setupFailed(ctx, p, res.ExitCode, err)
 		return
 	}
 	// The agent may have done some work, so the attempt counts.
-	s.started(p.record.Agent)
+	s.pauses.clear(p.record.Agent)
 	defer s.findPullRequest(ctx, p)
 
 	if worked {
@@ -976,51 +961,23 @@ func (s *Server) openFinish(p *preparedRun) (string, error) {
 	return os.MkdirTemp(root, p.label+"-")
 }
 
-func (s *Server) recordStart(rec *RunRecord) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.running == nil {
-		s.running = map[string]int{}
-	}
-	s.running[rec.Agent]++
-	s.runs = append(s.runs, rec)
-	if len(s.runs) > maxRunHistory {
-		s.runs = s.runs[len(s.runs)-maxRunHistory:]
-	}
-}
-
-func (s *Server) recordEnd(rec *RunRecord) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.running[rec.Agent] > 0 {
-		s.running[rec.Agent]--
-	}
-}
-
 func (s *Server) finish(ctx context.Context, p *preparedRun, status string, exitCode int, err error) {
 	now := time.Now().UTC()
-	rec := p.record
-	s.mu.Lock()
-	rec.Status = status
-	rec.ExitCode = exitCode
-	rec.FinishedAt = &now
-	if err != nil {
-		rec.Error = err.Error()
-	}
-	s.mu.Unlock()
+	s.runs.update(p.record, func(rec *RunRecord) {
+		rec.Status = status
+		rec.ExitCode = exitCode
+		rec.FinishedAt = &now
+		if err != nil {
+			rec.Error = err.Error()
+		}
+	})
 	s.saveGroupRun(ctx, p)
-}
-
-func (s *Server) isRunning(agent string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.running[agent] > 0
 }
 
 func (s *Server) beginSweep(agent string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.running[agent] > 0 || s.sweeping[agent] {
+	if s.runs.isRunning(agent) || s.sweeping[agent] {
 		return false
 	}
 	if s.sweeping == nil {

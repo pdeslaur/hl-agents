@@ -112,7 +112,7 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 func waitEnded(t *testing.T, s *Server, agent string) {
 	t.Helper()
 	synctest.Wait()
-	if s.isRunning(agent) {
+	if s.runs.isRunning(agent) {
 		t.Fatal("run didn't end")
 	}
 }

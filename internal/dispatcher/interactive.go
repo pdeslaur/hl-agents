@@ -210,9 +210,7 @@ func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest
 	case <-opened:
 	case <-ended:
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return *p.record, nil
+	return s.runs.copyOf(p.record), nil
 }
 
 // checkInteractive reports why a person can't work with c, a CLI of agent
@@ -277,13 +275,8 @@ func (s *Server) openInteractive(ctx context.Context, is *interactiveSession) (*
 	if !open {
 		return nil, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, r := range s.runs {
-		if r.SessionID == is.SessionID {
-			rec := *r
-			return &rec, nil
-		}
+	if rec, ok := s.runs.bySession(is.SessionID); ok {
+		return &rec, nil
 	}
 	return &RunRecord{
 		Label:         is.Label,
@@ -361,11 +354,11 @@ func (s *Server) tabOpened(ctx context.Context, p *preparedRun, tab runner.Tab) 
 		}
 	}
 	// Only now, so a restart finds any session that the record names.
-	s.mu.Lock()
-	p.record.SessionID = tab.SessionID
-	p.record.WindowID = tab.WindowID
-	p.record.BlockID = tab.BlockID
-	s.mu.Unlock()
+	s.runs.update(p.record, func(rec *RunRecord) {
+		rec.SessionID = tab.SessionID
+		rec.WindowID = tab.WindowID
+		rec.BlockID = tab.BlockID
+	})
 	s.saveGroupRun(ctx, p)
 	if p.opened != nil {
 		close(p.opened)

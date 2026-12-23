@@ -163,11 +163,47 @@ func TestPauseGrowsAndClears(t *testing.T) {
 	if got := qs.Counts()["worker"]; got != 3 {
 		t.Fatalf("runs after the pause = %d, want 3", got)
 	}
-	if _, ok := s.pauses["worker"]; ok {
+	if _, ok := s.pauses.byAgent["worker"]; ok {
 		t.Fatal("pause kept after a run that started")
 	}
 	if got := qs.Counts()[issueAttempt]; got != 1 {
 		t.Errorf("attempts used = %d, want 1", got)
+	}
+}
+
+func TestPausesGrowEndAndClear(t *testing.T) {
+	var p pauses
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	if got, ok := p.current("worker", now); ok {
+		t.Fatalf("pause before any failure = %+v, want none", got)
+	}
+
+	p.fail("worker", "no token", now)
+	want := Pause{Until: now.Add(10 * time.Minute), Reason: "no token", Failures: 1}
+	if got, ok := p.current("worker", now); !ok || got != want {
+		t.Errorf("first pause = %+v, %v; want %+v", got, ok, want)
+	}
+	if got, ok := p.current("other", now); ok {
+		t.Errorf("pause of another agent = %+v, want none", got)
+	}
+
+	now = want.Until
+	if got, ok := p.current("worker", now); ok {
+		t.Errorf("pause at its end = %+v, want none", got)
+	}
+
+	// A pause that's over still counts towards the next one.
+	want = Pause{Until: now.Add(20 * time.Minute), Reason: "no clone", Failures: 2}
+	if got := p.fail("worker", "no clone", now); got != want {
+		t.Errorf("second pause = %+v, want %+v", got, want)
+	}
+
+	p.clear("worker")
+	if got, ok := p.current("worker", now); ok {
+		t.Errorf("pause after clear = %+v, want none", got)
+	}
+	if got := p.fail("worker", "no token", now); got.Failures != 1 {
+		t.Errorf("failures after clear = %d, want 1", got.Failures)
 	}
 }
 
