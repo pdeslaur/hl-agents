@@ -114,15 +114,15 @@ func (f *fixture) checkStarted(want ...string) {
 }
 
 func issuesAgent(label string, repos ...string) fleet.Agent {
-	return fleet.Agent{Repos: repos, Schedule: "1h", Reconciler: &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: label}}}
+	return fleet.Agent{Repos: repos, Reconciler: &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: label}}}
 }
 
 func prsAgent(repos ...string) fleet.Agent {
-	return fleet.Agent{Repos: repos, Schedule: "1h", Reconciler: &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}}
+	return fleet.Agent{Repos: repos, Reconciler: &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}}
 }
 
 func pathsAgent(repos ...string) fleet.Agent {
-	return fleet.Agent{Repos: repos, Schedule: "1h", Reconciler: &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}}
+	return fleet.Agent{Repos: repos, Reconciler: &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}}
 }
 
 func exampleApp(t *testing.T) *githubtest.GitHub {
@@ -163,9 +163,8 @@ func TestReadsOnlyWhatAgentsNeed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gh := exampleApp(t)
 		gh.Push("commit-1", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
-		manual, idle := issuesAgent("", "example/app"), fleet.Agent{Repos: []string{"example/app"}, Schedule: "1h"}
-		manual.Schedule = ""
-		f := start(t, gh, map[string]fleet.Agent{"auditor": pathsAgent("example/app"), "idle": idle, "manual": manual}, nil)
+		idle := fleet.Agent{Repos: []string{"example/app"}, Schedule: "1h"}
+		f := start(t, gh, map[string]fleet.Agent{"auditor": pathsAgent("example/app"), "idle": idle}, nil)
 		f.checkStarted("auditor " + reconcile.ItemKey("example/app", githubpaths.RunLabel("internal/a")))
 
 		want := []string{"/repos/example/app", "/repos/example/app/git/ref/heads/main", "/repos/example/app/git/trees/commit-1"}
@@ -270,7 +269,7 @@ func TestSetAgentsWhileRunning(t *testing.T) {
 		f := start(t, exampleApp(t), map[string]fleet.Agent{"fixer": issuesAgent("agent", "example/app")}, nil)
 		f.checkStarted("fixer example/app/issue-7")
 		f.setAgents(map[string]fleet.Agent{
-			"broken": {Repos: []string{"example/app"}, Schedule: "1h", Reconciler: &fleet.Reconciler{}},
+			"broken": {Repos: []string{"example/app"}, Reconciler: &fleet.Reconciler{}},
 			"ci":     prsAgent("example/app"),
 		})
 		time.Sleep(interval)

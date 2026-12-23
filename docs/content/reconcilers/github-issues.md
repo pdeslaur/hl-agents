@@ -7,7 +7,7 @@ aliases:
 
 The GitHub issues reconciler picks open issues that match your filters, one at a time, and runs an agent on a new `agent/issue-<n>` branch so it can open a pull request.
 
-This agent works on open issues labeled `agent` in `example/app`, and starts on one every 15 minutes at most:
+This agent works on open issues labeled `agent` in `example/app`, one at a time:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"
@@ -18,7 +18,6 @@ agents: "issues": {
 		command: ["claude", "--dangerously-skip-permissions", "-p"]
 	}]
 	repos:       ["example/app"]
-	schedule:    "15m"
 	ttl:         "1h"
 	stsIdentity: "agents"
 	reconciler: githubIssues: label: "agent"

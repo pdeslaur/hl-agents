@@ -18,7 +18,6 @@ agents: "issues": {
 		command: ["claude", "--dangerously-skip-permissions", "-p"]
 	}]
 	repos:       ["example/app"]
-	schedule:    "15m"
 	stsIdentity: "agents"
 	reconciler: githubIssues: {
 		label:         "agent"
@@ -30,7 +29,7 @@ agents: "issues": {
 
 ## `#Reconciler`
 
-Where `hl-agentd` looks for work before it starts a run. Set exactly one of these fields. Without a `reconciler`, a [schedule]({{< relref "/learn/what-starts-a-run#schedules" >}}) starts a run each time.
+Where `hl-agentd` looks for work. The agent starts as soon as there is some and its [limits]({{< relref "/learn/what-limits-a-run" >}}) allow. Set exactly one of these fields. Without a `reconciler`, a [schedule]({{< relref "/learn/what-starts-a-run#schedules" >}}) starts a run each time.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -126,7 +125,7 @@ These fields choose the [findings](#what-counts-as-a-finding):
 
 **`hl-agentctl reconcile` reads at most the oldest 2,000 open pull requests per repository.** The limit applies before any filter. Polls read every open pull request.
 
-**A read error stops `reconcile` for that repository.** If reading one pull request fails, later ones in the same repository aren't checked. On a `schedule`, only that pull request waits for the next interval.
+**A read error stops `reconcile` for that repository.** If reading one pull request fails, later ones in the same repository aren't checked. For queued work, only that pull request waits, and is read again 10 minutes later.
 
 **Forks are checked twice.** `hl-agentd` skips a pull request if the list or the full pull request shows that it comes from a fork or a deleted repository.
 
@@ -145,7 +144,6 @@ agents: "reviewer": {
 		command: ["claude", "--dangerously-skip-permissions", "-p"]
 	}]
 	repos:          ["example/app"]
-	schedule:       "5m"
 	stsIdentity:    "reviewer"
 	checksIdentity: "reviewer-checks"
 	reconciler: githubReviews: {
@@ -185,7 +183,7 @@ A pull request that isn't reviewed because of `excludeLabels` or `paths` gets a 
 
 **A skipped check isn't a review.** When you remove the excluded label, the same commit is reviewed. A commit that already has a check named `checkName` doesn't get a skipped one, so a published review stays.
 
-**`hl-agentd` stops looking at the first pull request to review.** Later ones in the queue get their skipped check at a later interval of the `schedule`.
+**`hl-agentd` stops looking at the first pull request to review.** Later ones in the queue get their skipped check once that review ends.
 
 ### Which commit is reviewed
 
@@ -233,7 +231,7 @@ Which folders in the agent's `repos` to audit. [Repository paths]({{< relref "/r
 
 ### Which folder goes first
 
-On a `schedule`, folders go in the order they were [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}). A poll queues the changed folders of one repository after the other, each time with never-audited ones first, then the one audited longest ago.
+Folders go in the order they were [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}). A poll queues the changed folders of one repository after the other, each time with never-audited ones first, then the one audited longest ago.
 
 [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) checks every repository in `repos` before it chooses. Never-audited folders go first, then the one audited longest ago. Ties follow the order of `repos`, then of `paths`, then the folder's name.
 

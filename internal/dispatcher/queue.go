@@ -20,9 +20,9 @@ import (
 const (
 	// busyRetry is when to try again while another run is in the way. Nothing tells the queue that it ended.
 	busyRetry = time.Minute
-	// answerRetry is when to try again after an answered issue couldn't be looked up.
-	answerRetry = 10 * time.Minute
-	// urgent is the priority of an item that doesn't wait for the schedule, such as an issue that was just answered.
+	// failedRetry is when to try again after a failed lookup or preparation, or a full usageLimit.
+	failedRetry = 10 * time.Minute
+	// urgent is the priority of an item that goes before routine work, such as an issue that was just answered.
 	urgent = 1
 )
 
@@ -32,9 +32,7 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 	router := discovery.NewRouter(q)
 	s.mu.Lock()
 	s.queue, s.router = q, router
-	intervals := s.intervalsLocked(ctx)
-	s.pace.update(intervals, s.clock())
-	s.updateQueueLocked(ctx, intervals)
+	s.updateQueueLocked(ctx)
 	s.mu.Unlock()
 
 	var finders sync.WaitGroup
@@ -50,7 +48,7 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 }
 
 // updateQueueLocked also checks the work that waits again: what it waits for may have changed.
-func (s *Server) updateQueueLocked(ctx context.Context, intervals map[string]time.Duration) {
+func (s *Server) updateQueueLocked(ctx context.Context) {
 	if s.observerIdentity() == "" {
 		for _, name := range slices.Sorted(maps.Keys(s.Config.Agents)) {
 			if s.Config.Agents[name].Reconciler != nil {
@@ -58,9 +56,7 @@ func (s *Server) updateQueueLocked(ctx context.Context, intervals map[string]tim
 			}
 		}
 	}
-	agents := maps.Clone(s.Config.Agents)
-	maps.DeleteFunc(agents, func(name string, _ fleet.Agent) bool { return intervals[name] == 0 })
-	s.router.SetAgents(ctx, agents, func(name string, agent fleet.Agent) (reconcile.Matcher, error) {
+	s.router.SetAgents(ctx, s.Config.Agents, func(name string, agent fleet.Agent) (reconcile.Matcher, error) {
 		src, err := s.triggerSource(name, agent)
 		if err != nil {
 			return nil, err
@@ -115,8 +111,7 @@ func (s *Server) followUpIdle(ctx context.Context, name string) {
 	}
 	defer unlock()
 	agent, ok := s.agentConfig(name)
-	_, scheduled := s.pace.of(name, "")
-	if ok && agent.Reconciler != nil && scheduled && !s.runs.isRunning(name) {
+	if ok && agent.Reconciler != nil && !s.runs.isRunning(name) {
 		s.followUp(ctx, name, agent)
 	}
 }
@@ -144,17 +139,13 @@ func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) (
 }
 
 // runQueued runs an agent on the item that key names, postpones the item, or returns nil to drop it. Before routine
-// work, it does a FollowUp when the last is older than followUpEvery.
-func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority int, followUpEvery time.Duration) error {
-	routine := priority < urgent
-	p, err := s.prepareQueued(ctx, key, routine, followUpEvery)
+// work, it does a FollowUp when the last is older than pollInterval.
+func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority int, pollInterval time.Duration) error {
+	p, err := s.prepareQueued(ctx, key, priority < urgent, pollInterval)
 	if p == nil || err != nil {
 		return err
 	}
 	s.execute(ctx, p)
-	if routine {
-		s.pace.routineRunEnded(key.Agent, s.clock())
-	}
 	if ctx.Err() != nil {
 		// hl-agentd is stopping: the run isn't over.
 		return ctx.Err()
@@ -168,7 +159,7 @@ func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority 
 }
 
 // prepareQueued prepares a run on the item that key names, or returns nil when the item needs no work.
-func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routine bool, followUpEvery time.Duration) (*preparedRun, error) {
+func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routine bool, pollInterval time.Duration) (*preparedRun, error) {
 	log := clog.FromContext(ctx).With("agent", key.Agent, "key", key.Key)
 	unlock, err := s.lookups.lock(ctx, key.Agent)
 	if err != nil {
@@ -181,11 +172,7 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 		log.Info("dropping queued work: the agent is gone or has no reconciler")
 		return nil, nil
 	}
-	pacing, ok := s.pace.of(key.Agent, key.Key)
-	if !ok {
-		log.Info("dropping queued work: the agent has no schedule")
-		return nil, nil
-	}
+	pacing := s.pace.of(key.Agent, key.Key)
 	_, label, err := reconcile.ParseItemKey(key.Key)
 	if err != nil {
 		return nil, err
@@ -195,20 +182,17 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 		return nil, err
 	}
 	// The agent can be busy each time followUpAll comes by.
-	if routine && s.clock().Sub(pacing.followedUp) >= followUpEvery && s.followUp(ctx, key.Agent, agent) {
+	if routine && s.clock().Sub(pacing.followedUp) >= pollInterval && s.followUp(ctx, key.Agent, agent) {
 		return nil, postpone("urgent work goes first", s.clock())
 	}
 
+	s.pace.lookedUp(key.Agent, key.Key, s.clock(), s.clock().Add(pollInterval))
 	item, err := s.lookUp(ctx, key, agent)
 	switch {
 	case errors.Is(err, reconcile.ErrNotAKey), err != nil && ctx.Err() != nil:
 		return nil, err
 	case err != nil:
-		retry := pacing.interval
-		if !routine {
-			retry = min(retry, answerRetry)
-		}
-		return nil, postpone(err.Error(), s.clock().Add(retry))
+		return nil, postpone(err.Error(), s.clock().Add(failedRetry))
 	case item == nil:
 		log.Info("dropping queued work: nothing to do")
 		return nil, nil
@@ -220,10 +204,10 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 
 	req, err := itemRequest(key.Agent, agent, item)
 	if err != nil {
-		return nil, postpone(err.Error(), s.clock().Add(pacing.interval))
+		return nil, postpone(err.Error(), s.clock().Add(failedRetry))
 	}
 	p, err := s.prepare(ctx, req)
-	now := s.clock()
+	retry := s.clock().Add(failedRetry)
 	switch {
 	case err == nil:
 		return p, nil
@@ -233,9 +217,9 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 		return nil, postpone(err.Error(), s.nextSlot(key.Agent, agent))
 	case errors.Is(err, ErrUsageLimitReached):
 		// Not until the plan's reset: the limit rises before it.
-		s.pace.usageRefused(key.Agent, now)
+		s.pace.usageRefused(key.Agent, retry)
 	}
-	return nil, postpone(err.Error(), now.Add(pacing.interval))
+	return nil, postpone(err.Error(), retry)
 }
 
 // cantStart returns an error that postpones the item with label when its agent can't start on it now.
@@ -250,8 +234,9 @@ func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing 
 	if now.Before(pacing.usageAt) {
 		return postpone(ErrUsageLimitReached.Error(), pacing.usageAt)
 	}
-	if routine && now.Before(pacing.routineAt) {
-		return postpone("schedule isn't due", pacing.routineAt)
+	// An answer has changed the item since, and has to go before other work.
+	if routine && now.Before(pacing.lookupAt) {
+		return postpone("looked up a moment ago", pacing.lookupAt)
 	}
 	// Whole minutes, so that all of the agent's items are ready at once and the first in line goes.
 	retry := now.Truncate(busyRetry).Add(busyRetry)
@@ -290,7 +275,6 @@ func (s *Server) lookUp(ctx context.Context, key workqueue.WorkKey, agent fleet.
 	if !ok {
 		return nil, fmt.Errorf("the reconciler of agent %q can't look up queued work", key.Agent)
 	}
-	s.pace.lookedUp(key.Agent, key.Key, s.clock())
 	return r.Resolver(agent.Repos, s.tokenFor(agent)).Resolve(ctx, key.Key)
 }
 

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -35,6 +37,9 @@ func TestAgentsShareOnePoll(t *testing.T) {
 		f := newQueueFixture(t, func(a *fleet.Agent) { a.QuestionIdentity = "" })
 		f.watch()
 		f.Config.Agents["other"] = f.agent
+		for _, agent := range []string{"worker", "other"} {
+			f.pauses.fail(agent, "no token", time.Now())
+		}
 		f.Runner = runnerFunc(func(req runner.RunRequest) (runner.RunResult, error) {
 			checkNoToken(t, req, "tok-reader")
 			return f.run(req)
@@ -48,12 +53,12 @@ func TestAgentsShareOnePoll(t *testing.T) {
 		}
 		f.checkQueued(4)
 
-		f.waitUntil(time.Hour - time.Second)
-		if got, want := lists(f.gh, qRepo), 30; got != want {
-			t.Errorf("%d lists of issues in an hour, want %d, one per pollInterval", got, want)
+		f.waitUntil(10*time.Minute - time.Second)
+		if got, want := lists(f.gh, qRepo), 5; got != want {
+			t.Errorf("%d lists of issues in 10 minutes, want %d, one per pollInterval", got, want)
 		}
-		f.waitUntil(time.Hour)
-		f.checkStarts("issue-1 after 1h0m0s", "issue-1 after 1h0m0s")
+		f.waitUntil(10 * time.Minute)
+		f.checkStarts("issue-1 after 10m0s", "issue-1 after 10m0s", "issue-2 after 10m0s", "issue-2 after 10m0s")
 	})
 }
 
@@ -74,33 +79,34 @@ func TestAnsweredIssueGoesFirst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newQueueFixture(t, nil)
 		f.watch()
+		f.pauses.fail("worker", "no token", time.Now())
 		answer := f.openQuestion()
 		f.start()
-		f.waitUntil(29 * time.Minute)
+		f.waitUntil(5 * time.Minute)
 		answer()
-		f.waitUntil(time.Hour)
-		f.checkOrder("issue-3 after 30m0s", "issue-1 after 1h0m0s")
+		f.waitUntil(10 * time.Minute)
+		f.checkOrder("issue-3 after 10m0s", "issue-1 after 10m0s")
 	})
 }
 
 func TestAnsweredIssueGoesFirstWhenAgentIsBusyAtEachPoll(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newQueueFixture(t, func(a *fleet.Agent) { a.Schedule = "1m" })
+		f := newQueueFixture(t, nil)
 		f.watch()
-		// Idle from 2m30s to 3m30s, while polls are at even minutes.
+		// Runs end at 1m30s and 3m, while polls are at even minutes.
 		f.runFor = 90 * time.Second
 		answer := f.openQuestion()
 		f.start()
-		f.waitUntil(2 * time.Minute)
+		f.waitUntil(time.Minute)
 		answer()
-		f.waitUntil(6 * time.Minute)
-		f.checkOrder("issue-1 after 1m0s", "issue-3 after 3m30s", "issue-2 after 5m0s")
+		f.waitUntil(5 * time.Minute)
+		f.checkOrder("issue-1 after 0s", "issue-2 after 1m30s", "issue-3 after 3m0s")
 	})
 }
 
 func TestQueuedWorkStartsAfterRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newQueueFixture(t, nil)
+		f := newQueueFixture(t, func(a *fleet.Agent) { a.RateLimits = []fleet.RateLimit{{Limit: 1, Per: "1h"}} })
 		f.watch()
 		f.start()
 		f.waitUntil(30 * time.Minute)
@@ -111,8 +117,8 @@ func TestQueuedWorkStartsAfterRestart(t *testing.T) {
 		f.open()
 		f.watch()
 		f.start()
-		f.waitUntil(5 * time.Hour)
-		f.checkStarts("issue-1 after 1h30m0s", "issue-2 after 2h30m0s")
+		f.waitUntil(90 * time.Minute)
+		f.checkStarts("issue-1 after 0s", "issue-2 after 1h0m0s")
 	})
 }
 
@@ -183,16 +189,16 @@ func TestReloadChangesPolledRepositoriesDuringRun(t *testing.T) {
 		mux.Handle("/", f.gh)
 		f.GitHub = &github.Client{HTTPClient: &http.Client{Transport: githubtest.Transport(mux)}}
 		f.start()
-		f.waitUntil(time.Hour + time.Minute)
+		f.waitUntil(time.Minute)
 
 		changed := f.agent
 		changed.Repos = []string{added}
 		f.UpdateAgents(t.Context(), map[string]fleet.Agent{"worker": changed})
 		polled := lists(f.gh, qRepo)
-		f.waitUntil(2*time.Hour + 30*time.Minute)
+		f.waitUntil(45 * time.Minute)
 
 		// Issue 2 was queued, but its repository is gone.
-		f.checkStarts("issue-1 after 1h0m0s", "issue-7 after 2h30m0s")
+		f.checkStarts("issue-1 after 0s", "issue-7 after 30m0s")
 		if got := lists(f.gh, qRepo); got != polled {
 			t.Errorf("polled the removed repository %d times, want 0", got-polled)
 		}
@@ -204,7 +210,7 @@ func TestReloadChangesPolledRepositoriesDuringRun(t *testing.T) {
 
 func TestScheduleWithoutReconcilerStillRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newQueueFixture(t, nil)
+		f := newQueueFixture(t, func(a *fleet.Agent) { a.DailyAttempts = 1 })
 		f.watch()
 		alone := testAgent()
 		alone.Schedule = "20m"
@@ -213,12 +219,13 @@ func TestScheduleWithoutReconcilerStillRuns(t *testing.T) {
 		f.StartScheduler(t.Context())
 		f.waitUntil(time.Hour + time.Minute)
 
-		started := map[string]int{}
-		for _, run := range f.runs.list() {
-			started[run.Agent]++
+		started := map[string][]time.Duration{}
+		for _, run := range slices.Backward(f.runs.list()) {
+			started[run.Agent] = append(started[run.Agent], run.StartedAt.Sub(f.began))
 		}
-		if started["alone"] != 3 || started["worker"] != 1 {
-			t.Errorf("runs by agent = %v, want 3 of alone and 1 of worker", started)
+		want := map[string][]time.Duration{"alone": {20 * time.Minute, 40 * time.Minute, time.Hour}, "worker": {0, 0}}
+		if !maps.EqualFunc(started, want, slices.Equal) {
+			t.Errorf("runs by agent started after %v, want %v", started, want)
 		}
 	})
 }
@@ -255,7 +262,7 @@ func TestQueuedReviews(t *testing.T) {
 		pr = f.gh.Issue(7)
 		pr.Labels = nil
 		f.gh.AddIssue(pr)
-		f.waitUntil(2*time.Hour + time.Minute)
-		f.checkStarts(fmt.Sprintf("pr-7-commit-1 after %s", 2*time.Hour))
+		f.waitUntil(time.Hour + 3*time.Minute)
+		f.checkStarts(fmt.Sprintf("pr-7-commit-1 after %s", time.Hour+2*time.Minute))
 	})
 }

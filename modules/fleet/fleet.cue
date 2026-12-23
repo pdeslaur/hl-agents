@@ -207,9 +207,11 @@ import "github.com/pdeslaur/hl/schema"
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]
+	// Time between runs, as a Go duration. An agent with a reconciler can't have
+	// one: use rateLimits to limit how often it runs.
 	schedule?: string
-	// Optional work source. When set, schedule is the least time between runs on
-	// the work that hl-agentd found and queued, and hl-agentd only consumes
+	// Optional work source. The agent starts as soon as hl-agentd found and
+	// queued work, the agent is free and its limits allow. hl-agentd only consumes
 	// quota and boots a microVM when the reconciler yields actionable work.
 	reconciler?: #Reconciler
 	// Go text/template prompt appended to command on reconciled runs (put "-p"
@@ -232,7 +234,8 @@ import "github.com/pdeslaur/hl/schema"
 		[string]:   string
 	}
 	if reconciler != _|_ {
-		prompt: string & != ""
+		prompt:    string & != ""
+		schedule?: error("schedule and reconciler can't both be set: remove schedule, and limit how often the agent runs with rateLimits")
 	}
 }
 

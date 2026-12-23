@@ -21,8 +21,7 @@ agents: "issues": {
 			guestPath: "/root/.claude/.credentials.json"
 		}
 	}]
-	repos:    ["example/app"]
-	schedule: "15m"
+	repos: ["example/app"]
 	rateLimits: [{limit: 2, per: "1h"}, {limit: 4, per: "24h"}]
 	stsIdentity: "agents"
 	reconciler: githubIssues: label: "agent"
@@ -49,9 +48,9 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `issues` | [`#Issues`](#issues) | None | Settings for the issues filed from an audit's findings. It needs `issuesIdentity`. |
 | `checksIdentity` | string, not the same as `stsIdentity` | None | The name of the octo-sts trust policy that `hl-agentd` uses to publish the agent's review as a check. A [`githubReviews`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}) reconciler requires it, and it can't be set with another one. |
 | `allowHosts` | list of strings | None, which allows every public host | The hosts the agent should use, as exact names or `*.suffix`. It's [not a hard boundary]({{< relref "/reference/security-limits#open-egress-and-allowhosts" >}}). |
-| `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"` |
-| `reconciler` | [`#Reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}) | None | Where to look for work. With a reconciler, a scheduled run only starts when there's some. It needs [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}) on the fleet. |
-| `prompt` | string, a Go template | None | The prompt for scheduled runs and `hl-agentctl reconcile`. It's required, and can't be empty, when you set `reconciler`. |
+| `schedule` | string, a Go duration | None | The time between [scheduled runs]({{< relref "/learn/what-starts-a-run#schedules" >}}), such as `"6h"`. It can't be set with `reconciler`: use `rateLimits` to limit how often such an agent runs. |
+| `reconciler` | [`#Reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}) | None | Where to look for work. The agent starts as soon as there's some and its [limits]({{< relref "/learn/what-limits-a-run" >}}) allow. It can't be set with `schedule`. It needs [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}) on the fleet. |
+| `prompt` | string, a Go template | None | The prompt for runs that a `schedule`, a `reconciler` or `hl-agentctl reconcile` starts. It's required, and can't be empty, when you set `reconciler`. |
 | `skills` | map of skill name to a map of file name to text | None | The [skills](#skills) that the agent can use |
 
 **`hl check` doesn't validate `ttl` and `schedule`.** With an invalid `ttl`, `hl-agentd` uses 30 minutes. With an invalid `schedule`, the agent never runs on its own.
@@ -77,7 +76,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 | What happens | `rateLimits` | `dailyAttempts` |
 |---|---|---|
 | A `reconciler` starts a run | Counts | Counts |
-| You start a run by hand, or a schedule without a `reconciler` does | Counts | Doesn't count |
+| You start a run by hand, or a `schedule` does | Counts | Doesn't count |
 | A run fails after the agent starts | Counts | Counts |
 | A run [fails before the agent starts]({{< relref "/reference/hl-agentctl#pauses" >}}) | Counts | Given back, unless midnight UTC passed during the run |
 | A run is refused, such as for a repository that isn't in `repos` | Doesn't count | Doesn't count |
@@ -114,7 +113,7 @@ Runs for the same change share a [Rex session]({{< relref "/learn/how-a-run-work
 | A pull request from the branch `agent/issue-118` | The same session |
 | Any other pull request | `app PR #156` and its title |
 | A path audit | `app audits` |
-| A run started by hand, or by a schedule without a `reconciler` | The run's label |
+| A run started by hand, or by a `schedule` | The run's label |
 
 **A run opens in the background.** The tab you're using keeps the focus.
 
@@ -155,7 +154,7 @@ It can take a few minutes longer. The session stays open while it has a run in p
 
 ### After a restart
 
-When `hl-agentd` [starts again]({{< relref "/learn/how-a-run-works#restarts" >}}), and before it looks for work, it picks up each run whose session is still open: it closes the tab when the agent is done, posts its question and records its result. [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) still counts from when the tab opened, and no scheduled run of that agent starts in the meantime. Work that was waiting for an agent is saved on disk, so it stays queued. You can keep working in an open interactive run, and runs that start later still join the open sessions.
+When `hl-agentd` [starts again]({{< relref "/learn/how-a-run-works#restarts" >}}), and before it looks for work, it picks up each run whose session is still open: it closes the tab when the agent is done, posts its question and records its result. [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) still counts from when the tab opened, and that agent starts no run on its own in the meantime. Work that was waiting for an agent is saved on disk, so it stays queued. You can keep working in an open interactive run, and runs that start later still join the open sessions.
 
 **A tab waiting for `keepOpen` still closes on time.** If its time passed while `hl-agentd` was down, it closes at the next start.
 

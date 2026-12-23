@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -88,7 +87,7 @@ type AgentStatus struct {
 	// RateLimitUse has the use of each of the agent's rateLimits, in the same order.
 	RateLimitUse []RateLimitUse `json:"rateLimitUse"`
 	Running      bool           `json:"running"`
-	// Paused is set while scheduled runs wait after a run failed before the agent started.
+	// Paused is set while runs that hl-agentd starts on its own wait after a run failed before the agent started.
 	Paused *Pause `json:"paused,omitempty"`
 }
 
@@ -176,19 +175,13 @@ type Server struct {
 	closeWarned map[string]bool
 }
 
-// StartScheduler starts the schedules of agents without a reconciler. RunQueue starts those with one.
+// StartScheduler starts the agents with a schedule at their intervals. RunQueue starts those with a reconciler.
 func (s *Server) StartScheduler(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.schedCtx = ctx
 	s.schedules.isRunning, s.schedules.run = s.runs.isRunning, s.runScheduled
-	s.updateSchedulesLocked(s.intervalsLocked(ctx))
-}
-
-func (s *Server) updateSchedulesLocked(intervals map[string]time.Duration) {
-	alone := maps.Clone(intervals)
-	maps.DeleteFunc(alone, func(name string, _ time.Duration) bool { return s.Config.Agents[name].Reconciler != nil })
-	s.schedules.update(s.schedCtx, alone)
+	s.schedules.update(s.schedCtx, s.intervalsLocked(ctx))
 }
 
 // UpdateAgents replaces the agents, and updates their schedules and what is polled and queued. Runs in progress go on.
@@ -200,13 +193,11 @@ func (s *Server) UpdateAgents(ctx context.Context, agents map[string]fleet.Agent
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Config.Agents = copied
-	intervals := s.intervalsLocked(ctx)
-	s.pace.update(intervals, s.clock())
 	if s.schedCtx != nil {
-		s.updateSchedulesLocked(intervals)
+		s.schedules.update(s.schedCtx, s.intervalsLocked(ctx))
 	}
 	if s.queue != nil {
-		s.updateQueueLocked(ctx, intervals)
+		s.updateQueueLocked(ctx)
 	}
 	clog.FromContext(ctx).Info("reloaded agent config", "agents", len(copied))
 }

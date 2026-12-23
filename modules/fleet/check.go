@@ -28,6 +28,7 @@ func (a Agent) Check(name string) error {
 		a.CheckQuestionIdentity,
 		a.CheckIssuesIdentity,
 		a.CheckChecksIdentity,
+		a.checkSchedule,
 		a.checkReconciler,
 		a.checkCLIs,
 		a.checkSkills,
@@ -41,6 +42,13 @@ func (a Agent) Check(name string) error {
 		if err := check(); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
+	}
+	return nil
+}
+
+func (a Agent) checkSchedule() error {
+	if a.Schedule != "" && a.Reconciler != nil {
+		return errors.New("schedule and reconciler can't both be set: remove schedule, and limit how often the agent runs with rateLimits")
 	}
 	return nil
 }

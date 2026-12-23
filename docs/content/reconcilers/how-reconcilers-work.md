@@ -16,7 +16,7 @@ A **reconciler** is the loop that lets an agent pick up work on its own: find wo
 
 ## How the loop runs
 
-This agent works on open issues labeled `agent` in `example/app`, and starts on one every 15 minutes at most:
+This agent works on open issues labeled `agent` in `example/app`, one at a time:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"
@@ -27,7 +27,6 @@ agents: "issues": {
 		command: ["claude", "--dangerously-skip-permissions", "-p"]
 	}]
 	repos:       ["example/app"]
-	schedule:    "15m"
 	stsIdentity: "agents"
 	reconciler: githubIssues: label: "agent"
 	prompt: "Fix issue #{{.Issue.Number}} in {{.Repo}}: {{.Issue.Title}}"
@@ -35,11 +34,13 @@ agents: "issues": {
 ```
 
 1. **Find work.** Every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}), 2 minutes by default, `hl-agentd` reads each repository once for all agents and queues what each `reconciler` matches.
-2. **Check limits.** Once the [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) is due, `hl-agentd` takes the first item in the agent's queue. It checks the agent's [limits]({{< relref "/learn/what-limits-a-run" >}}), and on GitHub that the item still needs work.
+2. **Check limits.** As soon as the agent is free, `hl-agentd` takes the first item in its queue. It checks the agent's [limits]({{< relref "/learn/what-limits-a-run" >}}), and on GitHub that the item still needs work.
 3. **Run the agent.** `hl-agentd` starts one [run]({{< relref "/learn/how-a-run-works" >}}) in a fresh microVM and waits for it to end.
 4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/reconcilers/questions-and-answers" >}}), records an audited path, files audit findings as issues, or publishes a review as a check.
 
-**Work starts in the order it was queued.** An older issue that becomes ready later waits behind those already queued. Only an issue whose [question]({{< relref "/reconcilers/questions-and-answers" >}}) you answered goes first, and it doesn't wait for the `schedule`.
+**Work starts in the order it was queued.** An older issue that becomes ready later waits behind those already queued. Only an issue whose [question]({{< relref "/reconcilers/questions-and-answers" >}}) you answered goes first.
+
+**Runs start back to back.** While work is queued, the agent starts on the next item right after a run ends. To spread runs out, set [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}), such as one run per `"6h"`. A `reconciler` can't be combined with a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}).
 
 **Work that can't start yet stays queued.** It waits while the agent is running, paused or at a limit, and the queue survives a restart of `hl-agentd`.
 
@@ -63,6 +64,6 @@ With `-async`, the command returns once a run starts. Without it, it waits for t
 
 **`reconcile` doesn't use the queue.** It reads GitHub itself with `stsIdentity`, and picks the oldest item that needs work in the first of `repos` that has one, or for audits the folder that's [first in line]({{< relref "/reference/reconcilers#which-folder-goes-first" >}}).
 
-**`reconcile` doesn't need a `schedule`.** An agent with a `reconciler` and no `schedule` only sweeps when you run this command. Without a `reconciler`, `reconcile` always starts a run using `prompt` if set.
+**Without a `reconciler`, `reconcile` doesn't look for work.** It always starts a run using `prompt` if set.
 
 **`no actionable work` doesn't always mean an empty queue.** `hl-agentctl reconcile` prints it (and [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) returns `204`) when nothing matches, when the agent is already running, or when one repository failed while another succeeded. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) to diagnose skipped runs and work items.

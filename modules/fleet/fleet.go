@@ -464,8 +464,8 @@ type Config struct {
 	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.
 	TranscriptRetentionDays int `json:"transcriptRetentionDays,omitempty"`
 
-	// Outdated holds the agents that LoadConfig found without an entry in clis or without rateLimits, or with a trigger,
-	// because an older hl wrote their config. They must not start a run, but one that's still going needs their allowHosts.
+	// Outdated holds the agents that LoadConfig found without an entry in clis or without rateLimits, with a trigger,
+	// or with both a schedule and a reconciler, because an older hl wrote their config. They must not start a run, but one that's still going needs their allowHosts.
 	Outdated map[string]Agent `json:"-"`
 
 	// Skipped holds the agents that LoadConfig couldn't read, by name. They must not run.

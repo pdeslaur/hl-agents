@@ -7,7 +7,7 @@ aliases:
 
 The GitHub pull requests reconciler picks open pull requests that have failed CI, merge conflicts or review feedback, one at a time, and runs an agent on the pull request's branch to fix them.
 
-This agent fixes open `agent/` pull requests in `example/app`, and starts on one every 15 minutes at most:
+This agent fixes open `agent/` pull requests in `example/app`:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"
@@ -18,7 +18,6 @@ agents: "pr-fixer": {
 		command: ["claude", "--dangerously-skip-permissions", "-p"]
 	}]
 	repos:       ["example/app"]
-	schedule:    "15m"
 	ttl:         "30m"
 	stsIdentity: "agents"
 	reconciler: githubPRs: {

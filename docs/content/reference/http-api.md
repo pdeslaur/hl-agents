@@ -268,7 +268,7 @@ The response is a [run record](#run-record), once the Rex session is open.
 
 ## `POST /reconcile`
 
-Do what the agent's `schedule` does, without waiting for the next interval. With a `reconciler`, `hl-agentd` looks for work first. Without one, it starts a run right away, with the agent's `prompt` if it has one.
+Start a run on the agent's next work, without waiting for its `schedule`, a poll or a pause. With a `reconciler`, `hl-agentd` looks for work first. Without one, it starts a run right away, with the agent's `prompt` if it has one.
 
 ```bash
 sudo -u agents curl -i --unix-socket /var/lib/hl-agents/hl-agentd.sock \

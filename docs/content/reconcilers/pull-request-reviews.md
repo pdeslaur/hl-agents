@@ -17,7 +17,6 @@ agents: {
 			command: ["claude", "--dangerously-skip-permissions", "-p"]
 		}]
 		repos:          ["example/app"]
-		schedule:       "5m"
 		stsIdentity:    "reviewer"
 		checksIdentity: "reviewer-checks"
 		reconciler: githubReviews: {
@@ -41,7 +40,6 @@ agents: {
 			command: ["claude", "--dangerously-skip-permissions", "-p"]
 		}]
 		repos:       ["example/app"]
-		schedule:    "5m"
 		stsIdentity: "agents"
 		reconciler: githubPRs: {
 			branchPrefix:  "agent/"

@@ -116,7 +116,7 @@ sources: github: {
 | `observerIdentity` | string, not the same as any agent's `stsIdentity` | None. *Required* when an agent has a `reconciler`. | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
 | `pollInterval` | string, a Go duration above zero | `"2m"` | The time between polls, and between checks for [answers]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}) |
 
-**Agents that watch the same repository share one poll.** `hl-agentd` polls the repositories of every agent with a [`reconciler`]({{< relref "/reference/reconcilers" >}}) and a `schedule`, and queues what each reconciler matches. Each agent [works on its queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) at the pace of its `schedule`.
+**Agents that watch the same repository share one poll.** `hl-agentd` polls the repositories of every agent with a [`reconciler`]({{< relref "/reference/reconcilers" >}}), and queues what each reconciler matches. Each agent [works on its queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) as soon as it's free and its limits allow.
 
 **`hl check` and `hl apply` refuse a fleet that has an agent with a `reconciler` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself. Without it, `hl-agentd` logs an error that names the agent and doesn't look for its work.
 

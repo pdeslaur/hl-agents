@@ -33,7 +33,6 @@ func TestRender(t *testing.T) {
 			DailyAttempts: 2,
 			KeepOpen:      "10m",
 			STSIdentity:   "hl-agents-issue-worker",
-			Schedule:      "1h",
 			Reconciler:    &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}},
 			Prompt:        "Work on #{{.Issue.Number}} in {{.Repo}}",
 		},
@@ -69,7 +68,7 @@ func TestRender(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.Parts[0].Text), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.CLIs) != 1 || got.CLIs[0].Image != a.CLIs[0].Image || !slices.Equal(got.RateLimits, a.RateLimits) || got.Schedule != "1h" || got.KeepOpen != "10m" {
+	if len(got.CLIs) != 1 || got.CLIs[0].Image != a.CLIs[0].Image || !slices.Equal(got.RateLimits, a.RateLimits) || got.Reconciler == nil || got.KeepOpen != "10m" {
 		t.Errorf("unmarshaled = %+v", got)
 	}
 }

@@ -52,7 +52,7 @@ Avoid adding GitHub-specific fields directly to the top level of `fleet.Fleet`. 
 
 ### 2. Pluggable Source Observers (Discovery)
 
-Replace the polling loops of agents with a `reconciler` with source-specific observers. An agent with a `schedule` and no `reconciler` has nothing to discover, so it keeps a timer of its own. The first implementation is a shared **GitHub Repo Observer** (`discovery.Poller`) watching the union of those agents' `repos`:
+Replace the polling loops of agents with a `reconciler` with source-specific observers. An agent with a `schedule` can't have a `reconciler`. It has nothing to discover, so it keeps a timer of its own. The first implementation is a shared **GitHub Repo Observer** (`discovery.Poller`) watching the union of those agents' `repos`:
 
 - Fetches the superset of open issues, open PRs, and default-branch git trees that its agents need **once per repo** using `sources.github.observerIdentity`.
 - Reads every page of the lists, without a limit.
@@ -83,9 +83,9 @@ type WorkKey struct {
 
 - **Deduplication:** A key is queued at most once. The Router adds keys with `Queue.Add`, which leaves a key that is waiting, delayed or in flight as it is. Follow-ups use `Queue.Enqueue`, which makes the key ready now, keeps the higher priority, and gives an in-flight key another turn once its current one finishes.
 - **Priority:** Keys from follow-ups, such as newly answered questions, dequeue ahead of routine work.
-- **Pace:** An agent's `schedule` sets its pace. Routine work starts at most once per `schedule`, counted from the end of the last routine run. Answers can go sooner.
-- **Delayed requeue (`RequeueAt`):** When a worker cannot run a key yet, it returns the exact time to try again instead of dropping the key: `pause.Until` when the agent is `Paused`, the next free slot at `rateLimits`, and one `schedule` later at `usageLimit`. It doesn't wait for the plan's limit to reset, because a run can be allowed before that.
-- **Persistence:** Queue state is persisted to a JSON file under `<stateDir>/workqueue.json` (matching the stores for quotas, questions, and audited paths) so queued work survives `hl-agentd` restarts and live config reloads. Delays are saved too, but `Queue.MakeReady` ends them when `hl-agentd` starts, when it loads another config, and when a run that started clears a pause, because their reasons may be gone. The `schedule` still applies.
+- **Pace:** Work starts as soon as the agent is free and its limits allow. `rateLimits` set its pace. Routine work is looked up at most once per `pollInterval` for each key, because lists don't show everything that makes an item need work.
+- **Delayed requeue (`RequeueAt`):** When a worker cannot run a key yet, it returns the exact time to try again instead of dropping the key: `pause.Until` when the agent is `Paused`, the next free slot at `rateLimits`, and 10 minutes later at `usageLimit`, which is checked once for all of the agent's keys, or after a failed lookup. It doesn't wait for the plan's limit to reset, because a run can be allowed before that.
+- **Persistence:** Queue state is persisted to a JSON file under `<stateDir>/workqueue.json` (matching the stores for quotas, questions, and audited paths) so queued work survives `hl-agentd` restarts and live config reloads. Delays are saved too, but `Queue.MakeReady` ends them when `hl-agentd` starts, when it loads another config, and when a run that started clears a pause, because their reasons may be gone. The time between lookups of a key, and between checks of a full `usageLimit`, still applies.
 - **Per-agent concurrency:** The worker pool enforces per-agent concurrency (1, as before, and cleanly extensible later).
 
 ### 5. Level-Triggered `Resolver` (Building on `reconcile.Hooks`)

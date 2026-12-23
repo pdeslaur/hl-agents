@@ -323,7 +323,6 @@ func TestUpdateAgentsNoConcurrentLookupsOfQueuedWork(t *testing.T) {
 		f.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) { return bs, nil }
 		f.found(1, 2)
 		f.start()
-		f.waitUntil(time.Hour)
 		var lookupCtx context.Context
 		select {
 		case lookupCtx = <-bs.entered:
@@ -332,10 +331,10 @@ func TestUpdateAgentsNoConcurrentLookupsOfQueuedWork(t *testing.T) {
 		}
 
 		changed := f.agent
-		changed.Schedule = "5m"
+		changed.Prompt = "Changed"
 		f.UpdateAgents(t.Context(), map[string]fleet.Agent{"worker": changed})
 
-		f.waitUntil(90 * time.Minute)
+		f.waitUntil(30 * time.Minute)
 		if err := lookupCtx.Err(); err != nil {
 			t.Fatalf("lookup context was cancelled after UpdateAgents: %v", err)
 		}
@@ -344,7 +343,7 @@ func TestUpdateAgentsNoConcurrentLookupsOfQueuedWork(t *testing.T) {
 		}
 
 		close(bs.release)
-		f.waitUntil(95 * time.Minute)
+		f.waitUntil(35 * time.Minute)
 		if calls, maxC := bs.stats(); calls != 2 || maxC != 1 {
 			t.Fatalf("after the lookup: calls=%d maxConcurrent=%d, want 2 and 1", calls, maxC)
 		}

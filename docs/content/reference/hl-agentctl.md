@@ -53,7 +53,7 @@ hl-agentctl agents
 ```text
 AGENT   CLI     MODEL   QUOTA                     RUNNING  PAUSED        SCHEDULE  REPOS
 claude  claude  -       2/10 per 24h              false    -             -         example/app
-issues  claude  sonnet  2/3 per 1h, 5/10 per 24h  false    until 09:20Z  15m       example/app,example/api
+issues  claude  sonnet  2/3 per 1h, 5/10 per 24h  false    until 09:20Z  -         example/app,example/api
 
 issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed before it started. Last: issue-16: mint github token: octo-sts 403
 ```
@@ -66,7 +66,7 @@ issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed befo
 | `QUOTA` | For each of the agent's [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}), the runs that count toward it, its `limit` and its `per`, or `-` without any |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
 | `PAUSED` | When the agent's [pause](#pauses) ends, in UTC, or `-`. A line after the table says why. |
-| `SCHEDULE` | The agent's `schedule`, or `-` |
+| `SCHEDULE` | The agent's `schedule`, or `-` without one, as for an agent with a `reconciler` |
 | `REPOS` | The agent's `repos`, separated by commas |
 
 ### Pauses
@@ -79,7 +79,7 @@ A run that fails before the agent starts [pauses]({{< relref "/learn/what-limits
 
 **A pause lasts 10 minutes, and doubles with each failure in a row, up to 2 hours.** When it expires by itself, the failure count stays, so another failure in a row pauses for longer.
 
-**It only holds back the agent's schedule.** [`run`](#run) and [`reconcile`](#reconcile) ignore it, and other agents keep running.
+**It only holds back runs that `hl-agentd` starts on its own**, for a `schedule` or a `reconciler`. [`run`](#run) and [`reconcile`](#reconcile) ignore it, and other agents keep running.
 
 **A run that starts clears the pause and the failure count.** So does restarting `hl-agentd`, because they aren't saved on disk.
 
@@ -174,7 +174,7 @@ See [How a run works]({{< relref "/learn/how-a-run-works" >}}) for labels, branc
 
 ## `reconcile`
 
-Do what the agent's `schedule` does, without waiting for the next interval.
+Start a run on the agent's next work, without waiting for its `schedule`, a poll or a pause.
 
 ```text
 hl-agentctl reconcile <agent> [-async]
