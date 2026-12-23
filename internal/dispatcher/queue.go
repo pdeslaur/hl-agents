@@ -229,8 +229,8 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 		return p, nil
 	case ctx.Err() != nil:
 		return nil, err
-	case errors.Is(err, ErrQuotaExceeded):
-		return nil, postpone(err.Error(), nextDay(now))
+	case errors.Is(err, ErrRateLimitReached):
+		return nil, postpone(err.Error(), s.nextSlot(key.Agent, agent))
 	case errors.Is(err, ErrUsageLimitReached):
 		// Not until the plan's reset: the limit rises before it.
 		s.pace.usageRefused(key.Agent, now)
@@ -244,8 +244,8 @@ func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing 
 	if pause, ok := s.paused(name); ok {
 		return postpone("agent paused: "+pause.Reason, pause.Until)
 	}
-	if s.Quotas != nil && agent.DailyCap > 0 && s.Quotas.Counts()[name] >= agent.DailyCap {
-		return postpone(ErrQuotaExceeded.Error(), nextDay(now))
+	if next := s.nextSlot(name, agent); !next.IsZero() {
+		return postpone(ErrRateLimitReached.Error(), next)
 	}
 	if now.Before(pacing.usageAt) {
 		return postpone(ErrUsageLimitReached.Error(), pacing.usageAt)
@@ -262,6 +262,19 @@ func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing 
 		return postpone("an interrupted run may still be working on it", retry)
 	}
 	return nil
+}
+
+// nextSlot returns when the agent's rateLimits have room for a run, or the zero time when they do now.
+func (s *Server) nextSlot(name string, agent fleet.Agent) time.Time {
+	if s.Quotas == nil {
+		return time.Time{}
+	}
+	windows, err := agent.RateWindows()
+	if err != nil {
+		// prepare refuses the run and says why.
+		return time.Time{}
+	}
+	return s.Quotas.NextSlot(name, windows)
 }
 
 // lookUp returns the item that key names, or nil when it needs no work. Only call it with the agent's lookups lock and
@@ -285,7 +298,7 @@ func postpone(reason string, until time.Time) error {
 	return fmt.Errorf("%s: %w", reason, workqueue.RequeueAt(until))
 }
 
-// nextDay returns the next midnight UTC, when the daily counts reset.
+// nextDay returns the next midnight UTC, when the daily attempts reset.
 func nextDay(now time.Time) time.Time {
 	return now.Truncate(24 * time.Hour).Add(24 * time.Hour)
 }

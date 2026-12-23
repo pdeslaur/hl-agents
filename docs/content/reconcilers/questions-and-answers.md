@@ -94,7 +94,7 @@ See [How answers are read]({{< relref "/reference/guest-files-and-variables#how-
 
 1. Adds the question and answer to the issue's description under `## Decisions`.
 2. Gives the issue a fresh set of [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
-3. Starts a fresh run from a new clone ahead of other issues and without waiting for the `schedule`, if the issue still matches the trigger and once a [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
+3. Starts a fresh run from a new clone ahead of other issues and without waiting for the `schedule`, if the issue still matches the trigger and once a [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
 
 ## Reference
 

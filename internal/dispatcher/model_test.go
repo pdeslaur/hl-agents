@@ -112,8 +112,8 @@ func TestDispatchShortAgyModel(t *testing.T) {
 			} else if rec.Model != tc.model {
 				t.Errorf("record model = %q, want the configured %q", rec.Model, tc.model)
 			}
-			if used := srv.Quotas.Counts()["agy"]; used != wantUsed {
-				t.Errorf("dailyCap used = %d, want %d", used, wantUsed)
+			if used := runsCounted(srv, "agy"); used != wantUsed {
+				t.Errorf("runs counted = %d, want %d", used, wantUsed)
 			}
 			if left, _ := filepath.Glob(filepath.Join(stateDir, "usage", "google", "*")); len(left) != 0 {
 				t.Errorf("check folders left behind: %q", left)

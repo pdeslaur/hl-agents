@@ -190,7 +190,7 @@ func TestCheckDocsExamples(t *testing.T) {
 		"misspelled option in whole file": {code: imports + "hosts: srv01: modules: \"fleet\": fleet.#Fleet & {\n\tagnets: {}\n}", want: "page.md:9: "},
 		"misspelled top-level field":      {code: "package lab\n\nworkload: {}", want: "page.md:6: "},
 		"unknown first field":             {code: "agnets: {}", want: "page.md:4: "},
-		"wrong type":                      {code: "agents: a: {\n\t" + cli + "\n\tdailyCap: \"4\"\n}", want: "page.md:6: "},
+		"wrong type":                      {code: "agents: a: {\n\t" + cli + "\n\tdailyAttempts: \"4\"\n}", want: "page.md:6: "},
 		"missing option":                  {code: `agents: a: clis: [{model: "claude-opus"}]`, want: "page.md:"},
 		"broken prompt template":          {code: `prompt: "Fix {{.Issue.Number"`, want: "page.md:3: "},
 		"agy without -p":                  {code: `agents: a: clis: [{image: "ghcr.io/example/agent:latest", cli: "agy", command: ["agy"]}]`, want: "page.md:3: "},

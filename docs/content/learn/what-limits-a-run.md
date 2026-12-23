@@ -7,13 +7,13 @@ An unattended agent can burn through your model subscription, retry a broken set
 
 | Limit | What it counts | When it resets |
 |---|---|---|
-| Daily cap | Runs an agent starts | Midnight UTC |
+| Rate limits | Runs an agent starts in a period, such as 24 hours | As each run gets older than the period |
 | Daily attempts | Runs on one issue, pull request, commit to review or path | Midnight UTC, or when you answer the agent's question on the issue |
 | Usage limit | How much of your model subscription is used | When the plan's own limit does |
 | Time limit | How long one run takes | Every run |
 | Pause | Runs in a row that fail before the agent starts | When a run starts, or `hl-agentd` restarts |
 
-This agent runs at most four times a day, waits up to an hour per run and stops once 60% of its Claude subscription is used:
+This agent starts at most two runs an hour and four in 24 hours, waits up to an hour per run and stops once 60% of its Claude subscription is used:
 
 ```cue
 agents: "deps": {
@@ -22,21 +22,23 @@ agents: "deps": {
 		command:    ["claude"]
 		usageLimit: {plan: "claude", maxPercent: 60}
 	}]
-	repos:    ["example/app"]
-	dailyCap: 4
-	ttl:      "1h"
+	repos: ["example/app"]
+	rateLimits: [{limit: 2, per: "1h"}, {limit: 4, per: "24h"}]
+	ttl: "1h"
 }
 ```
 
-## Daily cap
+## Rate limits
 
-By default, each agent can start 10 runs per UTC day ([`dailyCap`]({{< relref "/reference/agent#agent" >}})). See the count in the `QUOTA` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).
+By default, each agent can start 10 runs in any 24 hours ([`rateLimits`]({{< relref "/reference/agent#ratelimit" >}})). Add a limit with a shorter period to spread runs out. See the use of each one in the `QUOTA` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).
 
-**Every way of starting a run uses the same cap, and failed runs count.** Refused runs [don't]({{< relref "/reference/agent#what-counts-toward-the-daily-limits" >}}). The cap counts runs, not tokens or time.
+**A run starts only when every limit has room.** Each period slides: with 2 runs per `"1h"`, a third can start one hour after the first did. Queued work waits until then, and starts by itself.
+
+**Every way of starting a run uses the same limits, and failed runs count.** Refused runs [don't]({{< relref "/reference/agent#what-counts-toward-the-limits" >}}). The limits count runs, not tokens or time.
 
 ## Daily attempts
 
-By default, a reconciler tries the same issue, pull request, commit to review or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})), then picks the next one. This only applies to work found by a `trigger`. Some runs [give their attempt back]({{< relref "/reference/agent#what-counts-toward-the-daily-limits" >}}).
+By default, a reconciler tries the same issue, pull request, commit to review or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})), then picks the next one. This only applies to work found by a `trigger`. Some runs [give their attempt back]({{< relref "/reference/agent#what-counts-toward-the-limits" >}}).
 
 ## Usage limit
 

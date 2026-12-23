@@ -199,13 +199,7 @@ func TestQueuedWorkWaitsWithoutRequests(t *testing.T) {
 		want  time.Duration
 	}{
 		{"paused", func(f *queueFixture) { f.pauses.fail("worker", "no token", time.Now()) }, enqueueAnswer, 10 * time.Minute},
-		{"dailyCap", func(f *queueFixture) {
-			for range 10 {
-				if _, _, err := f.Quotas.TryConsume("worker", 0); err != nil {
-					f.t.Fatal(err)
-				}
-			}
-		}, enqueueAnswer, 24 * time.Hour},
+		{"rateLimits", func(f *queueFixture) { countRuns(f.t, f.Server, "worker", 10) }, enqueueAnswer, 24 * time.Hour},
 		{"running", func(f *queueFixture) {
 			rec := &RunRecord{Agent: "worker"}
 			f.runs.start(rec)
@@ -384,6 +378,45 @@ func TestAnswerKeepsItsTurnWhenRunNeverStarts(t *testing.T) {
 		f.waitUntil(5 * time.Hour)
 		f.checkStarts("issue-1 after 0s", "issue-1 after 10m0s")
 	})
+}
+
+func TestQueuedWorkStartsWhenRateLimitSlotOpens(t *testing.T) {
+	for name, tt := range map[string]struct {
+		limits  []fleet.RateLimit
+		restart bool
+		want    []string
+	}{
+		"one window": {
+			limits: []fleet.RateLimit{{Limit: 1, Per: "90m"}},
+			want:   []string{"issue-1 after 1m0s", "issue-2 after 1h31m0s", "issue-3 after 3h1m0s"},
+		},
+		"the window that opens last": {
+			limits: []fleet.RateLimit{{Limit: 1, Per: "1h"}, {Limit: 2, Per: "5h"}},
+			want:   []string{"issue-1 after 1m0s", "issue-2 after 1h1m0s", "issue-3 after 5h1m0s"},
+		},
+		"after a restart": {
+			limits:  []fleet.RateLimit{{Limit: 1, Per: "90m"}},
+			restart: true,
+			want:    []string{"issue-1 after 1m0s", "issue-2 after 1h31m0s", "issue-3 after 3h1m0s"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newQueueFixture(t, func(a *fleet.Agent) { a.Schedule, a.RateLimits = "1m", tt.limits })
+				f.gh.AddIssue(githubtest.Issue{Number: 3, Title: "Fix it", Labels: []string{"agent"}})
+				f.found(1, 2, 3)
+				f.start()
+				if tt.restart {
+					f.waitUntil(30 * time.Minute)
+					f.stop()
+					f.open()
+					f.start()
+				}
+				f.waitUntil(12 * time.Hour)
+				f.checkStarts(tt.want...)
+			})
+		})
+	}
 }
 
 func TestQueuedWorkWaitsForNextDayWithoutAttempts(t *testing.T) {

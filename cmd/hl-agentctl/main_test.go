@@ -69,8 +69,19 @@ func TestRunsShowCLI(t *testing.T) {
 }
 
 func TestAgentsShowEveryCLI(t *testing.T) {
-	rows := table(t, cmdAgents, `{"worker": {"clis": [{"image": "a"}, {"image": "b", "cli": "agy", "model": "gemini-3-pro"}], "dailyCap": 10}}`)
+	rows := table(t, cmdAgents, `{"worker": {"clis": [{"image": "a"}, {"image": "b", "cli": "agy", "model": "gemini-3-pro"}]}}`)
 	checkColumns(t, rows,
-		"AGENT CLI MODEL QUOTA",
-		"worker claude,agy -,gemini-3-pro 0/10")
+		"AGENT CLI MODEL",
+		"worker claude,agy -,gemini-3-pro")
+}
+
+func TestAgentsShowRateLimitUse(t *testing.T) {
+	rows := table(t, cmdAgents, `{
+		"limited": {"clis": [{"image": "a"}], "rateLimitUse": [{"limit": 3, "per": "1h", "used": 2}, {"limit": 10, "per": "24h", "used": 5}]},
+		"unlimited": {"clis": [{"image": "a"}], "rateLimitUse": []}
+	}`)
+	checkColumns(t, rows,
+		"AGENT CLI MODEL QUOTA RUNNING",
+		"limited claude - 2/3 per 1h, 5/10 per 24h false",
+		"unlimited claude - - false")
 }

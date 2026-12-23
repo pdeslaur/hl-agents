@@ -156,6 +156,13 @@ import "github.com/pdeslaur/hl/schema"
 	transcriptPath?: string & =~"^/[^:,]*$"
 }
 
+// #RateLimit is the most runs that can start in any period of a given length.
+#RateLimit: {
+	limit: int & >=1
+	// Go duration above zero, such as "1h" or "24h".
+	per: string
+}
+
 // #Agent defines one declarative agent profile compiled into fleet.json.
 #Agent: {
 	// The CLIs that the agent can run, in order of preference. Each run uses the
@@ -165,8 +172,10 @@ import "github.com/pdeslaur/hl/schema"
 	repos: [...(=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 	// Memory of each run's microVM, at least "256m", as podman run --memory takes it.
 	memory: *"2g" | =~"^[1-9][0-9]*[mg]$"
-	ttl:      *"30m" | string
-	dailyCap: *10 | (int & >=1)
+	ttl:    *"30m" | string
+	// Most runs in any period of each length. A run starts only while all of
+	// them have room. An empty list sets no limit.
+	rateLimits: *[{limit: 10, per: "24h"}] | [...#RateLimit]
 	// Most runs per UTC day on one work item found by trigger.
 	dailyAttempts: *2 | (int & >=1)
 	// How long the run's Rex tab stays open after the agent finishes, as a Go

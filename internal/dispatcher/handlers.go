@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 // Handler returns the HTTP handler for the dispatcher API.
@@ -30,17 +32,13 @@ func (s *Server) Handler(baseCtx context.Context) http.Handler {
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, _ *http.Request) {
-	counts := map[string]int{}
-	if s.Quotas != nil {
-		counts = s.Quotas.Counts()
-	}
 	s.mu.Lock()
 	out := make(map[string]AgentStatus, len(s.Config.Agents))
 	for name, a := range s.Config.Agents {
 		st := AgentStatus{
-			Agent:     a,
-			UsedToday: counts[name],
-			Running:   s.runs.isRunning(name),
+			Agent:        a,
+			RateLimitUse: s.rateLimitUse(name, a),
+			Running:      s.runs.isRunning(name),
 		}
 		if pause, ok := s.paused(name); ok {
 			st.Paused = &pause
@@ -51,6 +49,21 @@ func (s *Server) handleListAgents(w http.ResponseWriter, _ *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) rateLimitUse(name string, agent fleet.Agent) []RateLimitUse {
+	use := make([]RateLimitUse, len(agent.RateLimits))
+	for i, l := range agent.RateLimits {
+		use[i].RateLimit = l
+	}
+	windows, err := agent.RateWindows()
+	if s.Quotas == nil || err != nil {
+		return use
+	}
+	for i, used := range s.Quotas.Used(name, windows) {
+		use[i].Used = used
+	}
+	return use
 }
 
 func (s *Server) handleListRuns(w http.ResponseWriter, _ *http.Request) {
@@ -141,7 +154,7 @@ func (s *Server) handleReconcile(baseCtx context.Context, w http.ResponseWriter,
 
 func writeDispatchError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrQuotaExceeded), errors.Is(err, ErrUsageLimitReached):
+	case errors.Is(err, ErrRateLimitReached), errors.Is(err, ErrUsageLimitReached):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 	case errors.Is(err, errUnknownAgent):
 		http.Error(w, err.Error(), http.StatusNotFound)

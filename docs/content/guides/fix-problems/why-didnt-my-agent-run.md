@@ -14,7 +14,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl agents
 sudo journalctl _UID=3000 _SYSTEMD_USER_UNIT=hl-agentd.service -n 100
 ```
 
-[`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}) shows each agent's quota, running state and active pause. After fixing a problem, test a sweep right away with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead of waiting for the next interval:
+[`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}) shows each agent's use of its rate limits, running state and active pause. After fixing a problem, test a sweep right away with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead of waiting for the next interval:
 
 ```bash
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
@@ -29,7 +29,7 @@ An agent with a [`trigger`]({{< relref "/reference/triggers#trigger" >}}) and a 
 | `schedule isn't due` | Less than one `schedule` passed since the last scheduled run, since `hl-agentd` started, or since it last looked at this item. | Wait, or start now with `hl-agentctl reconcile`. |
 | `agent already running` | Another run of the agent is in progress, including one started by hand. | Wait for it to finish, or [stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}). |
 | `agent paused` | Earlier runs failed before the agent started; the rest of `reason` has the last error. | Fix the setup, then run `hl-agentctl reconcile` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}). |
-| `daily quota exceeded` | The agent used its [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). | Wait until midnight UTC, or raise `dailyCap`. |
+| `rate limit reached` | The agent used up one of its [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}). | Wait until the time in `reason`, or raise the limit. |
 | `usage limit reached` | Every model subscription that the agent can use reached its [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). | Wait for a plan's window to reset, or raise `maxPercent`. |
 | Anything else | The item couldn't be read or its run couldn't be prepared, such as for a token that can't be minted or a `prompt` that doesn't render. | Fix what `reason` says, and test with `hl-agentctl reconcile`. |
 
@@ -50,16 +50,16 @@ These are for agents without a `trigger`, and for `hl-agentctl reconcile`:
 |---|---|---|
 | `skipping scheduled run: agent already running` | Another run of the agent is in progress, including one started by hand. While a scheduled run is going, its loop waits and logs nothing. | Wait for it to finish, or [stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}). |
 | `skipping scheduled run: agent paused` | Earlier runs failed before the agent started; `reason` has the last error. | Fix the setup (such as [GitHub token minting]({{< relref "/guides/configure-agents/let-an-agent-push#if-minting-fails" >}})), then run `hl-agentctl reconcile` or `hl-agentctl run` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), or wait until `until`. |
-| `skipping scheduled run: daily quota reached` (or `daily quota exceeded`) | The agent used its [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). | Wait until midnight UTC, or raise `dailyCap`. |
+| `skipping scheduled run` with `reason` starting with `rate limit reached` | The agent used up one of its [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}). | Wait until the time in `reason`, or raise the limit. |
 | `skipping scheduled run` with `reason` starting with `usage limit reached` | Every model subscription that the agent can use reached its [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). | Wait for a plan's window to reset, or raise `maxPercent`. |
 | `no actionable work` | Nothing matched `trigger`, the agent is already running, or one repository failed while another succeeded. | Check the log for `mint token failed`, `poll failed`, `get repo failed` or `list tree failed` warnings, and check the work item table below. |
 | `scheduled run failed` | The run couldn't be prepared, such as for a `prompt` template that doesn't render or a setting that `hl check` refuses. | Read `err` in the log, fix the template or setting, and test with `hl-agentctl reconcile`. |
 | `ignoring invalid agent schedule` | [`schedule`]({{< relref "/reference/agent#agent" >}}) isn't a positive Go duration, so the agent never runs on its own. | Set a valid duration such as `"15m"` or `"6h"` and re-apply. |
 | `not running agent: can't read its settings, apply it again` | A setting in the agent's file has a type that `hl-agentd` doesn't expect, such as when only one of them was updated. Other agents keep running. | Run `hl agent apply`, or `hl host apply` for an agent in the fleet's `agents`. If the message comes back, run `hl host apply` to update `hl-agentd`. |
-| `not running agent: its config is outdated, apply it again` | The agent's config on the host has no entry in [`clis`]({{< relref "/reference/agent#agent" >}}), because an older `hl` wrote it. `hl-agentctl` doesn't list the agent. | Apply it again, with `hl agent apply` or `hl host apply`. |
+| `not running agent: its config is outdated, apply it again` | The agent's config on the host has no entry in [`clis`]({{< relref "/reference/agent#agent" >}}) or no `rateLimits`, because an older `hl` wrote it. `hl-agentctl` doesn't list the agent. | Apply it again, with `hl agent apply` or `hl host apply`. |
 | Nothing in the log | No `schedule` is set, or the first interval hasn't passed yet (restarting `hl-agentd` starts every interval again). | Set `schedule`, wait one interval, or sweep now with `hl-agentctl reconcile`. |
 
-**Runs started by hand ignore pauses.** [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) still refuse [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) and [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) with a `429` error.
+**Runs started by hand ignore pauses.** [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) still refuse [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) and [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) with a `429` error.
 
 ## Work items passed over
 

@@ -107,12 +107,16 @@ func cmdAgents(c *http.Client) error {
 			clis = append(clis, c.Name())
 			models = append(models, orDash(c.Model))
 		}
+		var quotas []string
+		for _, u := range a.RateLimitUse {
+			quotas = append(quotas, fmt.Sprintf("%d/%d per %s", u.Used, u.Limit, u.Per))
+		}
 		pausedUntil := "-"
 		if p := a.Paused; p != nil {
 			pausedUntil = "until " + p.Until.UTC().Format("15:04Z")
 			paused = append(paused, fmt.Sprintf("%s is paused until %s, after %d run(s) in a row failed before it started. Last: %s", name, p.Until.UTC().Format(time.RFC3339), p.Failures, p.Reason))
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%v\t%s\t%s\t%s\n", name, strings.Join(clis, ","), strings.Join(models, ","), a.UsedToday, a.DailyCap, a.Running, pausedUntil, orDash(a.Schedule), strings.Join(a.Repos, ","))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%v\t%s\t%s\t%s\n", name, strings.Join(clis, ","), strings.Join(models, ","), orDash(strings.Join(quotas, ", ")), a.Running, pausedUntil, orDash(a.Schedule), strings.Join(a.Repos, ","))
 	}
 	if err := tw.Flush(); err != nil {
 		return err

@@ -148,7 +148,7 @@ func questionAgent() fleet.Agent {
 	return fleet.Agent{
 		CLIs:             []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}},
 		Repos:            []string{qRepo},
-		DailyCap:         10,
+		RateLimits:       []fleet.RateLimit{{Limit: 10, Per: "24h"}},
 		DailyAttempts:    2,
 		STSIdentity:      "runner",
 		QuestionIdentity: "asker",
@@ -285,24 +285,24 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if got := srv.Quotas.Counts()[attemptKey("worker", qRepo, "issue-42")]; got != 1 {
 		t.Errorf("attempts after the answer = %d, want 1", got)
 	}
-	if got := srv.Quotas.Counts()["worker"]; got != 2 {
-		t.Errorf("dailyCap count = %d, want 2", got)
+	if got := runsCounted(srv, "worker"); got != 2 {
+		t.Errorf("counted %d runs, want 2", got)
 	}
 }
 
-func TestQuestionAnswerStillObeysDailyCap(t *testing.T) {
+func TestQuestionAnswerStillObeysRateLimits(t *testing.T) {
 	stateDir := t.TempDir()
 	gh := newQuestionGitHub(t)
 	agent := questionAgent()
-	agent.DailyCap = 1
+	agent.RateLimits = []fleet.RateLimit{{Limit: 1, Per: "24h"}}
 	r := &askRunner{ask: "Which flag?"}
 	srv := newQuestionServer(t, stateDir, agent, gh, r)
 	reconcileOnce(t, srv)
 
 	comment(gh, "octocat", "OWNER", "/answer --foo")
 	_, err := srv.Reconcile(context.Background(), "worker", false)
-	if !errors.Is(err, ErrQuotaExceeded) {
-		t.Fatalf("Reconcile() err = %v, want ErrQuotaExceeded", err)
+	if !errors.Is(err, ErrRateLimitReached) {
+		t.Fatalf("Reconcile() err = %v, want ErrRateLimitReached", err)
 	}
 	if len(r.runs()) != 1 {
 		t.Fatalf("runs = %d, want 1", len(r.runs()))

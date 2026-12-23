@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
@@ -50,7 +51,7 @@ func testAgent() fleet.Agent {
 		}},
 		Repos:         []string{"example/app"},
 		TTL:           "10m",
-		DailyCap:      10,
+		RateLimits:    []fleet.RateLimit{{Limit: 10, Per: "24h"}},
 		DailyAttempts: 2,
 	}
 }
@@ -73,6 +74,21 @@ func newTestServer(t *testing.T, stateDir, agentName string, agent fleet.Agent) 
 		},
 		Runner: &fakeRunner{},
 		Quotas: qs,
+	}
+}
+
+// runsCounted returns how many of the agent's runs in the last 24 hours count toward its rateLimits.
+func runsCounted(s *Server, agent string) int {
+	return s.Quotas.Used(agent, []quota.Window{{Limit: 1, Per: 24 * time.Hour}})[0]
+}
+
+// countRuns counts n runs of the agent, without starting them.
+func countRuns(t *testing.T, s *Server, agent string, n int) {
+	t.Helper()
+	for range n {
+		if _, err := s.Quotas.StartRun(agent, []quota.Window{{Limit: 1000, Per: 24 * time.Hour}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -106,7 +122,7 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 	}
 
 	agent := testAgent()
-	agent.DailyCap = 1
+	agent.RateLimits = []fleet.RateLimit{{Limit: 1, Per: "24h"}}
 	srv := newTestServer(t, t.TempDir(), "sweeper", agent)
 	srv.Runner = fr
 	h := srv.Handler(context.Background())
@@ -263,8 +279,8 @@ func TestReconcileTrigger(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("empty reconcile status = %d, want 204", rec.Code)
 	}
-	if srv.Quotas.Counts()["worker"] != 0 {
-		t.Fatalf("quota used = %d, want 0", srv.Quotas.Counts()["worker"])
+	if runsCounted(srv, "worker") != 0 {
+		t.Fatalf("quota used = %d, want 0", runsCounted(srv, "worker"))
 	}
 
 	iss := &reconcile.Issue{
@@ -294,8 +310,8 @@ func TestReconcileTrigger(t *testing.T) {
 	if fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"] != "hl-agents[bot]" {
 		t.Errorf("GIT_AUTHOR_NAME = %q, want hl-agents[bot]", fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"])
 	}
-	if srv.Quotas.Counts()["worker"] != 1 {
-		t.Fatalf("quota used = %d, want 1", srv.Quotas.Counts()["worker"])
+	if runsCounted(srv, "worker") != 1 {
+		t.Fatalf("quota used = %d, want 1", runsCounted(srv, "worker"))
 	}
 
 	// The item used its only attempt of the day, so it's passed over.
@@ -304,8 +320,8 @@ func TestReconcileTrigger(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("second attempt status = %d, want 204", rec.Code)
 	}
-	if srv.Quotas.Counts()["worker"] != 1 {
-		t.Fatalf("quota used = %d, want 1", srv.Quotas.Counts()["worker"])
+	if runsCounted(srv, "worker") != 1 {
+		t.Fatalf("quota used = %d, want 1", runsCounted(srv, "worker"))
 	}
 }
 
@@ -478,9 +494,9 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 			edit: func(a *fleet.Agent) { a.Prompt = "{{" },
 			want: "invalid prompt template",
 		},
-		"dailyCap": {
-			edit: func(a *fleet.Agent) { a.DailyCap = -1 },
-			want: "dailyCap -1 ",
+		"rateLimits": {
+			edit: func(a *fleet.Agent) { a.RateLimits = []fleet.RateLimit{{Limit: 10, Per: "1d"}} },
+			want: `rateLimits[0]: per "1d" `,
 		},
 		"maxPercent": {
 			edit: func(a *fleet.Agent) {
@@ -520,11 +536,33 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 			if w.Code != http.StatusBadRequest || !strings.Contains(got, tc.want) || strings.Count(got, `agent "worker"`) != 1 {
 				t.Errorf("POST /runs = %d %s, want 400 with %q that names the agent once", w.Code, got, tc.want)
 			}
-			if counts := srv.Quotas.Counts(); len(counts) != 0 {
-				t.Errorf("quota used = %v, want none", counts)
+			if got := runsCounted(srv, "worker"); got != 0 {
+				t.Errorf("counted %d runs, want none", got)
 			}
 		})
 	}
+}
+
+func TestListAgentsShowsRateLimitUse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agent := testAgent()
+		agent.RateLimits = []fleet.RateLimit{{Limit: 3, Per: "1h"}, {Limit: 10, Per: "24h"}}
+		srv := newTestServer(t, t.TempDir(), "worker", agent)
+		countRuns(t, srv, "worker", 2)
+		time.Sleep(time.Hour)
+		countRuns(t, srv, "worker", 1)
+
+		w := httptest.NewRecorder()
+		srv.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agents", nil))
+		var agents map[string]AgentStatus
+		if err := json.Unmarshal(w.Body.Bytes(), &agents); err != nil {
+			t.Fatal(err)
+		}
+		want := []RateLimitUse{{RateLimit: agent.RateLimits[0], Used: 1}, {RateLimit: agent.RateLimits[1], Used: 3}}
+		if got := agents["worker"].RateLimitUse; !slices.Equal(got, want) {
+			t.Errorf("rateLimitUse = %+v, want %+v", got, want)
+		}
+	})
 }
 
 func TestReconcileCheckoutExisting(t *testing.T) {

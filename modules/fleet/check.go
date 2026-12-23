@@ -33,6 +33,7 @@ func (a Agent) Check(name string) error {
 		a.checkSkills,
 		func() error { _, err := a.MemoryMiB(); return err },
 		func() error { _, err := a.KeepOpenTime(); return err },
+		func() error { _, err := a.RateWindows(); return err },
 		a.checkLimits,
 		a.checkCLILimits,
 		a.checkTriggerLimits,
@@ -66,9 +67,6 @@ func (s *Sources) checkTrigger(name string, a Agent) error {
 
 // checkLimits rejects settings of a itself that are outside the limits in fleet.cue.
 func (a Agent) checkLimits() error {
-	if a.DailyCap < 1 {
-		return fmt.Errorf("dailyCap %d must be 1 or more", a.DailyCap)
-	}
 	if a.DailyAttempts < 1 {
 		return fmt.Errorf("dailyAttempts %d must be 1 or more", a.DailyAttempts)
 	}

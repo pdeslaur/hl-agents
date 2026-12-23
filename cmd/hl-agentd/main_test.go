@@ -15,7 +15,7 @@ import (
 
 func TestLoadConfigLogsSkippedAgents(t *testing.T) {
 	fleetPath := filepath.Join(t.TempDir(), "fleet.json")
-	if err := os.WriteFile(fleetPath, []byte(`{"agents":{"good":{"clis":[{"image":"img"}]},"bad":{"keepOpen":true}}}`), 0o644); err != nil {
+	if err := os.WriteFile(fleetPath, []byte(`{"agents":{"good":{"clis":[{"image":"img"}],"rateLimits":[]},"bad":{"keepOpen":true}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,7 +45,7 @@ func TestLoadConfigLogsOutdatedAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		"fleet.json":           `{"agents":{"outdated":{"clis":[{"image":"img"}]},"valid":{"clis":[{"image":"img"}]}}}`,
+		"fleet.json":           `{"agents":{"outdated":{"clis":[{"image":"img"}],"rateLimits":[]},"valid":{"clis":[{"image":"img"}],"rateLimits":[]}}}`,
 		"agents/outdated.json": `{"image":"img","command":["claude"]}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {

@@ -50,7 +50,7 @@ func TestRender(t *testing.T) {
 				}},
 				Repos:         []string{"pdeslaur/homelab"},
 				TTL:           "30m",
-				DailyCap:      5,
+				RateLimits:    []RateLimit{{Limit: 5, Per: "24h"}},
 				DailyAttempts: 2,
 				KeepOpen:      "2m",
 			},
@@ -346,7 +346,7 @@ func TestRenderChecksQuestionIdentity(t *testing.T) {
 			}
 			tc.agent.CLIs[0].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			tc.agent.Prompt = "Fix it"
-			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
+			tc.agent.RateLimits, tc.agent.DailyAttempts = []RateLimit{{Limit: 10, Per: "24h"}}, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": tc.agent}}
@@ -382,7 +382,7 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 			}
 			tc.agent.CLIs[0].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			tc.agent.Prompt = "Audit {{.Data.Path}}"
-			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
+			tc.agent.RateLimits, tc.agent.DailyAttempts = []RateLimit{{Limit: 10, Per: "24h"}}, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": tc.agent}}
@@ -418,7 +418,7 @@ func TestRenderChecksChecksIdentity(t *testing.T) {
 			}
 			tc.agent.CLIs[0].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			tc.agent.Prompt = "Review it"
-			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
+			tc.agent.RateLimits, tc.agent.DailyAttempts = []RateLimit{{Limit: 10, Per: "24h"}}, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": tc.agent}}
@@ -461,7 +461,7 @@ func TestRenderChecksCLI(t *testing.T) {
 			for i := range tc.agent.CLIs {
 				tc.agent.CLIs[i].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			}
-			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
+			tc.agent.RateLimits, tc.agent.DailyAttempts = []RateLimit{{Limit: 10, Per: "24h"}}, 2
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": tc.agent}}
@@ -484,7 +484,7 @@ func TestRenderChecksSkills(t *testing.T) {
 		"path name":   {map[string]map[string]string{"../issue": {"SKILL.md": "x"}}, `"../issue" is not a plain name`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Skills: tc.skills}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Skills: tc.skills}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": a}}
@@ -509,7 +509,7 @@ func TestRenderChecksMemory(t *testing.T) {
 		t.Run(memory, func(t *testing.T) {
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Memory: memory}}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Memory: memory}}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Errorf("Render() err = %v, want %q", err, want)
@@ -538,7 +538,7 @@ func TestRenderChecksKeepOpen(t *testing.T) {
 		t.Run(keepOpen, func(t *testing.T) {
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
-			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, KeepOpen: keepOpen}}}
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Agents: map[string]Agent{"a": {CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, KeepOpen: keepOpen}}}
 			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
 			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Errorf("Render() err = %v, want %q", err, want)
@@ -574,7 +574,7 @@ func TestRenderChecksTrigger(t *testing.T) {
 		"bad maxCommits": {&Trigger{GitHubPRs: &GitHubPRsTrigger{MaxCommits: -1}}, "maxCommits must be positive"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Audit {{.Data.Path}}"}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": a}}
@@ -588,7 +588,7 @@ func TestRenderChecksTrigger(t *testing.T) {
 
 func TestCheckRefusesInvalidReviewPath(t *testing.T) {
 	a := Agent{
-		CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Prompt: "Review",
+		CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Prompt: "Review",
 		ChecksIdentity: "checks", Trigger: &Trigger{GitHubReviews: &GitHubReviewsTrigger{Paths: []string{"internal/["}}},
 	}
 	if err := a.Check("a"); err == nil || !strings.Contains(err.Error(), "githubReviews trigger invalid pattern") {
@@ -611,7 +611,7 @@ func TestRenderChecksSources(t *testing.T) {
 		"pollInterval negative":   {&Sources{GitHub: &GitHubSource{PollInterval: "-1m"}}, `pollInterval "-1m" must be above zero`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2}
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2}
 			pusher := a
 			pusher.STSIdentity = "agents"
 			var bnd bundle.Bundle
@@ -641,7 +641,7 @@ func TestRenderRequiresObserverIdentityForTriggers(t *testing.T) {
 		"no trigger, no identity": {nil, &Sources{GitHub: &GitHubSource{}}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixer := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, DailyCap: 10, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Fix it"}
+			fixer := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Trigger: tc.trigger, Prompt: "Fix it"}
 			var bnd bundle.Bundle
 			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
 			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: tc.sources, Agents: map[string]Agent{"fixer": fixer}}
@@ -824,9 +824,11 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 		// want is in the error of Agent.Check, empty when value is valid.
 		want string
 	}{
-		"dailyCap 1":                {"dailyCap", `1`, ""},
-		"dailyCap 0":                {"dailyCap", `0`, "dailyCap 0 "},
-		"dailyCap negative":         {"dailyCap", `-1`, "dailyCap -1 "},
+		"one rate limit":            {"rateLimits", `[{limit: 1, per: "1h"}]`, ""},
+		"several rate limits":       {"rateLimits", `[{limit: 3, per: "1h"}, {limit: 10, per: "24h"}]`, ""},
+		"no rate limit":             {"rateLimits", `[]`, ""},
+		"rate limit 0":              {"rateLimits.0.limit", `0`, "rateLimits[0]: limit 0 "},
+		"rate limit negative":       {"rateLimits.0.limit", `-1`, "rateLimits[0]: limit -1 "},
 		"dailyAttempts 1":           {"dailyAttempts", `1`, ""},
 		"dailyAttempts 0":           {"dailyAttempts", `0`, "dailyAttempts 0 "},
 		"dailyAttempts negative":    {"dailyAttempts", `-1`, "dailyAttempts -1 "},
@@ -882,7 +884,7 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 				],
 				"repos": ["example/app"],
 				"ttl": "30m",
-				"dailyCap": 10,
+				"rateLimits": [{"limit": 10, "per": "24h"}],
 				"dailyAttempts": 2,
 				"issuesIdentity": "audit-issues",
 				"issues": {},
@@ -918,6 +920,37 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 				t.Errorf("Check() err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCheckRateLimits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		limits []RateLimit
+		want   string
+	}{
+		"missing":       {nil, "rateLimits is missing"},
+		"not a time":    {[]RateLimit{{Limit: 3, Per: "1h"}, {Limit: 10, Per: "1d"}}, `rateLimits[1]: per "1d" isn't a duration`},
+		"empty":         {[]RateLimit{{Limit: 10}}, `rateLimits[0]: per "" isn't a duration`},
+		"zero":          {[]RateLimit{{Limit: 10, Per: "0s"}}, `rateLimits[0]: per "0s" must be more than zero`},
+		"negative time": {[]RateLimit{{Limit: 10, Per: "-1h"}}, `rateLimits[0]: per "-1h" must be more than zero`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := Agent{CLIs: []CLI{{Image: "ghcr.io/example/agent:latest"}}, RateLimits: tc.limits, DailyAttempts: 2}
+			if err := a.Check("a"); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Check() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRateLimitsDefault(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#Agent")
+	var a Agent
+	if err := def.Unify(def.Context().CompileString(`{clis: [{image: "ghcr.io/example/agent:latest"}]}`)).Decode(&a); err != nil {
+		t.Fatal(err)
+	}
+	if want := []RateLimit{{Limit: 10, Per: "24h"}}; !slices.Equal(a.RateLimits, want) {
+		t.Errorf("rateLimits = %v, want %v", a.RateLimits, want)
 	}
 }
 
