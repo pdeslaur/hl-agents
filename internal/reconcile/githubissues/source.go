@@ -120,22 +120,79 @@ func (s *Source) next(ctx context.Context, repos []string, tokenFor reconcile.To
 		if iss == nil {
 			continue
 		}
-		item := &reconcile.WorkItem{
-			Repo:   repo,
-			Label:  RunLabel(iss.Number),
-			Branch: BranchName(iss.Number),
-			Issue:  iss,
-			Data:   iss,
-		}
-		if s.hooks != nil {
-			item.Hooks = s.hooks(repo, iss.Number)
-		}
-		return item, nil
+		return s.workItem(repo, iss), nil
 	}
 	if !polled && len(errs) > 0 {
 		return nil, fmt.Errorf("githubIssues trigger: all repositories failed: %w", errors.Join(errs...))
 	}
 	return nil, nil
+}
+
+func (s *Source) workItem(repo string, iss *reconcile.Issue) *reconcile.WorkItem {
+	item := &reconcile.WorkItem{
+		Repo:   repo,
+		Label:  RunLabel(iss.Number),
+		Branch: BranchName(iss.Number),
+		Issue:  iss,
+		Data:   iss,
+	}
+	if s.hooks != nil {
+		item.Hooks = s.hooks(repo, iss.Number)
+	}
+	return item
+}
+
+// Resolver returns the Resolver for the issues in repos. It also records the answer to the agent's question on an
+// issue, and an issue with an open question needs no work. Don't look up an issue while the agent has a run on it: a
+// question that the run is posting could be posted twice.
+func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {
+	return reconcile.NewResolver(repos, tokenFor, s.resolve)
+}
+
+func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
+	number := IssueOfBranch("agent/" + label)
+	if number == 0 {
+		return nil, fmt.Errorf("%q is not the label of an issue", label)
+	}
+	if s.questions != nil {
+		// Before the issue is read: an answer changes its body.
+		if q, ok := s.questions.Store.Get(repo, number); ok && q.Agent == s.agentName {
+			if _, err := s.questions.sweepOne(ctx, s.agentName, s.agent, q); err != nil {
+				return nil, fmt.Errorf("check question: %w", err)
+			}
+		}
+		if s.questions.isOpen(ctx, s.agentName, repo, label) {
+			return nil, nil
+		}
+	}
+
+	got, err := s.Client.GetIssue(ctx, token, repo, number)
+	if errors.Is(err, github.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// GitHub redirects a transferred issue to the one in its new repository.
+	if got.Number != number || got.State != "open" || got.IsPullRequest || !s.Filter.hasLabel(got) {
+		return nil, nil
+	}
+	iss := s.Filter.match(got)
+	if iss == nil {
+		return nil, nil
+	}
+	openBranches, err := s.listOpenPRBranches(ctx, repo, token)
+	if err != nil {
+		return nil, err
+	}
+	if openBranches[BranchName(number)] {
+		return nil, nil
+	}
+	merged, err := s.hasMergedPR(ctx, repo, number, token)
+	if merged || err != nil {
+		return nil, err
+	}
+	return s.workItem(repo, iss), nil
 }
 
 // RunLabel returns the worktree/session label used for an issue number.
@@ -185,13 +242,11 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 		if skip != nil && skip(repo, RunLabel(iss.Number)) {
 			continue
 		}
-		merged, err := s.mergedPR(ctx, repo, BranchName(iss.Number), token)
+		merged, err := s.hasMergedPR(ctx, repo, iss.Number, token)
 		if err != nil {
 			return nil, err
 		}
-		if merged != 0 {
-			clog.FromContext(ctx).Info("githubIssues trigger: skipping issue with merged agent PR",
-				"repo", repo, "issue", iss.Number, "pr", merged)
+		if merged {
 			continue
 		}
 		out := iss
@@ -201,44 +256,60 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 }
 
 func (s *Source) listIssues(ctx context.Context, repo, token string) ([]reconcile.Issue, error) {
-	exclude := make(map[string]bool, len(s.Filter.ExcludeLabels))
-	for _, l := range s.Filter.ExcludeLabels {
-		exclude[strings.ToLower(l)] = true
-	}
-	authors := make(map[string]bool, len(s.Filter.Authors))
-	for _, a := range s.Filter.Authors {
-		authors[strings.ToLower(a)] = true
-	}
-
 	listed, err := s.Client.ListOldestOpenIssues(ctx, token, repo, s.Filter.Label)
 	if err != nil {
 		return nil, err
 	}
 	var out []reconcile.Issue
 	for _, item := range listed {
-		if !s.Filter.IncludeBlocked && (item.SubIssues > item.CompletedSubIssues || item.OpenBlockers > 0) {
-			continue
+		if iss := s.Filter.match(item); iss != nil {
+			out = append(out, *iss)
 		}
-		if slices.ContainsFunc(item.Labels, func(l string) bool { return exclude[strings.ToLower(l)] }) {
-			continue
-		}
-		if len(authors) > 0 && !authors[strings.ToLower(item.Author)] {
-			continue
-		}
-		iss := reconcile.Issue{
-			Number:  item.Number,
-			Title:   item.Title,
-			Body:    item.Body,
-			HTMLURL: item.HTMLURL,
-			Author:  item.Author,
-			Labels:  item.Labels,
-		}
-		if len(s.Filter.Any) > 0 && !matchesAnyRule(iss, s.Filter.Any) {
-			continue
-		}
-		out = append(out, iss)
 	}
 	return out, nil
+}
+
+// hasLabel reports whether item has f.Label. Lists don't need it, because GitHub filters them.
+func (f Filter) hasLabel(item github.Issue) bool {
+	if f.Label == "" {
+		return true
+	}
+	// As in a list's query, a comma separates labels that are all required.
+	for want := range strings.SplitSeq(f.Label, ",") {
+		if !containsFold(item.Labels, want) {
+			return false
+		}
+	}
+	return true
+}
+
+// match returns item as a reconcile.Issue, or nil when it doesn't match f. It doesn't check f.Label.
+func (f Filter) match(item github.Issue) *reconcile.Issue {
+	if !f.IncludeBlocked && (item.SubIssues > item.CompletedSubIssues || item.OpenBlockers > 0) {
+		return nil
+	}
+	if slices.ContainsFunc(f.ExcludeLabels, func(l string) bool { return containsFold(item.Labels, l) }) {
+		return nil
+	}
+	if len(f.Authors) > 0 && !containsFold(f.Authors, item.Author) {
+		return nil
+	}
+	iss := reconcile.Issue{
+		Number:  item.Number,
+		Title:   item.Title,
+		Body:    item.Body,
+		HTMLURL: item.HTMLURL,
+		Author:  item.Author,
+		Labels:  item.Labels,
+	}
+	if len(f.Any) > 0 && !matchesAnyRule(iss, f.Any) {
+		return nil
+	}
+	return &iss
+}
+
+func containsFold(list []string, want string) bool {
+	return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, want) })
 }
 
 func matchesAnyRule(iss reconcile.Issue, rules []Rule) bool {
@@ -290,17 +361,19 @@ func (s *Source) listOpenPRBranches(ctx context.Context, repo, token string) (ma
 	return branches, nil
 }
 
-// mergedPR returns the number of a merged pull request from branch, or 0. It lists only that branch's closed
+// hasMergedPR reports whether issue has a merged pull request from its BranchName. It lists only that branch's closed
 // pull requests, so it costs one small request per candidate issue.
-func (s *Source) mergedPR(ctx context.Context, repo, branch, token string) (int, error) {
-	prs, err := s.Client.ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "closed", Branch: branch})
+func (s *Source) hasMergedPR(ctx context.Context, repo string, issue int, token string) (bool, error) {
+	prs, err := s.Client.ListPullRequests(ctx, token, repo, github.PullRequestQuery{State: "closed", Branch: BranchName(issue)})
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	for _, pr := range prs {
 		if pr.Merged {
-			return pr.Number, nil
+			clog.FromContext(ctx).Info("githubIssues trigger: skipping issue with merged agent PR",
+				"repo", repo, "issue", issue, "pr", pr.Number)
+			return true, nil
 		}
 	}
-	return 0, nil
+	return false, nil
 }

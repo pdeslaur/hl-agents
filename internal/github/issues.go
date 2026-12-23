@@ -21,6 +21,8 @@ type Issue struct {
 	HTMLURL string
 	Author  string
 	Labels  []string
+	// IsPullRequest is whether it's a pull request, which GetIssue also returns.
+	IsPullRequest bool
 	// ClosedAt is zero while the issue is open.
 	ClosedAt time.Time
 	// SubIssues counts all sub-issues, and CompletedSubIssues the closed ones.
@@ -45,13 +47,15 @@ func newIssue(i *gogithub.Issue) Issue {
 		Labels:   labels,
 		ClosedAt: i.GetClosedAt().Time,
 
+		IsPullRequest: i.IsPullRequest(),
+
 		SubIssues:          i.GetSubIssuesSummary().GetTotal(),
 		CompletedSubIssues: i.GetSubIssuesSummary().GetCompleted(),
 		OpenBlockers:       i.GetIssueDependenciesSummary().GetBlockedBy(),
 	}
 }
 
-// GetIssue returns one of repo's issues.
+// GetIssue returns one of repo's issues or pull requests.
 func (c *Client) GetIssue(ctx context.Context, token, repo string, number int) (Issue, error) {
 	gh, owner, name, err := c.repoClient(token, repo)
 	if err != nil {

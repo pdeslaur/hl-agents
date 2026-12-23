@@ -30,6 +30,12 @@ func (s *Source) choose(ctx context.Context, repo, token string, listed github.P
 	if err != nil {
 		return nil, err
 	}
+	return s.inspect(ctx, repo, token, listed, detail)
+}
+
+// inspect returns the pull request as a candidate, or nil to pass over it. detail is the full response for listed,
+// which has already passed the filters.
+func (s *Source) inspect(ctx context.Context, repo, token string, listed, detail github.PullRequest) (*candidate, error) {
 	// Defense-in-depth fork check on the full PR response.
 	if !reconcile.IsSameRepoPR(repo, detail.Head, detail.Base) {
 		return nil, nil
