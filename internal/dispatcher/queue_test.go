@@ -22,32 +22,27 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// queueFixture runs the agent worker, with a schedule of one hour, on queued
-// issues of a fake GitHub that has issues 1 and 2.
+// queueFixture runs the agent worker, on a schedule of one hour, on queued issues of a fake GitHub with issues 1 and 2.
 type queueFixture struct {
 	*Server
-	t     *testing.T
-	gh    *githubtest.GitHub
-	queue *workqueue.Queue
-	path  string
-	agent fleet.Agent
-	stop  func()
-	began time.Time
-	// runFor is how long each run takes.
+	t      *testing.T
+	gh     *githubtest.GitHub
+	queue  *workqueue.Queue
+	path   string
+	agent  fleet.Agent
+	stop   func()
+	began  time.Time
 	runFor time.Duration
 
-	mu sync.Mutex
-	// runErr is how each run ends.
+	mu     sync.Mutex
 	runErr error
-	// starts has each run's label and when it started. checks counts the
-	// usage checks, which report googlePercent.
+	// starts has each run's label and when it started. checks counts the usage checks, which report googlePercent.
 	starts        []string
 	checks        int
 	googlePercent int
 }
 
-// newQueueFixture returns a fixture whose queue doesn't run yet. Call it in a
-// synctest bubble, where midnight UTC is 24 hours away.
+// newQueueFixture's queue doesn't run yet. Call it in a synctest bubble, where midnight UTC is 24 hours away.
 func newQueueFixture(t *testing.T, change func(*fleet.Agent)) *queueFixture {
 	t.Helper()
 	agent := questionAgent()
@@ -163,7 +158,6 @@ func (f *queueFixture) checkStarts(want ...string) {
 	}
 }
 
-// checkOrder checks the first runs that started, in order.
 func (f *queueFixture) checkOrder(want ...string) {
 	f.t.Helper()
 	f.mu.Lock()

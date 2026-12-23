@@ -93,7 +93,6 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 			{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":%g,"reset_time":%q}]}]}}}`,
 			geminiRemaining, reset, thirdPartyRemaining, reset)
 	}
-	// The usage check writes report to its folder and exits with code.
 	report, code := googleReport(0.5, 0.01), 0
 	var checks []runner.RunRequest
 	var runs []runner.RunRequest
@@ -143,7 +142,6 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		return err
 	}
 
-	// Under the limit, the check runs first, then the agent.
 	if err := dispatch("gemini"); err != nil {
 		t.Fatalf("Dispatch() under the limit: %v", err)
 	}
@@ -174,7 +172,6 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		t.Errorf("agy run mounts usage folder %+v", m)
 	}
 
-	// Over the limit for its model, the run doesn't start.
 	report = googleReport(0.3, 0.01)
 	if err := dispatch("gemini"); !errors.Is(err, ErrUsageLimitReached) {
 		t.Fatalf("Dispatch() over the limit = %v, want ErrUsageLimitReached", err)
@@ -183,8 +180,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		t.Errorf("runs = %d, want 1", len(runs))
 	}
 
-	// A full Google plan doesn't hold back the Claude agent, whose own plan
-	// decides.
+	// A full Google plan doesn't hold back the Claude agent, whose own plan decides.
 	if err := dispatch("claude"); !errors.Is(err, ErrUsageLimitReached) || !strings.Contains(err.Error(), "claude plan") {
 		t.Fatalf("Dispatch() of the claude agent = %v, want its own plan's limit", err)
 	}
@@ -215,8 +211,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		t.Errorf("runs = %d, want 5", len(runs))
 	}
 
-	// An image with an agy entrypoint whose command only passes flags (["-p"])
-	// still runs agy, not "-p", inside the usage check shell.
+	// With an agy entrypoint, a command of only flags (["-p"]) still runs agy in the usage check, not "-p".
 	srv.Config.Agents["gemini-entrypoint"] = fleet.Agent{
 		CLIs: []fleet.CLI{{
 			Image:      "ghcr.io/example/agent-agy:latest",
@@ -242,8 +237,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		t.Errorf("flag-only check program = %q, want %q (cmd: %v)", got, "agy", epCheck.Command)
 	}
 
-	// Claude-on-agy and Gemini-on-agy (including names not starting with
-	// "gemini") check their own quota group independently.
+	// Each model checks its own quota group, also when a Gemini model's name doesn't start with "gemini".
 	srv.Config.Agents["agy-claude"] = fleet.Agent{
 		CLIs: []fleet.CLI{{
 			Image:      "ghcr.io/example/agent-agy:latest",
@@ -280,8 +274,7 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		t.Fatalf("Dispatch(agy-orchestrator) with Gemini full = %v, want ErrUsageLimitReached", err)
 	}
 
-	// Claude and GPT models over maxPercent blocks Claude-on-agy but not
-	// Gemini-on-agy.
+	// Claude and GPT models over maxPercent blocks Claude-on-agy but not Gemini-on-agy.
 	report, code = googleReport(0.5, 0.3), 0
 	if err := dispatch("agy-claude"); !errors.Is(err, ErrUsageLimitReached) {
 		t.Fatalf("Dispatch(agy-claude) over Claude/GPT limit = %v, want ErrUsageLimitReached", err)

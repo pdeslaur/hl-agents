@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// pace knows when agents may look for queued work again. The zero value has no
-// agents and is ready to use.
+// pace knows when agents may look for queued work again. The zero value has no agents and is ready to use.
 type pace struct {
 	mu     sync.Mutex
 	agents map[string]*agentPace
@@ -32,13 +31,11 @@ type pacing struct {
 	// routineAt is when the item can start as routine work.
 	routineAt time.Time
 	// usageAt is when to check the usageLimit again.
-	usageAt time.Time
-	// followedUp is when the agent's trigger last did its FollowUp.
+	usageAt    time.Time
 	followedUp time.Time
 }
 
-// update makes intervals, by agent, the only schedules. An agent whose interval
-// is new waits for a full one.
+// update makes intervals, by agent, the only schedules. An agent whose interval is new waits for a full one.
 func (p *pace) update(intervals map[string]time.Duration, now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -53,8 +50,7 @@ func (p *pace) update(intervals map[string]time.Duration, now time.Time) {
 	}
 }
 
-// of returns the pacing of an agent's item, or false when the agent has no
-// schedule.
+// of returns the pacing of an agent's item, or false when the agent has no schedule.
 func (p *pace) of(agent, key string) (pacing, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -107,7 +103,6 @@ type agentLocks struct {
 	byAgent map[string]chan struct{}
 }
 
-// lock waits for agent's lock, or fails once ctx is done.
 func (l *agentLocks) lock(ctx context.Context, agent string) (unlock func(), err error) {
 	l.mu.Lock()
 	if l.byAgent == nil {

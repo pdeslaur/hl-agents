@@ -56,7 +56,6 @@ func TestDispatchGuestFiles(t *testing.T) {
 	srv.Runner = fr
 	ctx := context.Background()
 
-	// A CLI that returns files gets them mounted for that run and removed after.
 	p, err := srv.prepare(ctx, DispatchRequest{Agent: "worker", Label: "run-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +95,6 @@ func TestDispatchGuestFiles(t *testing.T) {
 		t.Errorf("files root holds %d entries after the run, want none", len(entries))
 	}
 
-	// A CLI that fails to build its guest files fails setup without running.
 	called := false
 	fr.run = func(runner.RunRequest) { called = true }
 	p, err = srv.prepare(ctx, DispatchRequest{Agent: "worker", Label: "run-err"})
@@ -117,7 +115,6 @@ func TestDispatchGuestFiles(t *testing.T) {
 		t.Errorf("record = %+v, want failed with boom", p.record)
 	}
 
-	// Standard CLI returns no files, so nothing is mounted.
 	fr.run = nil
 	if _, err := srv.Dispatch(ctx, DispatchRequest{Agent: "worker", Label: "run-plain"}); err != nil {
 		t.Fatal(err)

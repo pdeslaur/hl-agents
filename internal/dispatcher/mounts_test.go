@@ -75,9 +75,7 @@ func (j joinedHooks) After(ctx context.Context, end reconcile.End) {
 
 func (joinedHooks) State() any { return struct{}{} }
 
-// TestRexNewCommandEquivalence checks the exact Podman -v flags (order, access
-// and SELinux labels) and env file for a run with every mount and for a Google
-// usage check.
+// Checks the exact Podman -v flags (order, access and SELinux labels) and env file, also for a Google usage check.
 func TestRexNewCommandEquivalence(t *testing.T) {
 	stateDir := t.TempDir()
 

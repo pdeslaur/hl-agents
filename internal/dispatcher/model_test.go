@@ -122,8 +122,7 @@ func TestDispatchShortAgyModel(t *testing.T) {
 	}
 }
 
-// TestDispatchFollowsNewAgyModel checks that a newer version is used by the
-// next run, with the same config.
+// The next run uses a newer version, with the same config.
 func TestDispatchFollowsNewAgyModel(t *testing.T) {
 	list := "claude-opus-5-9-medium\n"
 	var ran []string

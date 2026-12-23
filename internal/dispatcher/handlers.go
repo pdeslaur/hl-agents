@@ -96,8 +96,8 @@ func (s *Server) handleDispatch(baseCtx context.Context, w http.ResponseWriter, 
 	_ = json.NewEncoder(w).Encode(rec)
 }
 
-// handleInteractive has an endpoint of its own, so that an hl-agentd without
-// interactive runs refuses the request instead of starting another kind of run.
+// handleInteractive has an endpoint of its own, so that an hl-agentd without interactive runs refuses the request
+// instead of starting another kind of run.
 func (s *Server) handleInteractive(baseCtx context.Context, w http.ResponseWriter, r *http.Request) {
 	var req InteractiveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

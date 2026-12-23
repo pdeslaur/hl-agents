@@ -21,23 +21,18 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// interactiveRetention is how long an interactive session that isn't running
-// can be resumed after it was last used. Its clone is deleted then.
+// interactiveRetention is how long after its last use a session can be resumed. Its clone is deleted then.
 const interactiveRetention = 7 * 24 * time.Hour
 
-// interactiveSession is what it takes to resume an interactive run: its clone,
-// found by agent and label, and its transcripts.
+// interactiveSession is what it takes to resume an interactive run. Its clone is found by agent and label.
 type interactiveSession struct {
 	Agent string `json:"agent"`
 	Label string `json:"label"`
 	Repo  string `json:"repo"`
-	// CLI is the program the conversation is with, which no other can read.
-	// It's empty for a session saved before hl-agentd saved it.
-	CLI string `json:"cli,omitempty"`
-	// TranscriptDir is the host folder with the session's conversation.
+	// CLI is the only program that can read the conversation, empty for a session saved before hl-agentd saved it.
+	CLI           string `json:"cli,omitempty"`
 	TranscriptDir string `json:"transcriptDir"`
-	// SessionID and BlockID are the Rex session of its last run, which can
-	// outlive hl-agentd.
+	// SessionID and BlockID are the Rex session of its last run, which can outlive hl-agentd.
 	SessionID string `json:"sessionId,omitempty"`
 	BlockID   string `json:"blockId,omitempty"`
 	// UsedAt is when its last run started or ended.
@@ -55,8 +50,6 @@ func (s *Server) interactiveFile(agent, label string) string {
 	return filepath.Join(s.interactiveRoot(), agent, label+".json")
 }
 
-// loadInteractive returns the saved session of agent on label, or nil when
-// there's none.
 func (s *Server) loadInteractive(agent, label string) (*interactiveSession, error) {
 	if s.Config.StateDir == "" || !interactiveName.MatchString(agent) || !interactiveName.MatchString(label) {
 		return nil, nil
@@ -88,8 +81,7 @@ func (s *Server) saveInteractive(is *interactiveSession) error {
 	return nil
 }
 
-// listInteractive returns the saved sessions, the last used first. It skips
-// those it can't read.
+// listInteractive returns the saved sessions it can read, the last used first.
 func (s *Server) listInteractive(ctx context.Context) []*interactiveSession {
 	if s.Config.StateDir == "" {
 		return nil
@@ -102,8 +94,7 @@ func (s *Server) listInteractive(ctx context.Context) []*interactiveSession {
 	return out
 }
 
-// readInteractives returns the saved sessions it can read, and an error for
-// those it can't.
+// readInteractives returns the saved sessions it can read, and an error for those it can't.
 func (s *Server) readInteractives() ([]*interactiveSession, error) {
 	files, err := filepath.Glob(filepath.Join(s.interactiveRoot(), "*", "*.json"))
 	if err != nil {
@@ -127,14 +118,12 @@ type InteractiveRequest struct {
 	Agent string `json:"agent"`
 	Repo  string `json:"repo,omitempty"`
 	Label string `json:"label,omitempty"`
-	// Resume is the label of the session to take up again. It keeps its repo
-	// and label.
+	// Resume is the label of the session to take up again. It keeps its repo and label.
 	Resume string `json:"resume,omitempty"`
 }
 
-// DispatchInteractive starts an interactive run, or takes up the one that
-// req.Resume names, and returns once its Rex session is open. The run goes on
-// until the person exits the agent or it reaches its ttl.
+// DispatchInteractive starts an interactive run, or takes up the one that req.Resume names, and returns once its Rex
+// session is open. The run goes on until the person exits the agent or it reaches its ttl.
 func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest) (RunRecord, error) {
 	if s.Config.StateDir == "" || s.Worktrees == nil {
 		return RunRecord{}, fmt.Errorf("%w: interactive runs need a state directory and worktrees", errInvalidRequest)
@@ -195,8 +184,7 @@ func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest
 	return s.runs.copyOf(p.record), nil
 }
 
-// checkInteractive reports why a person can't work with c, a CLI of agent
-// name, in a terminal.
+// checkInteractive reports why a person can't work with c in a terminal.
 func checkInteractive(name string, c fleet.CLI) error {
 	if c.CLI != "" && c.CLI != harness.Claude {
 		return fmt.Errorf("agent %q runs %s, and only %s can be interactive", name, c.CLI, harness.Claude)
@@ -207,8 +195,7 @@ func checkInteractive(name string, c fleet.CLI) error {
 	return nil
 }
 
-// interactiveRepo returns the repository of agent that repo names, in full or
-// without its owner. An empty repo names the agent's only one.
+// interactiveRepo finds the agent's repository named repo, with or without its owner. An empty repo names the only one.
 func interactiveRepo(name string, agent fleet.Agent, repo string) (string, error) {
 	var matches []string
 	for _, r := range agent.Repos {
@@ -243,9 +230,7 @@ func (s *Server) resumable(ctx context.Context, agent string) string {
 	return ": it has " + strings.Join(labels, ", ")
 }
 
-// openInteractive returns the record of is's run when its Rex session is still
-// open, and nil when it isn't. The run can be one that an earlier hl-agentd
-// started.
+// openInteractive returns the record of is's run, which an earlier hl-agentd may have started, or nil when it's closed.
 func (s *Server) openInteractive(ctx context.Context, is *interactiveSession) (*RunRecord, error) {
 	if is.SessionID == "" || s.SessionOpen == nil {
 		return nil, nil
@@ -273,9 +258,8 @@ func (s *Server) openInteractive(ctx context.Context, is *interactiveSession) (*
 	}, nil
 }
 
-// openClone gives p's interactive session its clone: the one it left when it
-// resumes, a fresh one otherwise. Call done once the run is over, with whether
-// the agent started. It keeps the clone, unless a new session never started.
+// openClone gives p's interactive session its clone: the one it left when it resumes, a fresh one otherwise. Call done
+// once the run is over, with whether the agent started. It keeps the clone, unless a new session never started.
 func (s *Server) openClone(ctx context.Context, p *preparedRun, ghToken string) (dir string, done func(started bool), _ error) {
 	is := p.interactive
 	log := clog.FromContext(ctx)
@@ -301,8 +285,7 @@ func (s *Server) openClone(ctx context.Context, p *preparedRun, ghToken string) 
 			log.Warn("cleanup worktree failed", "label", is.Label, "err", err)
 		}
 	}
-	// Saved before the agent starts, so its work is never in a clone that
-	// can't be resumed.
+	// Saved before the agent starts, so its work is never in a clone that can't be resumed.
 	if err := s.saveInteractive(is); err != nil {
 		discard()
 		return "", nil, err
@@ -319,7 +302,6 @@ func (s *Server) openClone(ctx context.Context, p *preparedRun, ghToken string) 
 	}, nil
 }
 
-// tabOpened records the Rex tab of p's run once it's open.
 func (s *Server) tabOpened(ctx context.Context, p *preparedRun, tab runner.Tab) {
 	if p.saved != nil {
 		p.saved.SessionID, p.saved.WindowID = tab.SessionID, tab.WindowID
@@ -347,8 +329,8 @@ func (s *Server) tabOpened(ctx context.Context, p *preparedRun, tab runner.Tab) 
 	}
 }
 
-// hasConversation reports whether Claude Code saved a conversation in dir, its
-// projects folder. The guest owns dir, so it's only read through an [os.Root].
+// hasConversation reports whether Claude Code saved a conversation in dir, its projects folder. The guest owns dir, so
+// it's only read through an [os.Root].
 func hasConversation(dir string) bool {
 	r, err := os.OpenRoot(dir)
 	if err != nil {
@@ -359,9 +341,8 @@ func hasConversation(dir string) bool {
 	return err == nil && len(files) > 0
 }
 
-// PruneInteractive deletes the clones of interactive sessions that were last
-// used longer ago than interactiveRetention, and forgets the sessions. Those
-// still running are kept. Their transcripts have a retention of their own.
+// PruneInteractive deletes the sessions, and their clones, that nobody used for interactiveRetention, except those
+// still running. Their transcripts have a retention of their own.
 func (s *Server) PruneInteractive(ctx context.Context) {
 	if s.Worktrees == nil {
 		return

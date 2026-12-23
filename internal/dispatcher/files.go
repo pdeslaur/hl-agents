@@ -13,14 +13,12 @@ import (
 
 // runFiles are the read-only guest files written for one run.
 type runFiles struct {
-	// dir holds the files written for the run. The run removes it once it's over.
+	// The run removes dir once it's over.
 	dir    string
 	mounts []runner.Mount
 }
 
-// openGuestFiles writes the files p's CLI asks for to a folder of their own,
-// or returns nil when it asks for none. The folder is under the fleet's state
-// directory, or the system's temporary one without it.
+// openGuestFiles writes the files p's CLI asks for to a folder of their own, or returns nil when it asks for none.
 func (s *Server) openGuestFiles(p *preparedRun, opts harness.Options) (*runFiles, error) {
 	files, err := p.cli.GuestFiles(opts)
 	if err != nil {

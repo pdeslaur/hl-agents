@@ -135,7 +135,6 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 	}
 	srv.schedules.mu.Unlock()
 
-	// Update: change a's schedule, add scheduled b, add unscheduled c.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{
 		"a": {CLIs: []fleet.CLI{{Image: "img"}}, Schedule: "30m"},
 		"b": {CLIs: []fleet.CLI{{Image: "img"}}, Schedule: "2h"},
@@ -149,7 +148,6 @@ func TestUpdateAgentsReconcilesSchedulers(t *testing.T) {
 	}
 	srv.schedules.mu.Unlock()
 
-	// Remove a and b: all schedulers stop, c stays present.
 	srv.UpdateAgents(ctx, map[string]fleet.Agent{
 		"c": {CLIs: []fleet.CLI{{Image: "img"}}},
 	})
@@ -333,7 +331,6 @@ func TestUpdateAgentsNoConcurrentLookupsOfQueuedWork(t *testing.T) {
 			t.Fatal("first lookup never started")
 		}
 
-		// Change schedule while the first lookup is still going.
 		changed := f.agent
 		changed.Schedule = "5m"
 		f.UpdateAgents(t.Context(), map[string]fleet.Agent{"worker": changed})

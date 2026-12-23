@@ -1,5 +1,4 @@
-// Command hl-agentd dispatches ephemeral krun microVM sessions inside the
-// local Rex Server.
+// Command hl-agentd dispatches ephemeral krun microVM sessions inside the local Rex Server.
 //
 // In a microVM, `hl-agentd mcp <tool>...` serves the agent's MCP tools over stdio.
 package main
@@ -184,8 +183,7 @@ func main() {
 	_ = apiSrv.Shutdown(shutCtx)
 }
 
-// overviewCommand returns the function that builds the command to watch a group's runs, with the hl-agentctl in
-// binDir.
+// overviewCommand returns the function that builds the command to watch a group's runs, with the hl-agentctl in binDir.
 func overviewCommand(binDir, sock string) func(key string) []string {
 	return func(key string) []string {
 		return []string{filepath.Join(binDir, "hl-agentctl"), "-sock", sock, "watch", key}
@@ -212,9 +210,8 @@ func loadConfig(ctx context.Context, fleetPath string) (fleet.Config, error) {
 	return cfg, err
 }
 
-// watchConfig reloads agent definitions immediately on SIGHUP (triggered by
-// `hl agent apply`) and also polls fleet.json + config/agents/*.json so file
-// removals (e.g. `hl agent remove`) take effect without restarting hl-agentd.
+// watchConfig reloads the agents on SIGHUP, which `hl agent apply` sends. It also polls the config, so that removals
+// such as `hl agent remove` take effect without a restart.
 func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) {
 	log := clog.FromContext(ctx)
 	sighup := make(chan os.Signal, 1)

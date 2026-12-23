@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	// closeGroupsInterval is how often sessions of finished work are looked for.
 	closeGroupsInterval = 5 * time.Minute
 	// closeGroupAfter is how long a session stays open once its work is over.
 	closeGroupAfter = time.Hour
@@ -24,9 +23,7 @@ const (
 	workEndTimeout = 30 * time.Second
 )
 
-// StartGroupCloser closes the shared sessions of finished work every
-// closeGroupsInterval, until ctx is done. Call it after RestoreRuns, which
-// finds the runs still in progress.
+// StartGroupCloser closes the shared sessions of finished work. Call it after RestoreRuns, which finds the runs left.
 func (s *Server) StartGroupCloser(ctx context.Context) {
 	if s.Config.StateDir == "" || s.OpenGroups == nil || s.CloseGroup == nil {
 		return
@@ -69,8 +66,7 @@ func (s *Server) closeGroups(ctx context.Context) {
 	}
 }
 
-// closeIfOver closes the session of the group with this key, and deletes its
-// list of runs, if its work has been over for closeGroupAfter.
+// closeIfOver closes a group's session and deletes its list of runs, if its work has been over for closeGroupAfter.
 func (s *Server) closeIfOver(ctx context.Context, key string) error {
 	idle := func() bool { return !s.groupInUse(key) }
 	if !idle() {
@@ -93,8 +89,7 @@ func (s *Server) closeIfOver(ctx context.Context, key string) error {
 	return s.forgetGroup(key)
 }
 
-// groupInUse reports whether a run of the group is in progress or its tab is
-// still open, or whether that can't be told.
+// groupInUse reports whether a run of the group is in progress or its tab is still open, or whether that can't be told.
 func (s *Server) groupInUse(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,8 +134,7 @@ func (s *Server) workEnd(ctx context.Context, key string) (time.Time, error) {
 	return time.Time{}, errors.Join(errs...)
 }
 
-// lastRunEnd returns when the last of runs ended, zero when there are none. A
-// run that a restart interrupted counts from its start.
+// lastRunEnd returns when the last of runs ended. A run that a restart interrupted counts from its start.
 func lastRunEnd(runs []RunRecord) time.Time {
 	var last time.Time
 	for _, run := range runs {
@@ -155,8 +149,7 @@ func lastRunEnd(runs []RunRecord) time.Time {
 	return last
 }
 
-// closedAt asks GitHub, as agent, when the issue or else the pull request was
-// closed. It's zero while that's open.
+// closedAt asks GitHub, as agent, when the issue or else the pull request was closed. It's zero while that's open.
 func (s *Server) closedAt(ctx context.Context, agent fleet.Agent, repo string, issue, pullRequest int) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, workEndTimeout)
 	defer cancel()
@@ -176,8 +169,7 @@ func (s *Server) closedAt(ctx context.Context, agent fleet.Agent, repo string, i
 	return got.ClosedAt, err
 }
 
-// forgetGroup deletes a group's list of runs, except those that started while
-// its session closed.
+// forgetGroup deletes a group's list of runs, except those that started while its session closed.
 func (s *Server) forgetGroup(key string) error {
 	s.groupsMu.Lock()
 	defer s.groupsMu.Unlock()

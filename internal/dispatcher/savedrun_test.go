@@ -33,8 +33,7 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// fakeHost stands in for the rex and podman commands. It outlives the servers
-// that use it, as the real ones outlive hl-agentd.
+// fakeHost stands in for the rex and podman commands. It outlives the servers that use it, as the real ones do.
 type fakeHost struct {
 	mu         sync.Mutex
 	sessions   map[string]bool
@@ -42,10 +41,8 @@ type fakeHost struct {
 	// windows has the open tabs, by window ID.
 	windows map[string]fakeWindow
 	n       int
-	// ended unblocks every rex wait of a block, with its exit code. A block
-	// that isn't in it is closed.
-	ended map[string]chan int
-	// rexStarted is when the Rex server started.
+	// ended unblocks every rex wait of a block, with its exit code. A block that isn't in it is closed.
+	ended      map[string]chan int
 	rexStarted time.Time
 	// waitedFor is the time limit of the last rex wait.
 	waitedFor time.Duration
@@ -59,7 +56,6 @@ func newFakeHost() *fakeHost {
 
 type fakeWindow struct{ session, block string }
 
-// open starts a container in a new window.
 func (h *fakeHost) open(session, block string, args []string) (window string) {
 	window = fmt.Sprintf("window:%d", h.n)
 	h.windows[window] = fakeWindow{session, block}
@@ -209,14 +205,11 @@ type restartFixture struct {
 	dir  string
 	host *fakeHost
 	log  logBuffer
-	// paths has the agent audit paths, with findings, instead of working on
-	// issues, with questions.
+	// paths has the agent audit paths, with findings, instead of working on issues, with questions.
 	paths bool
 	// hooks, when set, are the hooks of every run.
-	hooks *fakeHooks
-	// change, when set, changes the agent.
-	change func(*fleet.Agent)
-	// noAgents leaves the config without the agent.
+	hooks    *fakeHooks
+	change   func(*fleet.Agent)
 	noAgents bool
 	// outdated has the agent's config be in Outdated.
 	outdated bool
@@ -259,15 +252,13 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	return &restartFixture{t: t, dir: dir, host: newFakeHost(), gh: newQuestionGitHub(t), crash: func() {}}
 }
 
-// ctx logs to f.log.
 func (f *restartFixture) ctx() context.Context {
 	return clog.WithLogger(f.t.Context(), clog.New(slog.NewTextHandler(&f.log, nil)))
 }
 
 func (f *restartFixture) stateDir() string { return filepath.Join(f.dir, "state") }
 
-// start is a new hl-agentd, and stop has it stop like SIGTERM does. The one
-// before crashes, unless it was stopped.
+// start is a new hl-agentd, and stop has it stop like SIGTERM does. The one before crashes, unless it was stopped.
 func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 	f.t.Helper()
 	f.crash()
@@ -374,8 +365,7 @@ func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	}
 }
 
-// files lists what runs left: temporary folders, token files, saved runs and
-// checkouts.
+// files lists what runs left: temporary folders, token files, saved runs and checkouts.
 func (f *restartFixture) files() []string {
 	f.t.Helper()
 	var out []string
@@ -391,9 +381,8 @@ func (f *restartFixture) files() []string {
 	return out
 }
 
-// runFileCount is how many entries files lists for one scheduled run on an
-// issue: three temporary folders, its token file, its saved run and its
-// checkout.
+// runFileCount is what files lists for one scheduled run on an issue: three temporary folders, its token file, its
+// saved run and its checkout.
 const runFileCount = 6
 
 func (f *restartFixture) checkFiles(want int) {
@@ -553,8 +542,7 @@ func TestCleanUpSessionGone(t *testing.T) {
 	})
 }
 
-// A run that can't be cleaned up keeps its files, and no other run starts on
-// its issue until it is.
+// A run that can't be cleaned up keeps its files, and no other run starts on its issue until it is.
 func TestCleanUpFails(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -630,7 +618,6 @@ func (f sourceFunc) Next(_ context.Context, _ []string, _ reconcile.TokenFunc, s
 	return nil, nil
 }
 
-// keepOpen returns a change that sets the agent's keepOpen.
 func keepOpen(v string) func(*fleet.Agent) {
 	return func(a *fleet.Agent) { a.KeepOpen = v }
 }
@@ -709,7 +696,6 @@ func TestExitedRunKeepsSession(t *testing.T) {
 	})
 }
 
-// exit has the agent of session n exit with code.
 func (f *restartFixture) exit(n, code int) {
 	f.t.Helper()
 	f.host.set(func() { clear(f.host.containers) }) // podman run --rm
@@ -872,8 +858,7 @@ func TestFinishedAgentRestartsWait(t *testing.T) {
 
 // The person who started the run stopped waiting for it.
 func TestCanceledRun(t *testing.T) {
-	// canceled returns a server whose only run was canceled, and pulling
-	// reports whether that was before its microVM started.
+	// canceled returns a server whose only run was canceled, before its microVM started when pulling is set.
 	canceled := func(t *testing.T, pulling bool) (*restartFixture, *Server, context.Context) {
 		f := newRestartFixture(t)
 		s, ctx, _ := f.start()
@@ -1048,8 +1033,7 @@ func TestCleanUpUsageCheck(t *testing.T) {
 	})
 }
 
-// A Rex server that isn't up yet, such as after a reboot, isn't a closed
-// session.
+// A Rex server that isn't up yet, such as after a reboot, isn't a closed session.
 func TestCleanUpRexUnavailable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)
@@ -1066,7 +1050,6 @@ func TestCleanUpRexUnavailable(t *testing.T) {
 	})
 }
 
-// record returns the only run that s knows.
 func (f *restartFixture) record(s *Server) RunRecord {
 	f.t.Helper()
 	runs := s.runs.list()
@@ -1275,8 +1258,7 @@ func TestPickUpPostsQuestion(t *testing.T) {
 	})
 }
 
-// The restart comes after the question was posted, and before its session was
-// closed.
+// The restart comes after the question was posted, and before its session was closed.
 func TestPickUpRunThatAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)

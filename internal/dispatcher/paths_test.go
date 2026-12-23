@@ -47,39 +47,34 @@ func TestReconcileGitHubPathsEndToEnd(t *testing.T) {
 
 	srv := newServer()
 
-	// Poll 1: audits internal/dispatcher.
 	rec, err := srv.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {
 		t.Fatalf("poll 1: rec=%+v err=%v", rec, err)
 	}
 	now = now.Add(time.Hour)
 
-	// Poll 2: audits cmd/hl-agentd.
 	rec, err = srv.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {
 		t.Fatalf("poll 2: rec=%+v err=%v", rec, err)
 	}
 	now = now.Add(time.Hour)
 
-	// Poll 3: all paths unchanged -> returns nil and boots no microVM.
+	// All paths are unchanged.
 	rec, err = srv.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec != nil {
 		t.Fatalf("poll 3: rec=%+v err=%v, want (nil, nil)", rec, err)
 	}
 
-	// Verify state file exists under StateDir/paths/auditor.json.
 	if _, err := os.Stat(githubpaths.PathsFile(stateDir, "auditor")); err != nil {
 		t.Fatalf("expected path state file: %v", err)
 	}
 
-	// Restarting with a fresh Server instance still skips unchanged paths.
 	srv2 := newServer()
 	rec, err = srv2.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec != nil {
 		t.Fatalf("after restart (unchanged): rec=%+v err=%v, want (nil, nil)", rec, err)
 	}
 
-	// Tree SHA changes for internal/dispatcher -> audits again.
 	gh.Push("commit-2",
 		githubtest.TreeEntry{Path: "cmd/hl-agentd", Type: "tree", SHA: "sha-cmd-1"},
 		githubtest.TreeEntry{Path: "internal/dispatcher", Type: "tree", SHA: "sha-disp-2"},
@@ -125,7 +120,6 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 	srv.Runner = fr
 	useGitHub(srv, gh)
 
-	// Poll 1: internal/a fails (exit 1) -> SHA is NOT recorded, attempt 1/1 used for internal/a.
 	rec, err := srv.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec == nil || rec.Status != "failed" {
 		t.Fatalf("poll 1: rec=%+v err=%v", rec, err)
@@ -138,7 +132,7 @@ func TestReconcileGitHubPathsFailureAndDailyAttemptsPerPath(t *testing.T) {
 		t.Fatal("failed run should not record tree SHA")
 	}
 
-	// Poll 2: internal/a hit dailyAttempts=1, so internal/b is offered next (separate attempt counter).
+	// internal/a has no attempts left, so internal/b is next.
 	fr.result.ExitCode = 0
 	rec, err = srv.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {

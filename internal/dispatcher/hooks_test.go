@@ -24,14 +24,12 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// fakeHooks records how the runs it's part of end. Restored hooks are the same
-// fake.
+// fakeHooks records how the runs it's part of end. Restored hooks are the same fake.
 type fakeHooks struct {
 	folder    string
 	beforeErr error
 	tools     []tool.Tool
-	// done closes the run's tab once it's closed, and worked has the run be
-	// done with its work.
+	// done closes the run's tab once it's closed, and worked has the run be done with its work.
 	done   chan struct{}
 	worked bool
 
@@ -413,8 +411,7 @@ func TestHooksAfterCleanUpFails(t *testing.T) {
 	})
 }
 
-// hl-agentd stops while a run is being set up, and only its next start knows
-// that it's over.
+// hl-agentd stops while a run is being set up, and only its next start knows that it's over.
 func TestHooksStopDuringSetup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newHooksFixture(t)
@@ -437,8 +434,7 @@ type minterFunc func() (string, error)
 
 func (f minterFunc) Token(context.Context, string, string) (string, error) { return f() }
 
-// The saved run is one that hl-agentd wrote before triggers saved their own
-// state. Its agent has another trigger now.
+// The saved run is one from before triggers saved their own state. Its agent has another trigger now.
 func TestPickUpAuditSavedBeforeHooks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)

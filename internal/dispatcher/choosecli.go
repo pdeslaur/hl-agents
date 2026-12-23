@@ -20,10 +20,8 @@ type chosenCLI struct {
 	command []string
 }
 
-// chooseCLI returns the first entry of agent's clis that req can use and whose
-// plan is under its usageLimit. Any error but a usage limit ends the search.
-// When every plan is at its limit, the error wraps ErrUsageLimitReached and
-// gives the reason for each.
+// chooseCLI returns the first entry of agent's clis that req can use and whose plan is under its usageLimit. Any error
+// but a usage limit ends the search. When every plan is at its limit, the error wraps ErrUsageLimitReached.
 func (s *Server) chooseCLI(ctx context.Context, req DispatchRequest, agent fleet.Agent) (chosenCLI, error) {
 	entries, err := usableCLIs(req, agent)
 	if err != nil {
@@ -58,7 +56,6 @@ func (s *Server) chooseCLI(ctx context.Context, req DispatchRequest, agent fleet
 	return chosenCLI{}, fmt.Errorf("agent %q: %w", req.Agent, limits)
 }
 
-// usableCLIs returns the entries of agent's clis that req can use, in order.
 func usableCLIs(req DispatchRequest, agent fleet.Agent) ([]fleet.CLI, error) {
 	is := req.interactive
 	if is != nil && is.CLI != "" {

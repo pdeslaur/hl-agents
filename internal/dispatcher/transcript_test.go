@@ -13,8 +13,7 @@ import (
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-// statRunner records the run requests and checks the transcript folder exists
-// while the guest is running.
+// statRunner records the run requests and checks the transcript folder exists while the guest is running.
 type statRunner struct {
 	t    *testing.T
 	reqs []runner.RunRequest
@@ -79,7 +78,6 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 		if rec.ContainerName == "" || req.ContainerName != rec.ContainerName {
 			t.Errorf("run %d container name = %q, record has %q", i, req.ContainerName, rec.ContainerName)
 		}
-		// The transcript is kept, and the folder is private again.
 		if _, err := os.Stat(filepath.Join(rec.TranscriptDir, "session.jsonl")); err != nil {
 			t.Errorf("run %d transcript not kept: %v", i, err)
 		}
@@ -96,7 +94,6 @@ func TestDispatchKeepsTranscripts(t *testing.T) {
 		}
 	}
 
-	// Each run mounts its own folder, at the agent's guest path.
 	rec, err := srv.Dispatch(ctx, DispatchRequest{Agent: "other", Label: "x"})
 	if err != nil {
 		t.Fatal(err)

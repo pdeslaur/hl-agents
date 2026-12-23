@@ -18,20 +18,16 @@ import (
 )
 
 const (
-	// busyRetry is when to try again while another run is in the way. Nothing
-	// tells the queue that it ended.
+	// busyRetry is when to try again while another run is in the way. Nothing tells the queue that it ended.
 	busyRetry = time.Minute
-	// answerRetry is when to try again after an answered issue couldn't be
-	// looked up.
+	// answerRetry is when to try again after an answered issue couldn't be looked up.
 	answerRetry = 10 * time.Minute
-	// urgent is the priority of an item that doesn't wait for the agent's
-	// schedule, such as an issue whose question was just answered.
+	// urgent is the priority of an item that doesn't wait for the schedule, such as an issue that was just answered.
 	urgent = 1
 )
 
-// RunQueue finds work for the agents with a trigger, and runs them on it until
-// ctx ends, one at a time per agent. It polls GitHub once per pollInterval, and
-// keeps the work in q. Call it once, after RestoreRuns.
+// RunQueue finds work for the agents with a trigger, and runs them on it until ctx ends, one at a time per agent. It
+// polls GitHub once per pollInterval, and keeps the work in q. Call it once, after RestoreRuns.
 func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval time.Duration) {
 	router := discovery.NewRouter(q)
 	s.mu.Lock()
@@ -53,8 +49,7 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 	})
 }
 
-// updateQueueLocked has the current agents with one of intervals look for work,
-// and checks the work that waits again: what it waits for may have changed.
+// updateQueueLocked also checks the work that waits again: what it waits for may have changed.
 func (s *Server) updateQueueLocked(ctx context.Context, intervals map[string]time.Duration) {
 	if s.observerIdentity() == "" {
 		for _, name := range slices.Sorted(maps.Keys(s.Config.Agents)) {
@@ -79,7 +74,6 @@ func (s *Server) updateQueueLocked(ctx context.Context, intervals map[string]tim
 	s.queue.MakeReady()
 }
 
-// observerIdentity is empty when the fleet has none.
 func (s *Server) observerIdentity() string {
 	if s.Config.Sources == nil || s.Config.Sources.GitHub == nil {
 		return ""
@@ -87,7 +81,6 @@ func (s *Server) observerIdentity() string {
 	return s.Config.Sources.GitHub.ObserverIdentity
 }
 
-// retryQueued checks the work that waits again.
 func (s *Server) retryQueued() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,8 +89,7 @@ func (s *Server) retryQueued() {
 	}
 }
 
-// followUpAll does the FollowUp of idle agents now and then once per interval,
-// until ctx ends.
+// followUpAll does the FollowUp of idle agents now and then once per interval, until ctx ends.
 func (s *Server) followUpAll(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -129,8 +121,7 @@ func (s *Server) followUpIdle(ctx context.Context, name string) {
 	}
 }
 
-// followUp does the FollowUp of an agent's trigger, and reports whether it
-// queued urgent work. The conditions of lookUp apply.
+// followUp reports whether the FollowUp of an agent's trigger queued urgent work. The conditions of lookUp apply.
 func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) (found bool) {
 	src, err := s.triggerSource(name, agent)
 	if err != nil {
@@ -152,9 +143,8 @@ func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) (
 	return found
 }
 
-// runQueued runs an agent on the item that key names, postpones the item, or
-// returns nil to drop it. Before routine work, it does a FollowUp that's older
-// than followUpEvery.
+// runQueued runs an agent on the item that key names, postpones the item, or returns nil to drop it. Before routine
+// work, it does a FollowUp when the last is older than followUpEvery.
 func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority int, followUpEvery time.Duration) error {
 	routine := priority < urgent
 	p, err := s.prepareQueued(ctx, key, routine, followUpEvery)
@@ -177,8 +167,7 @@ func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority 
 	return nil
 }
 
-// prepareQueued prepares a run on the item that key names, or returns nil when
-// the item needs no work.
+// prepareQueued prepares a run on the item that key names, or returns nil when the item needs no work.
 func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routine bool, followUpEvery time.Duration) (*preparedRun, error) {
 	log := clog.FromContext(ctx).With("agent", key.Agent, "key", key.Key)
 	unlock, err := s.lookups.lock(ctx, key.Agent)
@@ -249,8 +238,7 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 	return nil, postpone(err.Error(), now.Add(pacing.interval))
 }
 
-// cantStart returns an error that postpones the item with label when its agent
-// can't start on it now, and nil when it can.
+// cantStart returns an error that postpones the item with label when its agent can't start on it now.
 func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing pacing, routine bool) error {
 	now := s.clock()
 	if pause, ok := s.paused(name); ok {
@@ -276,9 +264,8 @@ func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing 
 	return nil
 }
 
-// lookUp returns the item that key names, or nil when it needs no work. Only
-// call it with the agent's lookups lock and while the agent isn't running, or a
-// question that a run is posting could be posted twice.
+// lookUp returns the item that key names, or nil when it needs no work. Only call it with the agent's lookups lock and
+// while the agent isn't running, or a question that a run is posting could be posted twice.
 func (s *Server) lookUp(ctx context.Context, key workqueue.WorkKey, agent fleet.Agent) (*reconcile.WorkItem, error) {
 	src, err := s.triggerSource(key.Agent, agent)
 	if err != nil {

@@ -18,8 +18,7 @@ import (
 
 const issueKey = "example/app #42"
 
-// closerFixture is a restartFixture whose runs share a session, next to one
-// that hl-agentd didn't open.
+// closerFixture is a restartFixture whose runs share a session, next to one that hl-agentd didn't open.
 type closerFixture struct {
 	*restartFixture
 	s   *Server
@@ -68,7 +67,6 @@ func (f *closerFixture) closeItem(item githubtest.Issue) {
 
 func (f *closerFixture) closeIssue() { f.closeItem(githubtest.Issue{Number: qIssue}) }
 
-// checkAfter checks whether the shared session is open once d has passed.
 func (f *closerFixture) checkAfter(d time.Duration, open bool) {
 	f.t.Helper()
 	time.Sleep(d)
@@ -213,7 +211,6 @@ func TestSessionStaysOpenWhenGitHubFails(t *testing.T) {
 	})
 }
 
-// addRun adds a later run of agent to the list of the group.
 func (f *closerFixture) addRun(agent string) {
 	f.s.updateGroup(f.ctx, f.group.Key, func(g *GroupRuns) {
 		g.setRun(RunRecord{Agent: agent, Status: "succeeded", ContainerName: agent, StartedAt: time.Now()})

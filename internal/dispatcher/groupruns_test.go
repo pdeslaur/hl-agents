@@ -37,7 +37,6 @@ func groupRuns(t *testing.T, s *Server, key string) GroupRuns {
 	return g
 }
 
-// checkGroupRun checks the status and error of the only run in g.
 func checkGroupRun(t *testing.T, g GroupRuns, status, errText string) {
 	t.Helper()
 	if len(g.Runs) != 1 || g.Runs[0].Status != status || g.Runs[0].Error != errText {
@@ -45,7 +44,6 @@ func checkGroupRun(t *testing.T, g GroupRuns, status, errText string) {
 	}
 }
 
-// reconcileItem has the agent dev of s work on item.
 func reconcileItem(t *testing.T, s *Server, item oneItem) {
 	t.Helper()
 	item.Repo = "example/app"

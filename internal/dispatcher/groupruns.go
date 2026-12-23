@@ -24,12 +24,10 @@ import (
 // pullRequestTimeout bounds looking up the pull request of a run that ended.
 const pullRequestTimeout = 30 * time.Second
 
-// errInterrupted is the error of a run that a restart interrupted.
 const errInterrupted = "interrupted by a restart of hl-agentd"
 
-// GroupRuns is returned by GET /groups/{key}: the runs that triggers started
-// for one issue and its pull request, or for another group that shares a
-// session. Title is untrusted text.
+// GroupRuns is returned by GET /groups/{key}: the runs that triggers started for one issue and its pull request, or for
+// another group that shares a session. Title is untrusted text.
 type GroupRuns struct {
 	Key   string `json:"key"`
 	Title string `json:"title,omitempty"`
@@ -40,7 +38,6 @@ type GroupRuns struct {
 	Runs []RunRecord `json:"runs"`
 }
 
-// setRun adds rec, or replaces the record of the same run.
 func (g *GroupRuns) setRun(rec RunRecord) {
 	i := slices.IndexFunc(g.Runs, func(r RunRecord) bool { return r.ContainerName == rec.ContainerName })
 	if i < 0 {
@@ -77,8 +74,7 @@ func (s *Server) readGroup(key string) (GroupRuns, error) {
 	return g, nil
 }
 
-// updateGroup saves what change does to a group's list. It only logs a failure,
-// since the list never stops a run.
+// updateGroup saves what change does to a group's list. It only logs a failure, since the list never stops a run.
 func (s *Server) updateGroup(ctx context.Context, key string, change func(*GroupRuns)) {
 	if s.Config.StateDir == "" {
 		return
@@ -102,8 +98,6 @@ func groupKey(g *runner.Group) string {
 	return g.Key
 }
 
-// saveGroupRun saves p's record as it is now in the list of its group, if it
-// has one.
 func (s *Server) saveGroupRun(ctx context.Context, p *preparedRun) {
 	if p.group == nil {
 		return
@@ -112,8 +106,7 @@ func (s *Server) saveGroupRun(ctx context.Context, p *preparedRun) {
 	s.updateGroup(ctx, p.group.Key, func(g *GroupRuns) { g.setRun(rec) })
 }
 
-// startGroupRun is saveGroupRun for a new run, and also saves what its work
-// item tells about the group.
+// startGroupRun is saveGroupRun for a new run, and also saves what its work item tells about the group.
 func (s *Server) startGroupRun(ctx context.Context, p *preparedRun, itemURL string, pullRequest int) {
 	if p.group == nil {
 		return
@@ -129,8 +122,7 @@ func (s *Server) startGroupRun(ctx context.Context, p *preparedRun, itemURL stri
 	})
 }
 
-// findPullRequest saves the pull request of the issue that p worked on, which
-// p may have opened.
+// findPullRequest saves the pull request of the issue that p worked on, which p may have opened.
 func (s *Server) findPullRequest(ctx context.Context, p *preparedRun) {
 	if s.Config.StateDir == "" || p.group == nil || p.issue <= 0 || p.agent.STSIdentity == "" || s.GitHubAuth == nil {
 		return
@@ -157,8 +149,7 @@ func (s *Server) findPullRequest(ctx context.Context, p *preparedRun) {
 	s.updateGroup(ctx, p.group.Key, func(g *GroupRuns) { g.PullRequest = prs[0].Number })
 }
 
-// interruptGroupRun records in the list of run's group that a restart
-// interrupted it, unless its result is known.
+// interruptGroupRun records that a restart interrupted run, unless its result is known.
 func (s *Server) interruptGroupRun(ctx context.Context, run *savedRun) {
 	if run.Group == "" {
 		return
@@ -166,8 +157,7 @@ func (s *Server) interruptGroupRun(ctx context.Context, run *savedRun) {
 	s.interruptRuns(ctx, run.Group, func(container string) bool { return container != run.ContainerName })
 }
 
-// interruptGroupRuns records that a restart interrupted every run in the lists
-// that has no result, except those in going, by container name.
+// interruptGroupRuns records that a restart interrupted every run without a result, except the containers in going.
 func (s *Server) interruptGroupRuns(ctx context.Context, going map[string]bool) {
 	entries, err := os.ReadDir(s.groupsRoot())
 	if err != nil {

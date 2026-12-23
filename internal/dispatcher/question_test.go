@@ -32,8 +32,7 @@ const (
 	qCommentsPath = qIssuePath + "/comments"
 )
 
-// newQuestionGitHub returns a fake GitHub with the open issue qRepo#qIssue.
-// The test fails if anything asks for another issue.
+// newQuestionGitHub returns a fake GitHub with the open issue qRepo#qIssue. Requests for other issues fail the test.
 func newQuestionGitHub(t *testing.T) *githubtest.GitHub {
 	t.Helper()
 	gh := githubtest.New(t, qRepo, "")
@@ -53,8 +52,7 @@ func newQuestionGitHub(t *testing.T) *githubtest.GitHub {
 	return gh
 }
 
-// questionRequests returns the requests for a single issue or comment, which
-// only questions send. The trigger sends lists.
+// questionRequests returns the requests for a single issue or comment, which only questions send: the trigger lists.
 func questionRequests(gh *githubtest.GitHub) []githubtest.Request {
 	return slices.DeleteFunc(gh.Requests(), func(r githubtest.Request) bool { return !strings.HasPrefix(r.Path, qIssuesPath) })
 }
@@ -70,7 +68,6 @@ func questionPosts(gh *githubtest.GitHub) []string {
 	return posts
 }
 
-// comment has someone comment on qIssue now.
 func comment(gh *githubtest.GitHub, author, assoc, body string) {
 	gh.AddComment(qIssue, githubtest.Comment{
 		Author:            author,
@@ -81,7 +78,6 @@ func comment(gh *githubtest.GitHub, author, assoc, body string) {
 	})
 }
 
-// identMinter mints "tok-<identity>".
 type identMinter struct{}
 
 func (identMinter) Token(_ context.Context, _, identity string) (string, error) {
@@ -97,11 +93,9 @@ type askRunner struct {
 	write func(dir string) error
 	// wait, when set, keeps the run going until it's closed.
 	wait <-chan struct{}
-	// interactive keeps the run going until the dispatcher closes it with
-	// req.Close, as an interactive session that stopped its turn would.
+	// interactive keeps the run going until req.Close, as an interactive session that stopped its turn would.
 	interactive bool
-	// exitCode is what the agent exits with.
-	exitCode int
+	exitCode    int
 	// onRun, when set, inspects req while the run's files still exist.
 	onRun func(runner.RunRequest)
 }
@@ -163,8 +157,7 @@ func questionAgent() fleet.Agent {
 	}
 }
 
-// newQuestionServer returns a server whose state is in stateDir, as if
-// hl-agentd started again on it.
+// newQuestionServer returns a server whose state is in stateDir, as if hl-agentd started again on it.
 func newQuestionServer(t *testing.T, stateDir string, agent fleet.Agent, gh *githubtest.GitHub, r runner.Runner) *Server {
 	t.Helper()
 	store, err := githubissues.OpenQuestions(githubissues.QuestionsFile(stateDir))
@@ -200,8 +193,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 		t.Fatal("first sweep started no run")
 	}
 
-	// The question is posted on the run's issue, sanitized, with the
-	// questionIdentity token, which the microVM never gets.
+	// The question is posted sanitized, with the questionIdentity token, which the microVM never gets.
 	posts := questionPosts(gh)
 	if len(posts) != 1 {
 		t.Fatalf("posts = %q, want one", posts)
@@ -228,8 +220,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 	if !ok {
 		t.Fatal("no question folder mounted")
 	}
-	// The agent asks with the tool hl-agentd's binary serves in the guest,
-	// and learns when to ask from its system prompt, not its prompt.
+	// The binary serves the tool to ask with, and the system prompt, not the prompt, says when to ask.
 	if bin, ok := mountAt(req, tool.Binary); !ok || bin.HostPath != "/opt/hl-agents/bin/hl-agentd" || !bin.ReadOnly || bin.Relabel != runner.RelabelNone {
 		t.Errorf("tool binary mount = %+v (ok=%v)", bin, ok)
 	}
@@ -244,8 +235,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 		t.Errorf("question folder kept after the run: %v", err)
 	}
 
-	// The issue isn't retried while the question is open, even though it
-	// has an attempt left today.
+	// The issue isn't retried while the question is open, even though it has an attempt left today.
 	r.ask = ""
 	if rec := reconcileOnce(t, srv); rec != nil {
 		t.Fatalf("sweep with an open question started %+v", rec)
@@ -268,8 +258,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 		t.Fatalf("an answer that doesn't count started %+v", rec)
 	}
 
-	// An answer from a collaborator is recorded in the visible part of the
-	// body and starts a fresh run that sees it.
+	// A collaborator's answer is recorded in the visible part of the body and starts a fresh run that sees it.
 	comment(gh, "octocat", "COLLABORATOR", "/answer option 1: --foo")
 	rec := reconcileOnce(t, srv)
 	if rec == nil {
@@ -329,8 +318,7 @@ func TestQuestionAnswerStillObeysDailyCap(t *testing.T) {
 }
 
 func TestQuestionAnswerRecordedOnce(t *testing.T) {
-	// A sweep that updated the body and stopped before it dropped the
-	// question doesn't record the answer twice.
+	// A sweep that updated the body and stopped before it dropped the question doesn't record the answer twice.
 	stateDir := t.TempDir()
 	gh := newQuestionGitHub(t)
 	r := &askRunner{ask: "Which flag?"}
@@ -437,8 +425,7 @@ func TestQuestionDropped(t *testing.T) {
 }
 
 func TestQuestionEdited(t *testing.T) {
-	// Someone removed a private detail from the question: the decision
-	// copies the question as it reads now.
+	// Someone removed a private detail from the question: the decision copies the question as it reads now.
 	gh := newQuestionGitHub(t)
 	r := &askRunner{ask: "Use the key sk-secret or a new one?"}
 	srv := newQuestionServer(t, t.TempDir(), questionAgent(), gh, r)
@@ -479,9 +466,8 @@ func TestQuestionAskedWhileRunning(t *testing.T) {
 	})
 }
 
-// TestQuestionEndsRun checks that a run that asked its question succeeds:
-// an interactive session is closed once the question is posted, without
-// waiting for its time limit, and an exit code doesn't make it fail.
+// A run that asked its question succeeds: an interactive session is closed once the question is posted, without waiting
+// for its time limit, and an exit code doesn't make it fail.
 func TestQuestionEndsRun(t *testing.T) {
 	t.Run("interactive", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
@@ -612,8 +598,6 @@ func TestQuestionsOff(t *testing.T) {
 
 func isMCPConfig(arg string) bool { return strings.HasPrefix(arg, "--mcp-config") }
 
-// writeJSON returns a write func for askRunner that writes content to the
-// run's question.json.
 func writeJSON(content string) func(dir string) error {
 	return func(dir string) error {
 		return os.WriteFile(filepath.Join(dir, askquestion.JSONFileName), []byte(content), 0o644)
@@ -699,8 +683,7 @@ func TestQuestionMarkdownFileIgnored(t *testing.T) {
 	}
 }
 
-// TestSavedQuestionWithoutOptions covers questions saved by a version of
-// hl-agentd that let agents ask without options.
+// An earlier hl-agentd let agents ask without options.
 func TestSavedQuestionWithoutOptions(t *testing.T) {
 	const saved = `[{"agent": "worker", "repo": "example/app", "issue": 42, "nonce": "n1", "createdAt": "2026-12-19T10:00:00Z", %s}]`
 	start := func(t *testing.T, gh *githubtest.GitHub, fields string) *Server {
@@ -840,7 +823,6 @@ func TestAgyQuestionAskedAndAnswered(t *testing.T) {
 		t.Fatalf("posts = %q", posts)
 	}
 
-	// Replying with /answer records the decision and resumes on the next sweep.
 	r.write = nil
 	comment(gh, "octocat", "OWNER", "/answer 2")
 	if rec := reconcileOnce(t, srv); rec == nil {
