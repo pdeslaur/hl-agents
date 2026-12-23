@@ -15,6 +15,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -41,7 +42,7 @@ func newReviews(t *testing.T, checks ...githubtest.CheckRun) (*Reviews, *githubt
 	pr.CheckRuns = checks
 	pr.Files = []githubtest.File{{Path: "a.go", Patch: "@@ -1 +1,2 @@\n line\n+added"}}
 	gh.AddIssue(pr)
-	return &Reviews{StateDir: t.TempDir(), Auth: fakeMinter{}, Client: &github.Client{HTTPClient: gh.HTTPClient()}}, gh
+	return &Reviews{StateDir: t.TempDir(), Auth: fakeMinter{}, Client: &github.Client{HTTPClient: gh.HTTPClient()}, ToolBinary: "/opt/hl-agentd"}, gh
 }
 
 func reviewAgent() fleet.Agent {
@@ -70,15 +71,15 @@ func startReview(t *testing.T, rs *Reviews) (hooks reconcile.Hooks, dir string) 
 	if err != nil {
 		t.Fatalf("Before() err = %v", err)
 	}
-	if len(extras.Folders) != 1 || extras.Folders[0].GuestPath != GuestDir || extras.Env[EnvVar] != GuestFile {
-		t.Fatalf("Before() = %+v, want the review folder and %s", extras, EnvVar)
+	if len(extras.Folders) != 1 || extras.Folders[0].GuestPath != reportreview.GuestDir || len(extras.Tools) != 1 || extras.Tools[0].Name != reportreview.Name {
+		t.Fatalf("Before() = %+v, want the review folder and only %s", extras, reportreview.Name)
 	}
 	return hooks, extras.Folders[0].HostPath
 }
 
 func writeReview(t *testing.T, dir, content string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, reportreview.FileName), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -136,7 +137,7 @@ func TestCheckEndsWithRun(t *testing.T) {
 	}{
 		"no findings":           {passingFile, succeeded, ConclusionSuccess, "No findings"},
 		"blocking finding":      {blockingFile, succeeded, ConclusionFailure, "1 blocking finding"},
-		"no file":               {"", succeeded, ConclusionNeutral, "did not write"},
+		"no report":             {"", succeeded, ConclusionNeutral, "did not report"},
 		"invalid file":          {"{", succeeded, ConclusionNeutral, "not valid JSON"},
 		"token in file":         {`{"summary": "` + guestToken + `", "findings": []}`, succeeded, ConclusionNeutral, "GitHub token"},
 		"token, not known":      {`{"summary": "` + guestToken + `", "findings": []}`, reconcile.End{Result: reconcile.Succeeded}, ConclusionNeutral, "GitHub token"},
@@ -271,6 +272,7 @@ func TestSourceNeedsWhatReviewsNeed(t *testing.T) {
 	for want, change := range map[string]func(*Reviews, *fleet.Agent){
 		"state directory":      func(rs *Reviews, _ *fleet.Agent) { rs.StateDir = "" },
 		"GitHub auth":          func(rs *Reviews, _ *fleet.Agent) { rs.Auth = nil },
+		"its own binary":       func(rs *Reviews, _ *fleet.Agent) { rs.ToolBinary = "" },
 		"needs checksIdentity": func(_ *Reviews, a *fleet.Agent) { a.ChecksIdentity = "" },
 	} {
 		t.Run(want, func(t *testing.T) {

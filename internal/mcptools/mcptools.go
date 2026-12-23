@@ -19,6 +19,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 )
 
@@ -26,6 +27,7 @@ import (
 var all = []tool.Tool{
 	askquestion.Tool,
 	reportfindings.Tool,
+	reportreview.Tool,
 }
 
 // Serve serves the tools called names on stdin and stdout, until stdin ends or ctx is done.

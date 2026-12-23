@@ -32,21 +32,22 @@ Every run gets these, with or without a token:
 |---|---|
 | [`ask_question`](#ask_question) | Issue runs, when [`questionIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubIssues` trigger |
 | [`report_findings`](#report_findings) | Audits, when [`issuesIdentity`]({{< relref "/reference/agent#agent" >}}) is set on an agent with a `githubPaths` trigger |
+| [`report_review`](#report_review) | Every run that a [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) trigger starts |
 
-A run that you start by hand gets neither.
+A run that you start by hand gets none of them.
 
 ### How the tool is served
 
 `hl-agentd` mounts its own binary read-only in the microVM at `/run/hl-agents/bin/hl-agentd`. The agent CLI starts `hl-agentd mcp <tool>` from it as the `hl-agents` MCP server over stdio (stdin and stdout). The image needs nothing installed, and the server opens no network connection and never reaches the host.
 
-If `hl-agentd` can't find its own binary, it logs a warning when it starts. Issue runs then can't ask questions, and audits with `issuesIdentity` don't start.
+If `hl-agentd` can't find its own binary, it logs a warning when it starts. Issue runs then can't ask questions, and audits with `issuesIdentity` and reviews don't start.
 
 ### How each CLI is configured
 
 | `cli` | MCP server config | Permission | Prompt instructions |
 |---|---|---|---|
 | `"claude"` | `--mcp-config=…` | `--settings` allows `mcp__hl-agents__<tool>` without `--dangerously-skip-permissions` | `--append-system-prompt` |
-| `"agy"` | Mounted read-only at `/root/.gemini/config/mcp_config.json` | `--settings` allows `mcp(hl-agents/<tool>)`; `command` must not pass `--settings` when `questionIdentity` or `issuesIdentity` is set | Appended to the prompt |
+| `"agy"` | Mounted read-only at `/root/.gemini/config/mcp_config.json` | `--settings` allows `mcp(hl-agents/<tool>)`; `command` must not pass `--settings` when `questionIdentity`, `issuesIdentity` or `checksIdentity` is set | Appended to the prompt |
 
 ## `ask_question`
 
@@ -223,17 +224,15 @@ A new issue gets the managed label and any `issues.labels`. `hl-agentd` adds no 
 
 Filed issues carry the managed label `hl:<agent>:<path>` (`.` for the repository root); labels longer than 50 characters are shortened and suffixed with a 12-character hex hash. Each managed issue body ends with a hidden JSON comment (`<!-- hl-agents finding {...} -->`) that `hl-agentd` uses to match findings by `id`.
 
-## `HL_AGENTS_REVIEW_FILE`
+## `report_review`
 
-Set on [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) runs. Its value is `/run/hl-agents/review/findings.json`. The [`checksIdentity`]({{< relref "/reference/agent#agent" >}}) token is never passed to the microVM.
+Reports the review of a commit, which `hl-agentd` publishes as a [check]({{< relref "/reference/triggers#what-the-check-shows" >}}) once the run succeeds. See [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) to set it up.
 
-## Review file and checks
+The instructions tell the agent to report once the review is done, also without findings, to set `blocking` only for problems that must be fixed before the merge, not to report a review that it couldn't do, and to leave out secrets and private details.
 
-`hl-agentd` mounts a fresh per-run folder read-write at `/run/hl-agents/review` and removes it after the run ends. After a successful run, it reads `findings.json` there and publishes it as a [check]({{< relref "/reference/triggers#what-the-check-shows" >}}). `hl-agentd` does not inject format instructions into the prompt, so the agent's `prompt` must describe the JSON shape.
+### Review format
 
-### Review file format
-
-The file must be a single JSON object with a required `findings` array. Write `{"findings": []}` when there are no findings:
+`report_review` takes a JSON object with a required `findings` array, which is empty when there are no findings, and no additional properties besides `summary`:
 
 ```json
 {
@@ -264,16 +263,27 @@ Each entry in `findings` has these fields:
 | `line` | integer | Optional. The line in the reviewed commit, `0` or more. It needs `path`, unless it's `0`, which is the same as leaving it out. |
 | `blocking` | boolean | Optional, `false` by default. One blocking finding makes the check fail. |
 
+A review has at most 200 findings, and is at most 256 KiB (`262144` bytes) as JSON.
+
+**A review that breaks a rule returns an error to the agent, which can report again:**
+
+```text
+The review wasn't reported: finding 3 sets a line number without a path
+```
+
+**The last valid report counts.** It replaces the ones before it, and an invalid one changes nothing. If the agent never reports, the check ends as `neutral`.
+
 **The check lists every finding, blocking ones first.** Text over GitHub's limit of 65,535 characters is cut off. The first 50 findings on lines that the pull request adds or changes also show next to those lines.
 
 ### Host-side checks of a review
 
-`hl-agentd` treats the file as untrusted. One bad entry refuses the whole file, and the check ends as `neutral` with the reason. It refuses the file if:
+`hl-agentd` mounts a fresh per-run folder read-write at `/run/hl-agents/review` and removes it after the run ends. On a valid call, the tool writes `findings.json` there. The [`checksIdentity`]({{< relref "/reference/agent#agent" >}}) token is never passed to the microVM.
+
+Because the guest can write to that folder directly without calling `report_review`, `hl-agentd` treats `findings.json` as untrusted. One bad entry refuses the whole file, and the check ends as `neutral` with the reason. After a successful run, `hl-agentd` refuses the file if:
 
 - the path is a symlink or anything other than a regular file
-- the file is larger than 256 KiB (`262144` bytes) or is not valid UTF-8
-- the file is not a single JSON object, has an unknown field or trailing data, or has more than 200 findings
-- any field fails a rule above
+- the file is not valid UTF-8, or not a single JSON object (with no trailing data)
+- it breaks any [`report_review`](#review-format) rule
 - any text contains the run's GitHub token
 
 `hl-agentd` sanitizes `summary`, `title`, `body` and `path` with the same [sanitizing rules](#sanitizing) as questions.

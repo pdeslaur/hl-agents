@@ -81,7 +81,7 @@ func main() {
 		toolBinary, err = filepath.EvalSymlinks(toolBinary)
 	}
 	if err != nil {
-		log.Warn("questions, audits that file issues and Overview tabs are off: can't find the hl-agentd binary", "err", err)
+		log.Warn("questions, reviews, audits that file issues and Overview tabs are off: can't find the hl-agentd binary", "err", err)
 		toolBinary = ""
 	}
 

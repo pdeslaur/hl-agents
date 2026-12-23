@@ -3,6 +3,7 @@ package mcptools
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 )
@@ -262,5 +264,39 @@ func TestToolReportsAgain(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("folder holds %v, want only %s", entries, reportfindings.JSONFileName)
+	}
+}
+
+// TestToolReportsReviewAgain makes calls in one run, and checks what the host reads after each.
+func TestToolReportsReviewAgain(t *testing.T) {
+	dir := t.TempDir()
+	c := connectTo(t, dir, reportreview.Tool)
+	race := map[string]any{"title": "Race", "body": "Lock it.", "path": "a.go", "line": 2, "blocking": true}
+	noPath := map[string]any{"title": "Race", "body": "Lock it.", "line": 2}
+	if got, err := reportreview.ReadFile(dir, ""); got != nil || err != nil {
+		t.Fatalf("before a call: ReadFile() = %+v, %v, want nil, nil", got, err)
+	}
+	for _, step := range []struct {
+		name    string
+		args    map[string]any
+		wantErr string
+		want    *reportreview.Review
+	}{
+		{"invalid", map[string]any{"findings": []any{race, race, noPath}}, "The review wasn't reported: finding 3 sets a line number without a path", nil},
+		{"valid after invalid", map[string]any{"findings": []any{race}}, "",
+			&reportreview.Review{Findings: []reportreview.Finding{{Title: "Race", Body: "Lock it.", Path: "a.go", Line: 2, Blocking: true}}}},
+		{"valid after valid", map[string]any{"summary": "Looks good.", "findings": []any{}}, "",
+			&reportreview.Review{Summary: "Looks good.", Findings: []reportreview.Finding{}}},
+		{"invalid after valid", map[string]any{"summary": "Broken."}, "The review wasn't reported: the findings array is missing",
+			&reportreview.Review{Summary: "Looks good.", Findings: []reportreview.Finding{}}},
+	} {
+		res := c.call(reportreview.Name, step.args)
+		if res.IsError != (step.wantErr != "") || step.wantErr != "" && text(res) != step.wantErr {
+			t.Errorf("%s: result = %q (IsError %v), want error %q", step.name, text(res), res.IsError, step.wantErr)
+		}
+		got, err := reportreview.ReadFile(dir, "")
+		if err != nil || !reflect.DeepEqual(got, step.want) {
+			t.Errorf("%s: host reads %+v, %v, want %+v", step.name, got, err, step.want)
+		}
 	}
 }

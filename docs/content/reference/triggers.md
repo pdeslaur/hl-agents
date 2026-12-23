@@ -151,15 +151,10 @@ agents: "reviewer": {
 
 		First check out the commit to review. The branch can have moved since.
 		git fetch origin {{.PR.HeadSHA}} && git checkout --detach {{.PR.HeadSHA}}
-		If that fails, stop without writing a review.
+		If that fails, stop without reporting a review.
 
 		Review the changes in: git diff origin/{{.PR.BaseRef}}...HEAD
 		Don't change, commit or push anything.
-
-		Write your review to $HL_AGENTS_REVIEW_FILE as:
-		{"summary": "...", "findings": [{"title": "...", "body": "...", "path": "a.go", "line": 12, "blocking": true}]}
-		Set blocking only for problems that must be fixed before the merge.
-		Write {"findings": []} if there are no findings.
 		"""
 }
 ```
@@ -209,7 +204,7 @@ The check of a review is in progress while the agent runs, and ends with the run
 |---|---|
 | `failure` | The review has a blocking finding |
 | `success` | The review has no blocking finding |
-| `neutral` | The run failed, timed out or never started, or its [review file]({{< relref "/reference/guest-files-and-variables#review-file-and-checks" >}}) is missing or refused |
+| `neutral` | The run failed, timed out or never started, or the agent never [reported]({{< relref "/reference/guest-files-and-variables#report_review" >}}) a valid review |
 
 ### Permissions for reviews
 

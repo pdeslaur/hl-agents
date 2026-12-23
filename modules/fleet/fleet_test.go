@@ -409,9 +409,14 @@ func TestRenderChecksChecksIdentity(t *testing.T) {
 		"with two triggers":   {Agent{ChecksIdentity: "checks", Trigger: &Trigger{GitHubReviews: &GitHubReviewsTrigger{}, GitHubPRs: &GitHubPRsTrigger{}}}, "must set only one of"},
 		"valid with sts":      {Agent{STSIdentity: "reviewer", ChecksIdentity: "checks", Trigger: reviews}, ""},
 		"valid without sts":   {Agent{ChecksIdentity: "checks", Trigger: reviews}, ""},
+		"agy valid":           {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, ChecksIdentity: "checks", Trigger: reviews}, ""},
+		"agy with --settings": {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, ChecksIdentity: "checks", Trigger: reviews}, "must not pass --settings"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tc.agent.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}
+			if tc.agent.CLIs == nil {
+				tc.agent.CLIs = []CLI{{}}
+			}
+			tc.agent.CLIs[0].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			tc.agent.Prompt = "Review it"
 			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle

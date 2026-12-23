@@ -12,6 +12,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -170,6 +171,9 @@ func (a Agent) Harness(c CLI) (harness.CLI, harness.Options, error) {
 	}
 	if a.IssuesIdentity != "" {
 		tools = append(tools, reportfindings.Tool)
+	}
+	if a.ChecksIdentity != "" {
+		tools = append(tools, reportreview.Tool)
 	}
 	if len(tools) > 0 {
 		o.MCPServers = []harness.MCPServer{tool.Server(tools...)}

@@ -191,9 +191,9 @@ import "github.com/pdeslaur/hl/schema"
 	// Needs issuesIdentity and a githubPaths trigger.
 	issues?: #Issues
 	// Optional octo-sts trust policy identity that hl-agentd uses to publish
-	// the agent's review as a check on the commit. Its token stays on the host.
-	// It must differ from stsIdentity. A githubReviews trigger requires it, and
-	// no other trigger can have it.
+	// what the agent reports with the report_review tool as a check on the
+	// commit. Its token stays on the host. It must differ from stsIdentity. A
+	// githubReviews trigger requires it, and no other trigger can have it.
 	checksIdentity?: string & != ""
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
