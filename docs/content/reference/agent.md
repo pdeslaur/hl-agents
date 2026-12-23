@@ -37,9 +37,9 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `clis` | list of one or more [`#CLI`](#cli) | *required* | The CLIs that the agent can run, in order of preference. Each run uses the first one whose plan is [under its `usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). |
 | `repos` | list of `"owner/name"` | `[]` | The GitHub repositories the agent may work on. See [Choose a repository]({{< relref "/guides/give-agents-work/start-a-run-by-hand#choose-a-repository" >}}). |
 | `memory` | string, a whole number of `m` or `g`, `"256m"` or more | `"2g"` | The memory of each run's microVM, written as for `podman run --memory`. A program that needs more is killed. |
-| `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [Time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}). |
-| `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day. See [Daily cap]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). |
-| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. |
+| `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [When a run reaches its `ttl`](#when-a-run-reaches-its-ttl). |
+| `dailyCap` | int, 1 or more | `10` | The most runs the agent can start per UTC day. See [what counts](#what-counts-toward-the-daily-limits). |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by `trigger`. See [what counts](#what-counts-toward-the-daily-limits). |
 | `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes](#when-a-tab-closes). `"0s"` closes it right away. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` trigger. |
@@ -66,6 +66,38 @@ An agent and the limits on its runs. Only `clis` is always required.
 **Two kinds of run keep `/work`.** An [interactive run]({{< relref "/reference/http-api#post-interactive" >}}) keeps its clone for 7 days after last use so you can resume it. A run with no repository gets an empty `/work` directory that isn't deleted.
 
 **A new [branch]({{< relref "/learn/how-a-run-works#branch" >}}) ignores the one on GitHub.** `hl-agentd` creates `agent/<label>` from the repository's default branch, even if `agent/<label>` already exists on GitHub. Reusing a label starts without earlier commits, so GitHub can reject a normal push. A `githubPRs` reconciler checks out the [pull request's existing branch]({{< relref "/reconcilers/github-pull-requests" >}}) instead.
+
+### What counts toward the daily limits
+
+[`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) counts the runs of an agent, and [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) its runs on one work item. Both start again at midnight UTC.
+
+| What happens | `dailyCap` | `dailyAttempts` |
+|---|---|---|
+| A `trigger` starts a run | Counts | Counts |
+| You start a run by hand, or a schedule without a `trigger` does | Counts | Doesn't count |
+| A run fails after the agent starts | Counts | Counts |
+| A run [fails before the agent starts]({{< relref "/reference/hl-agentctl#pauses" >}}) | Counts | Given back, unless midnight UTC passed during the run |
+| A run is refused, such as for a repository that isn't in `repos` | Doesn't count | Doesn't count |
+| A sweep finds no work | Doesn't count | Doesn't count |
+
+**A failure never gives a run back to `dailyCap`.** `hl-agentd` counts the run before it mints a token or clones the repository.
+
+**The counts are saved on disk.** Restarting `hl-agentd` doesn't reset them.
+
+**`dailyCap` counts runs, not cost.** It doesn't limit tokens, time or how many runs you start at once by hand.
+
+**An answer resets an issue's attempts.** When you answer the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}), the issue gets a fresh set of `dailyAttempts`.
+
+### When a run reaches its `ttl`
+
+The [time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}) starts when the Rex tab opens, so it includes pulling the image. When it's reached, `hl-agentd` marks the run `failed` with exit code 1.
+
+| Part of the run | At `ttl` |
+|---|---|
+| Rex tab and its output | Closed and lost, whatever `keepOpen` says |
+| MicroVM | Removed |
+| Clone | Deleted, except for an [interactive run]({{< relref "/guides/give-agents-work/interactive-runs" >}}) |
+| [Transcript]({{< relref "/guides/fix-problems/read-a-past-run" >}}) | Kept |
 
 ### Session names
 
@@ -262,7 +294,25 @@ How much of a model subscription can be used before the agent stops starting run
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `plan` | `"claude"` or `"google"` | *required* | The subscription the CLI runs on. `"claude"` needs `cli: "claude"`, and `"google"` needs `cli: "agy"`. |
-| `maxPercent` | int, 1 to 100 | *required* | No run starts on the plan once this percentage of any of the plan's limits is used. It rises as each limit's reset gets closer, up to 95%. |
+| `maxPercent` | int, 1 to 100 | *required* | No run starts on the plan once this percentage of any of the plan's limits is used. It [rises](#how-the-limit-rises) as each limit's reset gets closer. |
+
+### How the limit rises
+
+What you keep (`100 - maxPercent`) shrinks evenly across each of the plan's windows, because anything left at the reset is lost. Agents can use up to 95% near the end, or `maxPercent` if it's higher. With `maxPercent: 60`, for a 5-hour limit:
+
+| Time in the window | Agents can use |
+|---|---|
+| Right after a reset | 60% |
+| Halfway through | 80% |
+| Near the end | 95% |
+
+### Which CLI a run uses
+
+`hl-agentd` checks the agent's `clis` in order before each run and uses the first one under its limit, so the agent goes back to the first once it has room. If none has, the run is refused.
+
+**Only a usage limit makes a run try the next CLI.** A run that fails for another reason doesn't.
+
+**Two kinds of run don't switch to another `cli`.** A run with its own command only tries the first entry. A resumed [interactive run]({{< relref "/guides/give-agents-work/interactive-runs" >}}) keeps the `cli` it started with, because another can't read its conversation.
 
 ### How usage is measured
 

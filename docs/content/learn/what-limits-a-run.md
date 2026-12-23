@@ -30,40 +30,32 @@ agents: "deps": {
 
 ## Daily cap
 
-By default, each agent can start 10 runs per UTC day ([`dailyCap`]({{< relref "/reference/agent#agent" >}})). The count is saved on disk, so restarting `hl-agentd` doesn't reset it. See it in the `QUOTA` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).
+By default, each agent can start 10 runs per UTC day ([`dailyCap`]({{< relref "/reference/agent#agent" >}})). See the count in the `QUOTA` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).
 
-**Every way of starting a run uses the same cap, and failed runs count.** `hl-agentd` counts the run before it mints a token or clones the repository, so a failure never gives the run back. A run that's refused (such as for a disallowed repository) and a sweep that finds no work don't count.
-
-**The cap counts runs, not cost.** It doesn't limit tokens, time or how many runs you start at once by hand.
+**Every way of starting a run uses the same cap, and failed runs count.** Refused runs [don't]({{< relref "/reference/agent#what-counts-toward-the-daily-limits" >}}). The cap counts runs, not tokens or time.
 
 ## Daily attempts
 
-By default, a reconciler tries the same issue, pull request or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})). Once an item uses its attempts, `hl-agentd` passes it over until midnight UTC and picks the next one.
-
-**Attempts only apply to work found by a `trigger`.** A run that fails before the agent starts gives its attempt back, unless midnight UTC passed during the run. Answering an agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) on an issue resets that issue's attempts.
+By default, a reconciler tries the same issue, pull request or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})), then picks the next one. This only applies to work found by a `trigger`. Some runs [give their attempt back]({{< relref "/reference/agent#what-counts-toward-the-daily-limits" >}}).
 
 ## Usage limit
 
-By default, there is no [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}). Set one to keep part of your model subscription for yourself: once your plan reaches `maxPercent` of any rate-limit window, `hl-agentd` starts no run on it until that window resets, including runs you start by hand.
+By default, there is no [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}). Set one to keep part of your model subscription for yourself: once your plan reaches `maxPercent` of any rate-limit window, `hl-agentd` starts no run on it, not even one you start by hand. A run already in progress isn't stopped.
 
-**An agent with several [`clis`]({{< relref "/reference/agent#agent" >}}) runs on the first one under its limit.** `hl-agentd` checks them in order before each run, so the agent goes back to the first once it has room. If none has, the run is refused. Only a usage limit makes it try the next CLI: a run that fails for another reason doesn't.
+**The limit rises as each reset gets closer**, because anything left at the reset is lost. With `maxPercent: 60`, agents can use 60% of a 5-hour limit right after it resets, and [80% halfway through]({{< relref "/reference/agent#how-the-limit-rises" >}}).
 
-**Two kinds of run don't switch to another `cli`.** A run with its own command only tries the first entry. A resumed [interactive run]({{< relref "/guides/give-agents-work/interactive-runs" >}}) keeps the `cli` it started with, because another can't read its conversation.
-
-**The limit rises as each reset gets closer.** What you keep (`100 - maxPercent`) shrinks evenly across each window, because anything left at the reset is lost. With `maxPercent: 60`, agents can use 60% of a 5-hour limit right after it resets, 80% halfway through and up to 95% near the end (unless `maxPercent` is higher). A run already in progress isn't stopped.
+**An agent with several [`clis`]({{< relref "/reference/agent#agent" >}}) runs on the first one under its limit.** If none has room, the run is refused. [Some runs don't switch]({{< relref "/reference/agent#which-cli-a-run-uses" >}}) to another CLI.
 
 See [Keep part of your subscription]({{< relref "/guides/configure-agents/keep-part-of-your-subscription" >}}) to set up a Claude or Google usage limit.
 
 ## Time limit
 
-By default, [`ttl`]({{< relref "/reference/agent#agent" >}}) is `"30m"`. The timer starts when the Rex tab opens, so it includes pulling the image. When `ttl` is reached, `hl-agentd` marks the run `failed` with exit code 1 and deletes the clone (except for [interactive runs]({{< relref "/guides/give-agents-work/interactive-runs" >}})).
+By default, a run can take 30 minutes ([`ttl`]({{< relref "/reference/agent#agent" >}})), including the time to pull the image.
 
-**`ttl` always ends the run.** `hl-agentd` closes the run's Rex tab and removes the microVM, whatever [`keepOpen`]({{< relref "/reference/agent#agent" >}}) says, so the tab's output is gone. The [transcript]({{< relref "/guides/fix-problems/read-a-past-run" >}}) is kept.
+**`ttl` always ends the run.** `hl-agentd` marks it `failed`, closes its Rex tab and removes the microVM. The clone is usually deleted too, so the agent must push its work before then. See [what is deleted and what is kept]({{< relref "/reference/agent#when-a-run-reaches-its-ttl" >}}).
 
 ## Pause
 
-When a run fails before the agent starts, `hl-agentd` pauses the agent instead of retrying a broken setup. A run fails this way when `hl-agentd` can't mint a GitHub token, clone the repository or create its folders, when Rex can't open the tab, or when Podman exits `125`, `126` or `127` (such as a missing `oauth` file).
+When a run [fails before the agent starts]({{< relref "/reference/hl-agentctl#pauses" >}}), such as when `hl-agentd` can't mint a GitHub token, `hl-agentd` pauses the agent instead of retrying a broken setup. The pause only holds back the agent's schedule, for 10 minutes at first and [longer after each failure]({{< relref "/reference/hl-agentctl#pauses" >}}).
 
-**The pause only holds back schedules.** It lasts 10 minutes and doubles with each failure in a row, up to 2 hours, while other agents keep running. The pause isn't saved on disk, so restarting `hl-agentd` clears it. When a pause expires by itself, the failure count stays, so another failure in a row pauses for longer.
-
-**A run that starts clears the pause.** After fixing the setup, run [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) or [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) — both ignore the pause. See active pauses in the `PAUSED` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).
+**A run that starts clears the pause.** After fixing the setup, run [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) or [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}), which both ignore the pause. See active pauses in the `PAUSED` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).

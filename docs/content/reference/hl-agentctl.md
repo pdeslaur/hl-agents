@@ -65,9 +65,23 @@ issues is paused until 2026-12-20T09:20:00Z, after 2 run(s) in a row failed befo
 | `MODEL` | The `model` of each of those CLIs, separated by commas, with `-` for one that uses its default |
 | `QUOTA` | The runs started this UTC day, and the agent's `dailyCap` |
 | `RUNNING` | `true` if `hl-agentd` is waiting for a run of this agent |
-| `PAUSED` | When the agent's [pause]({{< relref "/learn/what-limits-a-run#pause" >}}) ends, in UTC, or `-`. A line after the table says why. |
+| `PAUSED` | When the agent's [pause](#pauses) ends, in UTC, or `-`. A line after the table says why. |
 | `SCHEDULE` | The agent's `schedule`, or `-` |
 | `REPOS` | The agent's `repos`, separated by commas |
+
+### Pauses
+
+A run that fails before the agent starts [pauses]({{< relref "/learn/what-limits-a-run#pause" >}}) the agent. That happens when:
+
+- `hl-agentd` can't mint a GitHub token, clone the repository or create the run's folders.
+- Rex can't open the tab.
+- Podman exits with `125`, `126` or `127`, such as for a missing `oauth` file.
+
+**A pause lasts 10 minutes, and doubles with each failure in a row, up to 2 hours.** When it expires by itself, the failure count stays, so another failure in a row pauses for longer.
+
+**It only holds back the agent's schedule.** [`run`](#run) and [`reconcile`](#reconcile) ignore it, and other agents keep running.
+
+**A run that starts clears the pause and the failure count.** So does restarting `hl-agentd`, because they aren't saved on disk.
 
 ## `runs`
 
