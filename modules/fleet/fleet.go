@@ -310,6 +310,19 @@ func (a Agent) checkTrigger() error {
 	return nil
 }
 
+// GitHubSource mirrors #GitHubSource in fleet.cue.
+type GitHubSource struct {
+	// ObserverIdentity is the octo-sts identity to poll GitHub with for all agents. Its token stays on the host.
+	ObserverIdentity string `json:"observerIdentity,omitempty"`
+	// PollInterval is the time between polls, a Go duration.
+	PollInterval string `json:"pollInterval,omitempty"`
+}
+
+// Sources mirrors #Sources in fleet.cue.
+type Sources struct {
+	GitHub *GitHubSource `json:"github,omitempty"`
+}
+
 // Fleet mirrors #Fleet in fleet.cue.
 type Fleet struct {
 	User              string           `json:"user"`
@@ -322,6 +335,7 @@ type Fleet struct {
 	TailscaleHostname string           `json:"tailscaleHostname,omitempty"`
 	SPIFFE            bool             `json:"spiffe"`
 	Rex               bundle.Artifact  `json:"rex"`
+	Sources           *Sources         `json:"sources,omitempty"`
 	Agents            map[string]Agent `json:"agents"`
 
 	TranscriptRetentionDays int `json:"transcriptRetentionDays"`
@@ -337,6 +351,7 @@ type Config struct {
 	ProxyPort int              `json:"proxyPort"`
 	WorkDir   string           `json:"workDir"`
 	StateDir  string           `json:"stateDir"`
+	Sources   *Sources         `json:"sources,omitempty"`
 	Agents    map[string]Agent `json:"agents"`
 
 	// TranscriptRetentionDays is how long run transcripts are kept. Zero means transcript.DefaultRetention.

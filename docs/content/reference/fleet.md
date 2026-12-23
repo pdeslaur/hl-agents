@@ -59,6 +59,7 @@ The settings for a host. All of them are optional.
 | `tailscaleHostname` | string | `"<host>-agents"` | The name of the Rex server's device on your tailnet. It has no effect when `tailscale` is `false`. |
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
+| `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents |
 | `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/read-a-past-run" >}}), counted from when the run started. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
@@ -90,3 +91,31 @@ rex: {
 	extract: "rex"
 }
 ```
+
+## `#Sources`
+
+The settings of the places that agents' work comes from, grouped by source.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `github` | [`#GitHubSource`](#githubsource) | None | The settings for GitHub |
+
+## `#GitHubSource`
+
+The settings to poll GitHub once for all agents, with an identity that can only read:
+
+```cue
+sources: github: {
+	observerIdentity: "hl-agents-reader"
+	pollInterval:     "2m"
+}
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `observerIdentity` | string, not the same as any agent's `stsIdentity` | None | The name of the octo-sts [trust policy]({{< relref "/guides/let-an-agent-push#turn-on-tokens" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
+| `pollInterval` | string, a Go duration above zero | None | The time between polls, such as `"2m"` |
+
+**These settings don't change how agents poll.** Each agent with a [`trigger`]({{< relref "/reference/triggers" >}}) polls on its own `schedule`, with its own [`stsIdentity`]({{< relref "/reference/agent#agent" >}}).
+
+**`hl check` can't compare the identities of an agent that's deployed on its own.** `hl-agentd` refuses to start its runs when its `stsIdentity` is the fleet's `observerIdentity`.
