@@ -6,11 +6,8 @@
 package githubreviews
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,9 +35,6 @@ const (
 	MaxSize        = 256 << 10
 	MaxFindings    = 200
 	MaxSummarySize = 2048
-	MaxTitleSize   = 256
-	MaxBodySize    = 32 << 10
-	MaxPathSize    = 512
 )
 
 // GitHub Check Runs API limits. Lengths are in runes.
@@ -129,17 +123,9 @@ func ReadFile(dir, secret string) (*Result, error) {
 		return nil, ErrContainsSecret
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	var doc Result
-	if err := dec.Decode(&doc); err != nil {
-		if strings.HasPrefix(err.Error(), "json: unknown field ") {
-			return nil, errors.New("review file contains an unknown JSON field")
-		}
-		return nil, errors.New("review file is not valid JSON")
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("review file has trailing data after the JSON object")
+	if err := untrusted.DecodeJSON(raw, &doc); err != nil {
+		return nil, classifyDecodeError(err)
 	}
 
 	if doc.Findings == nil {
@@ -156,35 +142,13 @@ func ReadFile(dir, secret string) (*Result, error) {
 
 	out := make([]Finding, 0, len(doc.Findings))
 	for i, f := range doc.Findings {
-		title := untrusted.Sanitize(f.Title)
-		switch {
-		case title == "":
-			return nil, fmt.Errorf("finding %d has an empty title", i+1)
-		case strings.Contains(title, "\n"):
-			return nil, fmt.Errorf("finding %d has a multi-line title", i+1)
-		case len(title) > MaxTitleSize:
-			return nil, fmt.Errorf("finding %d title is longer than %d bytes", i+1, MaxTitleSize)
-		}
-
-		body := untrusted.Sanitize(f.Body)
-		switch {
-		case body == "":
-			return nil, fmt.Errorf("finding %d has an empty body", i+1)
-		case len(body) > MaxBodySize:
-			return nil, fmt.Errorf("finding %d body is longer than %d bytes", i+1, MaxBodySize)
-		}
-
-		path := untrusted.Sanitize(f.Path)
+		title, body, path := untrusted.Sanitize(f.Title), untrusted.Sanitize(f.Body), untrusted.Sanitize(f.Path)
 		for strings.HasPrefix(path, "./") {
 			path = strings.TrimPrefix(path, "./")
 		}
-		switch {
-		case strings.Contains(path, "\n"):
-			return nil, fmt.Errorf("finding %d has a multi-line path", i+1)
-		case len(path) > MaxPathSize:
-			return nil, fmt.Errorf("finding %d path is longer than %d bytes", i+1, MaxPathSize)
+		if err := untrusted.CheckFinding(title, body, path); err != nil {
+			return nil, fmt.Errorf("finding %d %w", i+1, err)
 		}
-
 		if f.Line < 0 {
 			return nil, fmt.Errorf("finding %d has a negative line number", i+1)
 		}
@@ -224,6 +188,17 @@ func classifyReadError(err error) error {
 		return errors.New("review file is a symlink")
 	default:
 		return errors.New("review file could not be read")
+	}
+}
+
+func classifyDecodeError(err error) error {
+	switch {
+	case errors.Is(err, untrusted.ErrTrailingData):
+		return errors.New("review file has trailing data after the JSON object")
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		return errors.New("review file contains an unknown JSON field")
+	default:
+		return errors.New("review file is not valid JSON")
 	}
 }
 

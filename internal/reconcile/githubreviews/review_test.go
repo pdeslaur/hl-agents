@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 func writeReviewFile(t *testing.T, content []byte) string {
@@ -193,13 +195,13 @@ func TestReadFile(t *testing.T) {
 		"empty title":     `{"findings": [{"title": "   ", "body": "b"}]}`,
 		"multiline title": `{"findings": [{"title": "line1\nline2", "body": "b"}]}`,
 		"oversized title": fmt.Sprintf(`{"findings": [{"title": %q, "body": "b"}]}`,
-			strings.Repeat("t", MaxTitleSize+1)),
+			strings.Repeat("t", untrusted.MaxTitleSize+1)),
 		"empty body": `{"findings": [{"title": "t", "body": "  \n "}]}`,
 		"oversized body": fmt.Sprintf(`{"findings": [{"title": "t", "body": %q}]}`,
-			strings.Repeat("b", MaxBodySize+1)),
+			strings.Repeat("b", untrusted.MaxBodySize+1)),
 		"multiline path": `{"findings": [{"title": "t", "body": "b", "path": "a\nb"}]}`,
 		"oversized path": fmt.Sprintf(`{"findings": [{"title": "t", "body": "b", "path": %q}]}`,
-			strings.Repeat("p", MaxPathSize+1)),
+			strings.Repeat("p", untrusted.MaxPathSize+1)),
 		"negative line":     `{"findings": [{"title": "t", "body": "b", "path": "a.go", "line": -1}]}`,
 		"line without path": `{"findings": [{"title": "t", "body": "b", "line": 10}]}`,
 	}
@@ -210,6 +212,41 @@ func TestReadFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReadFileErrors(t *testing.T) {
+	entry := func(title, body, path string) string {
+		return fmt.Sprintf(`{"findings": [{"title": "t", "body": "b"}, {"title": %q, "body": %q, "path": %q}]}`, title, body, path)
+	}
+	for _, tt := range []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"malformed json", `{"findings": [`, "review file is not valid JSON"},
+		{"wrong type", `{"findings": "agent text"}`, "review file is not valid JSON"},
+		{"unknown field", `{"findings": [], "extra": 1}`, "review file contains an unknown JSON field"},
+		{"trailing data", `{"findings": []} {}`, "review file has trailing data after the JSON object"},
+		{"empty title", entry(" ", "b", ""), "finding 2 has an empty title"},
+		{"multi-line title", entry("a\nb", "b", ""), "finding 2 has a multi-line title"},
+		{"long title", entry(strings.Repeat("t", 257), "b", ""), "finding 2 title is longer than 256 bytes"},
+		{"empty body", entry("t", " ", ""), "finding 2 has an empty body"},
+		{"long body", entry("t", strings.Repeat("b", 32769), ""), "finding 2 body is longer than 32768 bytes"},
+		{"multi-line path", entry("t", "b", "a\nb"), "finding 2 has a multi-line path"},
+		{"long path", entry("t", "b", "./"+strings.Repeat("p", 513)), "finding 2 path is longer than 512 bytes"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := ReadFile(writeReviewFile(t, []byte(tt.content)), ""); err == nil || err.Error() != tt.want {
+				t.Fatalf("ReadFile() err = %v, want %s", err, tt.want)
+			}
+		})
+	}
+
+	t.Run("path fits without ./", func(t *testing.T) {
+		if _, err := ReadFile(writeReviewFile(t, []byte(entry("t", "b", "./"+strings.Repeat("p", 512)))), ""); err != nil {
+			t.Fatalf("ReadFile() err = %v, want nil", err)
+		}
+	})
 }
 
 func TestBuildCheck_TableRows(t *testing.T) {
