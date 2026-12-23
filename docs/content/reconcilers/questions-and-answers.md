@@ -76,7 +76,7 @@ Reply with `/answer <number>` and any extra notes.
 
 **The agent skips the issue until you answer.** Other agents can still work on it. An issue holds one open question at most.
 
-**You can edit or withdraw a question.** Edit the comment to remove anything that shouldn't be public. To withdraw the question, delete the comment and the agent works on the issue again at the next sweep. Closing the issue withdraws it too.
+**You can edit or withdraw a question.** Edit the comment to remove anything that shouldn't be public. To withdraw the question, delete the comment and the agent works on the issue again later. Closing the issue withdraws it too.
 
 ## Answer a question
 
@@ -90,11 +90,11 @@ See [How answers are read]({{< relref "/reference/guest-files-and-variables#how-
 
 **Only collaborators can answer.** The first valid answer from the repository's owner, an organization member or a collaborator counts.
 
-**Answers are read at the next sweep**, from a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) or [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}). `hl-agentd` then:
+**Answers are read every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}})**, 2 minutes by default, while the agent has a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) and isn't running. [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) reads them too. `hl-agentd` then:
 
 1. Adds the question and answer to the issue's description under `## Decisions`.
 2. Gives the issue a fresh set of [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
-3. Starts a fresh run from a new clone ahead of other issues, if the issue still matches the trigger and once [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
+3. Starts a fresh run from a new clone ahead of other issues and without waiting for the `schedule`, if the issue still matches the trigger and once a [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
 
 ## Reference
 

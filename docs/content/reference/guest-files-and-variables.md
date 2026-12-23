@@ -117,7 +117,7 @@ Once a question is posted, `hl-agentd` closes the tab right away without waiting
 
 ## How answers are read
 
-At each sweep, `hl-agentd` uses the `questionIdentity` token to read the comments posted after an open question. It takes the first one that starts with `/answer`, followed by a space or new line and an answer. The author must be an `OWNER`, `MEMBER` or `COLLABORATOR` of the repository.
+Every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}), and at `hl-agentctl reconcile`, `hl-agentd` uses the `questionIdentity` token to read the comments posted after an open question. It takes the first one that starts with `/answer`, followed by a space or new line and an answer. The author must be an `OWNER`, `MEMBER` or `COLLABORATOR` of the repository.
 
 For a question with three options, where option 2 is `Bake it into the images`:
 
@@ -129,7 +129,7 @@ For a question with three options, where option 2 is `Bake it into the images`:
 
 **The answer goes in the issue's description.** `hl-agentd` adds it under `## Decisions`, above the first collapsed `<details>` section. The question is copied from its comment as it reads at that moment, so edits to the comment count.
 
-**Answers wait while no sweep runs.** A sweep does nothing while the agent is running, and scheduled sweeps also wait while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}).
+**Answers wait while the agent is running.** An agent without a `schedule` only reads them at `hl-agentctl reconcile`. While the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), an answer is recorded, but its run waits.
 
 **An issue holds one open question at most.** `hl-agentd` ignores another question on the issue until the first is answered or withdrawn. Only the agent that asked is paused on that issue.
 
@@ -137,7 +137,7 @@ For a question with three options, where option 2 is `Bake it into the images`:
 
 `hl-agentd` stores open questions in `<stateDir>/questions/questions.json` (with the comment ID, URL, nonce and options) so they survive restarts. `hl-agentd` identifies each question's comment by its stored ID rather than the bot account, because other agents can share the same bot account.
 
-If posting a question comment fails, `hl-agentd` keeps the question and retries at the next sweep while the issue stays paused. Before creating a new comment, it lists comments since the question was created and looks for the hidden nonce marker so a post that succeeded despite an error is not duplicated. After 3 failed posts, the question is dropped and the issue is worked on again.
+If posting a question comment fails, `hl-agentd` keeps the question and retries when it next checks for answers, while the issue stays paused. Before creating a new comment, it lists comments since the question was created and looks for the hidden nonce marker so a post that succeeded despite an error is not duplicated. After 3 failed posts, the question is dropped and the issue is worked on again.
 
 ## `report_findings`
 
@@ -200,7 +200,7 @@ Because the guest can write to `/run/hl-agents/findings` directly without callin
 
 Before filing or updating issues, `hl-agentd` sanitizes `title`, `body` and `path` with the same [sanitizing rules](#sanitizing) as questions.
 
-If the agent never reported, or `findings.json` is refused, `hl-agentd` logs a warning, leaves existing issues untouched and does not record the path audit so a later sweep tries the folder again. The run itself still shows as `succeeded`.
+If the agent never reported, or `findings.json` is refused, `hl-agentd` logs a warning, leaves existing issues untouched and does not record the path audit so a later poll queues the folder again. The run itself still shows as `succeeded`.
 
 ### How findings become issues
 

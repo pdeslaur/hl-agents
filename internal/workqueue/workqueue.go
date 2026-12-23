@@ -27,7 +27,10 @@ type WorkKey struct {
 
 type turn struct {
 	Priority int       `json:"priority"`
+	QueuedAt time.Time `json:"queuedAt"`
 	ReadyAt  time.Time `json:"readyAt"`
+	// undelayed is set when MakeReady was called while the key was processed.
+	undelayed bool
 }
 
 type savedEntry struct {
@@ -70,7 +73,8 @@ func Open(path string) (*Queue, error) {
 	return q, nil
 }
 
-// Enqueue makes key ready now. Keys with a higher priority go first.
+// Enqueue makes key ready now. Of the keys that are ready, those with a higher priority go
+// first, then those that were queued first.
 // A key that's already waiting keeps the higher of both priorities, and one that's
 // being processed gets another turn afterwards. On an error, the queue is unchanged.
 func (q *Queue) Enqueue(key WorkKey, priority int) error {
@@ -78,7 +82,8 @@ func (q *Queue) Enqueue(key WorkKey, priority int) error {
 	defer q.mu.Unlock()
 
 	old, waited := q.waiting[key]
-	addTurn(q.waiting, key, turn{Priority: priority, ReadyAt: time.Now().UTC()})
+	now := time.Now().UTC()
+	addTurn(q.waiting, key, turn{Priority: priority, QueuedAt: now, ReadyAt: now})
 	if err := q.saveLocked(); err != nil {
 		if waited {
 			q.waiting[key] = old
@@ -107,7 +112,7 @@ func (q *Queue) Add(keys []WorkKey) error {
 			continue
 		}
 		// A nanosecond apart, because equally old keys have no order.
-		q.waiting[key] = turn{ReadyAt: now.Add(time.Duration(len(added)))}
+		q.waiting[key] = turn{QueuedAt: now.Add(time.Duration(len(added))), ReadyAt: now}
 		added = append(added, key)
 	}
 	if len(added) == 0 {
@@ -123,19 +128,38 @@ func (q *Queue) Add(keys []WorkKey) error {
 	return nil
 }
 
-type requeueError struct{ delay time.Duration }
+// MakeReady ends the delay of every postponed key, for when the reasons for them may be gone. A key that's being
+// processed isn't delayed either if that postpones it. The next save has the change.
+func (q *Queue) MakeReady() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := time.Now().UTC()
+	for key, t := range q.waiting {
+		if t.ReadyAt.After(now) {
+			t.ReadyAt = now
+			q.waiting[key] = t
+		}
+	}
+	for key, t := range q.processing {
+		t.undelayed = true
+		q.processing[key] = t
+	}
+	q.wake()
+}
 
-func (e *requeueError) Error() string { return fmt.Sprintf("try again after %s", e.delay) }
+type requeueError struct{ at time.Time }
 
-// RequeueAfter returns an error with which processing postpones its key by d.
-// It can be wrapped, to add the reason.
-func RequeueAfter(d time.Duration) error { return &requeueError{delay: d} }
+func (e *requeueError) Error() string { return "try again at " + e.at.UTC().Format(time.RFC3339) }
+
+// RequeueAt returns an error with which processing postpones its key until t. It can be wrapped,
+// to add the reason. Keys that are postponed to exactly the same time keep their order.
+func RequeueAt(t time.Time) error { return &requeueError{at: t} }
 
 // Run processes ready keys, with their priority, until ctx ends, then waits for the
 // calls to process that are still going. It works on up to perAgent keys of each agent at once, or 1 if
 // perAgent is lower. Only one Run may be active at a time.
 //
-// A key is done when process returns nil or any error but RequeueAfter, which is
+// A key is done when process returns nil or any error but RequeueAt, which is
 // only logged. Once ctx has ended, the key is kept whatever process returns, because
 // its work may not be over.
 func (q *Queue) Run(ctx context.Context, perAgent int, process func(ctx context.Context, key WorkKey, priority int) error) {
@@ -202,9 +226,13 @@ func (q *Queue) finish(ctx context.Context, key WorkKey, err error) {
 	switch {
 	case postponed:
 		log.Info("work postponed", "reason", err)
-		t.ReadyAt = time.Now().UTC().Add(requeue.delay)
+		t.ReadyAt = requeue.at.UTC()
+		if t.undelayed {
+			t.ReadyAt, t.undelayed = time.Now().UTC(), false
+		}
 		addTurn(q.waiting, key, t)
 	case ctx.Err() != nil:
+		t.undelayed = false
 		addTurn(q.waiting, key, t)
 	case err != nil:
 		log.Error("work failed", "err", err)
@@ -216,19 +244,22 @@ func (q *Queue) finish(ctx context.Context, key WorkKey, err error) {
 	q.wake()
 }
 
-// addTurn keeps the higher priority and the earlier time of t and a turn that key already has.
+// addTurn keeps the higher priority and the earlier times of t and a turn that key already has.
 func addTurn(turns map[WorkKey]turn, key WorkKey, t turn) {
 	if old, ok := turns[key]; ok {
 		t.Priority = max(t.Priority, old.Priority)
 		if old.ReadyAt.Before(t.ReadyAt) {
 			t.ReadyAt = old.ReadyAt
 		}
+		if old.QueuedAt.Before(t.QueuedAt) {
+			t.QueuedAt = old.QueuedAt
+		}
 	}
 	turns[key] = t
 }
 
 func goesBefore(a, b turn) bool {
-	return cmp.Or(cmp.Compare(b.Priority, a.Priority), a.ReadyAt.Compare(b.ReadyAt)) < 0
+	return cmp.Or(cmp.Compare(b.Priority, a.Priority), a.QueuedAt.Compare(b.QueuedAt)) < 0
 }
 
 func (q *Queue) wake() {

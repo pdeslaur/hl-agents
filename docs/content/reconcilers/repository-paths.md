@@ -51,17 +51,17 @@ agents: "code-audit": {
 
 **Patterns match folders, not files.** Each entry in `paths` is an exact folder, such as `"internal/dispatcher"` or `"."` for the repository root, or a pattern such as `"internal/*"`. `*` doesn't cross `/`.
 
-**Never-audited folders go first, then the one audited longest ago.** `hl-agentd` compares folders [across all of the agent's `repos`]({{< relref "/reference/triggers#which-folder-goes-first" >}}), so a busy repository doesn't hold up the rest.
+**Folders that changed are [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}), and the one that was queued first goes first.** In each repository, a poll queues never-audited folders first, then the one audited longest ago.
 
 ## What it skips
 
 - **Unchanged folders.** Only a change to the folder's content since its last completed audit counts, not a new `prompt` or `model`. Unchanged folders never boot a microVM.
 - **Folders out of attempts.** [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) counts per repository and folder.
-- **Repositories that can't be read.** `hl-agentd` checks the others, but a file tree that GitHub truncates [fails the whole sweep]({{< relref "/reference/triggers#which-folder-goes-first" >}}).
+- **Repositories that can't be read.** These include one whose file tree GitHub truncates. `hl-agentd` checks the others.
 
 ## After the run
 
-**An audit is complete once the run succeeds and its findings are filed.** Without `issuesIdentity`, nothing is filed and success is enough. If the run or the filing fails, a later sweep tries the folder again. The same goes for an audit that [never reports]({{< relref "/reference/guest-files-and-variables#host-side-checks-of-findings" >}}), which is not the same as reporting no findings.
+**An audit is complete once the run succeeds and its findings are filed.** Without `issuesIdentity`, nothing is filed and success is enough. If the run or the filing fails, a later poll queues the folder again. The same goes for an audit that [never reports]({{< relref "/reference/guest-files-and-variables#host-side-checks-of-findings" >}}), which is not the same as reporting no findings.
 
 **Findings become GitHub issues, matched by `id`.** `hl-agentd` closes issues that the audit no longer reports, updates those that changed and opens the rest, up to `issues.maxOpenIssues` per folder (default `5`). Findings over the limit aren't filed. See [How findings become issues]({{< relref "/reference/guest-files-and-variables#how-findings-become-issues" >}}) for each step and the labels.
 

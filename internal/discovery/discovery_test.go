@@ -200,7 +200,7 @@ func TestUnchangedListsAreOfferedAgain(t *testing.T) {
 func TestPollKeepsDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := start(t, exampleApp(t), map[string]fleet.Agent{"fixer": issuesAgent("agent", "example/app")},
-			func(workqueue.WorkKey) error { return workqueue.RequeueAfter(10*interval + interval/2) })
+			func(workqueue.WorkKey) error { return workqueue.RequeueAt(time.Now().Add(10*interval + interval/2)) })
 		f.checkStarted("fixer example/app/issue-7")
 		time.Sleep(10 * interval)
 		f.checkStarted()

@@ -20,6 +20,8 @@ type agentPace struct {
 	since time.Time
 	// usageRefused is when the usageLimit last refused a run.
 	usageRefused time.Time
+	// followedUp is when the agent's trigger last did its FollowUp.
+	followedUp time.Time
 	// lookups has when each item was last looked up, by its key.
 	lookups map[string]time.Time
 }
@@ -31,6 +33,8 @@ type pacing struct {
 	routineAt time.Time
 	// usageAt is when to check the usageLimit again.
 	usageAt time.Time
+	// followedUp is when the agent's trigger last did its FollowUp.
+	followedUp time.Time
 }
 
 // update makes intervals, by agent, the only schedules. An agent whose interval
@@ -62,7 +66,12 @@ func (p *pace) of(agent, key string) (pacing, bool) {
 	if at := a.lookups[key]; at.After(last) {
 		last = at
 	}
-	return pacing{interval: a.interval, routineAt: last.Add(a.interval), usageAt: a.usageRefused.Add(a.interval)}, true
+	return pacing{
+		interval:   a.interval,
+		routineAt:  last.Add(a.interval),
+		usageAt:    a.usageRefused.Add(a.interval),
+		followedUp: a.followedUp,
+	}, true
 }
 
 func (p *pace) routineRunEnded(agent string, now time.Time) {
@@ -71,6 +80,10 @@ func (p *pace) routineRunEnded(agent string, now time.Time) {
 
 func (p *pace) usageRefused(agent string, now time.Time) {
 	p.change(agent, func(a *agentPace) { a.usageRefused = now })
+}
+
+func (p *pace) followedUp(agent string, now time.Time) {
+	p.change(agent, func(a *agentPace) { a.followedUp = now })
 }
 
 func (p *pace) lookedUp(agent, key string, now time.Time) {

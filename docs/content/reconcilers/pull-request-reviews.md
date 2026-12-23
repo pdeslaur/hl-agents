@@ -71,7 +71,7 @@ agents: {
 
 ## What it picks
 
-**The oldest matching pull request goes first**, in the first of `repos` that has one. Its latest commit must have passed CI, have no merge conflicts and have no review yet. See [Which commit is reviewed]({{< relref "/reference/triggers#which-commit-is-reviewed" >}}) for the exact rules.
+**The matching pull request that was queued first goes first.** Those found by the same poll are [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) oldest first. Its latest commit must have passed CI, have no merge conflicts and have no review yet. See [Which commit is reviewed]({{< relref "/reference/triggers#which-commit-is-reviewed" >}}) for the exact rules.
 
 **Each commit is reviewed once.** After a push, the latest commit gets its own review when its CI passes.
 

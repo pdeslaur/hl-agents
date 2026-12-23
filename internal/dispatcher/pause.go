@@ -60,11 +60,14 @@ func (p *pauses) fail(agent, reason string, now time.Time) Pause {
 	return pause
 }
 
-// clear ends agent's pause and forgets its failures.
-func (p *pauses) clear(agent string) {
+// clear ends agent's pause and forgets its failures. It reports whether there
+// were any.
+func (p *pauses) clear(agent string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	_, ok := p.byAgent[agent]
 	delete(p.byAgent, agent)
+	return ok
 }
 
 // current returns agent's pause, if it isn't over at now.

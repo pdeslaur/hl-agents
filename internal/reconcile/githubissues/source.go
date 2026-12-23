@@ -85,13 +85,21 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 	}
 	if len(answered) > 0 {
 		item, err := s.next(ctx, repos, tokenFor, func(repo, label string) bool {
-			return !answered[repo+" "+label] || skipOpen(repo, label)
+			return !slices.Contains(answered, reconcile.ItemKey(repo, label)) || skipOpen(repo, label)
 		})
 		if item != nil || err != nil {
 			return item, err
 		}
 	}
 	return s.next(ctx, repos, tokenFor, skipOpen)
+}
+
+// FollowUp implements reconcile.FollowUp. It records the answers to the agent's questions, and returns their issues.
+func (s *Source) FollowUp(ctx context.Context) []string {
+	if s.questions == nil {
+		return nil
+	}
+	return s.questions.sweep(ctx, s.agentName, s.agent)
 }
 
 func (s *Source) next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {

@@ -1,0 +1,98 @@
+package githubreviews
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
+)
+
+const key7 = "o/r/pr-7-111111111111"
+
+func resolve(t *testing.T, rs *Reviews, trigger fleet.GitHubReviewsTrigger, key string) (*reconcile.WorkItem, error) {
+	t.Helper()
+	agent := reviewAgent()
+	agent.Trigger.GitHubReviews = &trigger
+	src, err := rs.Source("reviewer", agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src.Resolver([]string{"o/r"}, nil).Resolve(t.Context(), key)
+}
+
+func TestResolve(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(*githubtest.Issue)
+		want   bool
+	}{
+		"ready":        {func(*githubtest.Issue) {}, true},
+		"closed":       {func(pr *githubtest.Issue) { pr.State, pr.ClosedAt = "closed", time.Now() }, false},
+		"newer commit": {func(pr *githubtest.Issue) { pr.HeadSHA = sha2 }, false},
+		"conflict":     {func(pr *githubtest.Issue) { pr.Mergeable, pr.MergeableState = new(false), "dirty" }, false},
+		"assigned":     {func(pr *githubtest.Issue) { pr.Assignees = []string{"alice"} }, false},
+		"from a fork":  {func(pr *githubtest.Issue) { pr.HeadRepo = "evil/r" }, false},
+		"already reviewed": {func(pr *githubtest.Issue) {
+			pr.CheckRuns = []githubtest.CheckRun{run(githubtest.CheckApp, reviewName, StatusCompleted, ConclusionSuccess)}
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rs, gh := newReviews(t)
+			changePR(gh, tt.change)
+			item, err := resolve(t, rs, fleet.GitHubReviewsTrigger{}, key7)
+			if err != nil {
+				t.Fatalf("Resolve() error = %v", err)
+			}
+			if got := item != nil && item.Label == "pr-7-111111111111" && item.PR.HeadSHA == sha1 && item.Hooks != nil; got != tt.want {
+				t.Errorf("Resolve() = %+v, want the review of #7: %t", item, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolvePublishesSkippedCheck(t *testing.T) {
+	rs, gh := newReviews(t)
+	changePR(gh, func(pr *githubtest.Issue) { pr.Labels = []string{"skip-review"} })
+	for range 2 {
+		if item, err := resolve(t, rs, excludeSkipReview(), key7); item != nil || err != nil {
+			t.Fatalf("Resolve() = %+v, %v, want nothing", item, err)
+		}
+		wantConclusion(t, gh, ConclusionSkipped, `"skip-review"`)
+	}
+}
+
+func TestResolveErrors(t *testing.T) {
+	rs, gh := newReviews(t)
+	for _, key := range []string{"o/r/pr-7", "o/r/issue-7", "o/r/path-7-111111111111", "o/r/x"} {
+		if _, err := resolve(t, rs, fleet.GitHubReviewsTrigger{}, key); !errors.Is(err, reconcile.ErrNotAKey) {
+			t.Errorf("Resolve(%s) error = %v, want ErrNotAKey", key, err)
+		}
+	}
+	gh.Fail(githubtest.Failure{Method: http.MethodGet, Path: "/repos/o/r/pulls/7", Times: 1})
+	if _, err := resolve(t, rs, fleet.GitHubReviewsTrigger{}, key7); err == nil || errors.Is(err, reconcile.ErrNotAKey) {
+		t.Errorf("Resolve() error = %v while GitHub fails, want one to try again after", err)
+	}
+}
+
+func TestFollowUpPublishesResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rs, gh := newReviews(t)
+		hooks, dir := startReview(t, rs)
+		writeReview(t, dir, passingFile)
+		afterInOutage(t, gh, hooks, succeededRun(), 0)
+		src, err := rs.Source("reviewer", reviewAgent())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keys := src.FollowUp(t.Context()); len(keys) != 0 {
+			t.Errorf("FollowUp() = %q, want no items", keys)
+		}
+		if check := onlyCheck(t, gh); check.Conclusion != ConclusionSuccess {
+			t.Errorf("check = %+v, want %s", check, ConclusionSuccess)
+		}
+	})
+}

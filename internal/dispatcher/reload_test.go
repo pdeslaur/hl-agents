@@ -107,6 +107,12 @@ func (s *blockingSource) Next(ctx context.Context, _ []string, _ reconcile.Token
 	}
 }
 
+func (s *blockingSource) Resolver([]string, reconcile.TokenFunc) reconcile.Resolver { return s }
+
+func (s *blockingSource) Resolve(ctx context.Context, _ string) (*reconcile.WorkItem, error) {
+	return s.Next(ctx, nil, nil, nil)
+}
+
 func (s *blockingSource) stats() (calls, maxConcurrent int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -309,67 +315,41 @@ func TestSchedulerShutdownCancelsRunningScheduledRun(t *testing.T) {
 	})
 }
 
-func TestUpdateAgentsNoConcurrentSweepDuringTriggerPoll(t *testing.T) {
+func TestUpdateAgentsNoConcurrentLookupsOfQueuedWork(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-
+		f := newQueueFixture(t, nil)
 		bs := &blockingSource{
 			entered: make(chan context.Context, 8),
 			release: make(chan struct{}),
 		}
-		agent := testAgent()
-		agent.CLIs[0].Image = "ghcr.io/example/agent:v1"
-		agent.Schedule = "10m"
-		agent.Prompt = "do work"
-		agent.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}}
-		srv := newTestServer(t, t.TempDir(), "a", agent)
-		srv.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil }
-		srv.StartScheduler(ctx)
-
-		time.Sleep(10 * time.Minute)
-		synctest.Wait()
-		var pollCtx context.Context
+		f.SourceFor = func(*fleet.Trigger) (reconcile.Source, error) { return bs, nil }
+		f.found(1, 2)
+		f.start()
+		f.waitUntil(time.Hour)
+		var lookupCtx context.Context
 		select {
-		case pollCtx = <-bs.entered:
+		case lookupCtx = <-bs.entered:
 		default:
-			t.Fatal("first trigger poll never started")
+			t.Fatal("first lookup never started")
 		}
 
-		// Change schedule while the first sweep is still polling its trigger.
-		srv.UpdateAgents(ctx, map[string]fleet.Agent{
-			"a": {
-				CLIs:          []fleet.CLI{{Image: "ghcr.io/example/agent:v2"}},
-				TTL:           "10m",
-				DailyCap:      10,
-				DailyAttempts: 2,
-				Schedule:      "5m",
-				Prompt:        "do work",
-				Trigger:       &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "ready"}},
-			},
-		})
+		// Change schedule while the first lookup is still going.
+		changed := f.agent
+		changed.Schedule = "5m"
+		f.UpdateAgents(t.Context(), map[string]fleet.Agent{"worker": changed})
 
-		time.Sleep(30 * time.Minute)
-		synctest.Wait()
-		if err := pollCtx.Err(); err != nil {
-			t.Fatalf("trigger poll context was cancelled after UpdateAgents: %v", err)
+		f.waitUntil(90 * time.Minute)
+		if err := lookupCtx.Err(); err != nil {
+			t.Fatalf("lookup context was cancelled after UpdateAgents: %v", err)
 		}
 		if calls, maxC := bs.stats(); calls != 1 || maxC != 1 {
-			t.Fatalf("while poll blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
+			t.Fatalf("while lookup blocked: calls=%d maxConcurrent=%d, want 1 and 1", calls, maxC)
 		}
 
 		close(bs.release)
-		time.Sleep(5 * time.Minute)
-		synctest.Wait()
-		select {
-		case <-bs.entered:
-		default:
-			t.Fatal("next trigger poll never started under new schedule")
-		}
-		cancel()
-
-		if _, maxC := bs.stats(); maxC != 1 {
-			t.Fatalf("maxConcurrent trigger polls = %d, want 1", maxC)
+		f.waitUntil(95 * time.Minute)
+		if calls, maxC := bs.stats(); calls != 2 || maxC != 1 {
+			t.Fatalf("after the lookup: calls=%d maxConcurrent=%d, want 2 and 1", calls, maxC)
 		}
 	})
 }

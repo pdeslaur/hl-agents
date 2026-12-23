@@ -199,8 +199,9 @@ import "github.com/pdeslaur/hl/schema"
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.
 	allowHosts?: [...string]
 	schedule?: string
-	// Optional work source polled by the scheduler. When set, hl-agentd only
-	// consumes quota and boots a microVM when the trigger yields actionable work.
+	// Optional work source. When set, schedule is the least time between runs on
+	// the work that hl-agentd found and queued, and hl-agentd only consumes
+	// quota and boots a microVM when the trigger yields actionable work.
 	trigger?: #Trigger
 	// Go text/template prompt appended to command on reconciled runs (put "-p"
 	// at the end of command for headless print mode, or omit it for interactive

@@ -20,7 +20,31 @@ sudo journalctl _UID=3000 _SYSTEMD_USER_UNIT=hl-agentd.service -n 100
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 ```
 
+## Agents with a trigger
+
+An agent with a [`trigger`]({{< relref "/reference/triggers#trigger" >}}) and a `schedule` [works on a queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}). When it can't start on an item yet, `hl-agentd` logs `work postponed` with a `reason` that ends with when it tries again:
+
+| `reason` starts with | Why | What to do |
+|---|---|---|
+| `schedule isn't due` | Less than one `schedule` passed since the last scheduled run, since `hl-agentd` started, or since it last looked at this item. | Wait, or start now with `hl-agentctl reconcile`. |
+| `agent already running` | Another run of the agent is in progress, including one started by hand. | Wait for it to finish, or [stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}). |
+| `agent paused` | Earlier runs failed before the agent started; the rest of `reason` has the last error. | Fix the setup, then run `hl-agentctl reconcile` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}). |
+| `daily quota exceeded` | The agent used its [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). | Wait until midnight UTC, or raise `dailyCap`. |
+| `usage limit reached` | Every model subscription that the agent can use reached its [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). | Wait for a plan's window to reset, or raise `maxPercent`. |
+| Anything else | The item couldn't be read or its run couldn't be prepared, such as for a token that can't be minted or a `prompt` that doesn't render. | Fix what `reason` says, and test with `hl-agentctl reconcile`. |
+
+These say why an item isn't queued at all:
+
+| You see | Why | What to do |
+|---|---|---|
+| `not looking for work: the agent has a trigger, but the fleet has no sources.github.observerIdentity` | The agent was [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}) to a fleet that can't poll. | Set [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}) on the fleet and apply the host. |
+| `not looking for work: can't use the agent's trigger` | A setting that the trigger needs is missing or wrong. | Read `err` in the log and fix the setting. |
+| `poll repository failed` | GitHub or the token of `observerIdentity` failed for one repository. Others are still polled. | Read `err`, and check the [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}). |
+| `dropping queued work: nothing to do` | GitHub shows that the item needs no work, or not yet. | See [Work items passed over](#work-items-passed-over). |
+
 ## Scheduled runs and sweeps
+
+These are for agents without a `trigger`, and for `hl-agentctl reconcile`:
 
 | You see | Why | What to do |
 |---|---|---|
@@ -28,8 +52,8 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 | `skipping scheduled run: agent paused` | Earlier runs failed before the agent started; `reason` has the last error. | Fix the setup (such as [GitHub token minting]({{< relref "/guides/configure-agents/let-an-agent-push#if-minting-fails" >}})), then run `hl-agentctl reconcile` or `hl-agentctl run` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), or wait until `until`. |
 | `skipping scheduled run: daily quota reached` (or `daily quota exceeded`) | The agent used its [`dailyCap`]({{< relref "/learn/what-limits-a-run#daily-cap" >}}). | Wait until midnight UTC, or raise `dailyCap`. |
 | `skipping scheduled run` with `reason` starting with `usage limit reached` | Every model subscription that the agent can use reached its [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). | Wait for a plan's window to reset, or raise `maxPercent`. |
-| `scheduled sweep found no actionable work` (or `no actionable work`) | Nothing matched `trigger`, the agent is already running, or one repository failed while another succeeded. | Check the log for `mint token failed`, `poll failed`, `get repo failed` or `list tree failed` warnings, and check the work item table below. |
-| `scheduled run failed` | The sweep returned an error, such as every repository failing (`all repositories failed`), `trigger` set without `prompt`, a `prompt` template that doesn't render, or a setting that `hl check` refuses. | Read `err` in the log, fix the token, template or setting, and test with `hl-agentctl reconcile`. |
+| `no actionable work` | Nothing matched `trigger`, the agent is already running, or one repository failed while another succeeded. | Check the log for `mint token failed`, `poll failed`, `get repo failed` or `list tree failed` warnings, and check the work item table below. |
+| `scheduled run failed` | The run couldn't be prepared, such as for a `prompt` template that doesn't render or a setting that `hl check` refuses. | Read `err` in the log, fix the template or setting, and test with `hl-agentctl reconcile`. |
 | `ignoring invalid agent schedule` | [`schedule`]({{< relref "/reference/agent#agent" >}}) isn't a positive Go duration, so the agent never runs on its own. | Set a valid duration such as `"15m"` or `"6h"` and re-apply. |
 | `not running agent: can't read its settings, apply it again` | A setting in the agent's file has a type that `hl-agentd` doesn't expect, such as when only one of them was updated. Other agents keep running. | Run `hl agent apply`, or `hl host apply` for an agent in the fleet's `agents`. If the message comes back, run `hl host apply` to update `hl-agentd`. |
 | `not running agent: its config is outdated, apply it again` | The agent's config on the host has no entry in [`clis`]({{< relref "/reference/agent#agent" >}}), because an older `hl` wrote it. `hl-agentctl` doesn't list the agent. | Apply it again, with `hl agent apply` or `hl host apply`. |
@@ -41,11 +65,11 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 
 | You see | Why | What to do |
 |---|---|---|
-| `skipping work item: daily attempts used` | The item reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) for the UTC day. | Wait until midnight UTC, answer a question on the issue, or raise `dailyAttempts`. |
+| `skipping work item: daily attempts used`, also as a `reason` without the prefix | The item reached [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) for the UTC day. | Wait until midnight UTC, answer a question on the issue, or raise `dailyAttempts`. |
 | `skipping work item: question open` | The issue has an unanswered [question]({{< relref "/reconcilers/questions-and-answers" >}}). | Reply to the comment on GitHub with `/answer`. |
 | `skipping work item: an interrupted run may still be working on it` | A [restart]({{< relref "/reference/agent#after-a-restart" >}}) interrupted a run on the item, and `hl-agentd` couldn't pick it up or clean up after it. | Read `err` in `clean up after run failed` or `can't tell if run is still going`. If the log says `not cleaning up interrupted runs`, fix or delete the saved run it names in `/var/lib/hl-agents/state/runs/`, then restart `hl-agentd`. |
 | `githubIssues trigger: skipping issue with merged agent PR` | A pull request from `agent/issue-<n>` is already merged. | Close the issue or remove its label. |
-| No log entry (GitHub issues) | Filters didn't match, an open `agent/issue-<n>` pull request exists, the issue has open blockers or sub-issues, or it is past the 2,000-item limit. | Check [What it skips]({{< relref "/reconcilers/github-issues#what-it-skips" >}}) on GitHub issues. |
+| No log entry (GitHub issues) | Filters didn't match, an open `agent/issue-<n>` pull request exists, or the issue has open blockers or sub-issues. | Check [What it skips]({{< relref "/reconcilers/github-issues#what-it-skips" >}}) on GitHub issues. |
 | No log entry (GitHub pull requests) | Filters didn't match, it is from a fork, it is assigned, it reached `maxCommits`, CI is pending, mergeability is unknown or there are no findings. | Check [What it skips]({{< relref "/reconcilers/github-pull-requests#what-it-skips" >}}) on GitHub pull requests. |
 | No log entry (pull request reviews) | Filters didn't match, it is from a fork, it is assigned, it has a conflict, another check failed or isn't done, or the commit already has a completed review. | Check [Which commit is reviewed]({{< relref "/reference/triggers#which-commit-is-reviewed" >}}). |
 | No log entry (Repository paths) | The folder hasn't changed since its last completed audit. | Check [What it skips]({{< relref "/reconcilers/repository-paths#what-it-skips" >}}) on Repository paths. |
