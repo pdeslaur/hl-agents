@@ -1,0 +1,226 @@
+// Package workqueue keeps work that agents can't start yet, saved to disk.
+package workqueue
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/chainguard-dev/clog"
+
+	"github.com/pdeslaur/hl-agents/internal/statefile"
+)
+
+// WorkKey names one item for one agent to work on. Only its Source knows what Key means.
+type WorkKey struct {
+	Agent  string `json:"agent"`
+	Source string `json:"source"`
+	Key    string `json:"key"`
+}
+
+type turn struct {
+	Priority int       `json:"priority"`
+	ReadyAt  time.Time `json:"readyAt"`
+}
+
+type savedEntry struct {
+	WorkKey
+	turn
+}
+
+// Queue holds at most one waiting entry per WorkKey, in a JSON file.
+type Queue struct {
+	mu   sync.Mutex
+	path string
+	// A key that was found again while it's processed is in both maps.
+	waiting    map[WorkKey]turn
+	processing map[WorkKey]turn
+	changed    chan struct{}
+}
+
+// Open loads the Queue saved at path, or starts an empty one.
+func Open(path string) (*Queue, error) {
+	q := &Queue{
+		path:       path,
+		waiting:    map[WorkKey]turn{},
+		processing: map[WorkKey]turn{},
+		changed:    make(chan struct{}, 1),
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return q, nil
+		}
+		return nil, fmt.Errorf("read workqueue file %s: %w", path, err)
+	}
+	var saved []savedEntry
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return nil, fmt.Errorf("parse workqueue file %s: %w", path, err)
+	}
+	for _, e := range saved {
+		addTurn(q.waiting, e.WorkKey, e.turn)
+	}
+	return q, nil
+}
+
+// Enqueue makes key ready now. Keys with a higher priority go first.
+// A key that's already waiting keeps the higher of both priorities, and one that's
+// being processed gets another turn afterwards. On an error, the queue is unchanged.
+func (q *Queue) Enqueue(key WorkKey, priority int) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	old, waited := q.waiting[key]
+	addTurn(q.waiting, key, turn{Priority: priority, ReadyAt: time.Now().UTC()})
+	if err := q.saveLocked(); err != nil {
+		if waited {
+			q.waiting[key] = old
+		} else {
+			delete(q.waiting, key)
+		}
+		return err
+	}
+	q.wake()
+	return nil
+}
+
+type requeueError struct{ delay time.Duration }
+
+func (e *requeueError) Error() string { return fmt.Sprintf("try again after %s", e.delay) }
+
+// RequeueAfter returns an error with which processing postpones its key by d.
+// It can be wrapped, to add the reason.
+func RequeueAfter(d time.Duration) error { return &requeueError{delay: d} }
+
+// Run processes ready keys until ctx ends, then waits for the calls to process that
+// are still going. It works on up to perAgent keys of each agent at once, or 1 if
+// perAgent is lower. Only one Run may be active at a time.
+//
+// A key is done when process returns nil or any error but RequeueAfter, which is
+// only logged. Once ctx has ended, the key is kept whatever process returns, because
+// its work may not be over.
+func (q *Queue) Run(ctx context.Context, perAgent int, process func(context.Context, WorkKey) error) {
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	for ctx.Err() == nil {
+		key, readyAt, ok := q.next(max(perAgent, 1))
+		if ok {
+			workers.Go(func() { q.finish(ctx, key, process(ctx, key)) })
+			continue
+		}
+		var ready <-chan time.Time
+		if !readyAt.IsZero() {
+			ready = time.After(time.Until(readyAt))
+		}
+		select {
+		case <-ctx.Done():
+		case <-q.changed:
+		case <-ready:
+		}
+	}
+}
+
+// next takes the key to process now. Without one, it returns when the first
+// postponed key is ready, or zero if there's none.
+func (q *Queue) next(perAgent int) (key WorkKey, readyAt time.Time, ok bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	busy := map[string]int{}
+	for k := range q.processing {
+		busy[k.Agent]++
+	}
+	now := time.Now()
+	for k, t := range q.waiting {
+		if _, processing := q.processing[k]; processing || busy[k.Agent] >= perAgent {
+			continue
+		}
+		if t.ReadyAt.After(now) {
+			if readyAt.IsZero() || t.ReadyAt.Before(readyAt) {
+				readyAt = t.ReadyAt
+			}
+			continue
+		}
+		if !ok || goesBefore(t, q.waiting[key]) {
+			key, ok = k, true
+		}
+	}
+	if ok {
+		q.processing[key] = q.waiting[key]
+		delete(q.waiting, key)
+	}
+	return key, readyAt, ok
+}
+
+func (q *Queue) finish(ctx context.Context, key WorkKey, err error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	log := clog.FromContext(ctx).With("agent", key.Agent, "source", key.Source, "key", key.Key)
+	t := q.processing[key]
+	delete(q.processing, key)
+	requeue, postponed := errors.AsType[*requeueError](err)
+	switch {
+	case postponed:
+		log.Info("work postponed", "reason", err)
+		t.ReadyAt = time.Now().UTC().Add(requeue.delay)
+		addTurn(q.waiting, key, t)
+	case ctx.Err() != nil:
+		addTurn(q.waiting, key, t)
+	case err != nil:
+		log.Error("work failed", "err", err)
+	}
+	// The file still has the key, so a restart repeats work rather than losing it.
+	if err := q.saveLocked(); err != nil {
+		log.Error("save finished work failed", "err", err)
+	}
+	q.wake()
+}
+
+// addTurn keeps the higher priority and the earlier time of t and a turn that key already has.
+func addTurn(turns map[WorkKey]turn, key WorkKey, t turn) {
+	if old, ok := turns[key]; ok {
+		t.Priority = max(t.Priority, old.Priority)
+		if old.ReadyAt.Before(t.ReadyAt) {
+			t.ReadyAt = old.ReadyAt
+		}
+	}
+	turns[key] = t
+}
+
+func goesBefore(a, b turn) bool {
+	return cmp.Or(cmp.Compare(b.Priority, a.Priority), a.ReadyAt.Compare(b.ReadyAt)) < 0
+}
+
+func (q *Queue) wake() {
+	select {
+	case q.changed <- struct{}{}:
+	default:
+	}
+}
+
+// saveLocked saves keys that are processed as waiting, so that a crash doesn't lose them.
+func (q *Queue) saveLocked() error {
+	turns := maps.Clone(q.waiting)
+	for key, t := range q.processing {
+		addTurn(turns, key, t)
+	}
+	saved := make([]savedEntry, 0, len(turns))
+	for key, t := range turns {
+		saved = append(saved, savedEntry{key, t})
+	}
+	slices.SortFunc(saved, func(a, b savedEntry) int {
+		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Source, b.Source), cmp.Compare(a.Key, b.Key))
+	})
+	if err := statefile.WriteJSON(q.path, saved, 0o750, 0o640); err != nil {
+		return fmt.Errorf("save workqueue file: %w", err)
+	}
+	return nil
+}
