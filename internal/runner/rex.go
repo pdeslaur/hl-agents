@@ -160,7 +160,7 @@ type RexKrunRunner struct {
 	// defaultPoll when zero.
 	Poll time.Duration
 
-	// groups is held while a tab of a group opens or closes.
+	// groups is held while a tab or session of a group opens or closes.
 	groups sync.Mutex
 }
 

@@ -44,8 +44,10 @@ type Issue struct {
 	Body        string
 	State       string
 	StateReason string
-	Author      string
-	Labels      []string
+	// ClosedAt is zero for an open issue. Requests that close or reopen one change it.
+	ClosedAt time.Time
+	Author   string
+	Labels   []string
 	// SubIssues counts all sub-issues, and CompletedSubIssues the closed ones.
 	SubIssues          int
 	CompletedSubIssues int
@@ -597,6 +599,11 @@ func (g *GitHub) updateIssue(w http.ResponseWriter, r *http.Request) {
 		issue.Body = *in.Body
 	}
 	if in.State != nil {
+		if *in.State != "closed" {
+			issue.ClosedAt = time.Time{}
+		} else if issue.State != "closed" {
+			issue.ClosedAt = now()
+		}
 		issue.State = *in.State
 	}
 	if in.StateReason != nil {
@@ -782,6 +789,9 @@ func (g *GitHub) issueJSON(issue *Issue) object {
 		"sub_issues_summary":         object{"total": issue.SubIssues, "completed": issue.CompletedSubIssues},
 		"issue_dependencies_summary": object{"blocked_by": issue.OpenBlockers, "total_blocked_by": issue.Blockers},
 	}
+	if !issue.ClosedAt.IsZero() {
+		out["closed_at"] = issue.ClosedAt
+	}
 	if issue.StateReason != "" {
 		out["state_reason"] = issue.StateReason
 	}
@@ -821,6 +831,9 @@ func (g *GitHub) pullRequestJSON(pr *Issue) object {
 		"base":       object{"ref": defaultBranch, "repo": object{"full_name": g.repo}},
 		"updated_at": pr.UpdatedAt,
 		"merged_at":  nil,
+	}
+	if !pr.ClosedAt.IsZero() {
+		out["closed_at"] = pr.ClosedAt
 	}
 	if !pr.MergedAt.IsZero() {
 		out["merged_at"] = pr.MergedAt

@@ -116,6 +116,9 @@ func main() {
 		RemoveContainer: rexRunner.RemoveContainer,
 		Containers:      rexRunner.Containers,
 
+		OpenGroups: rexRunner.OpenGroups,
+		CloseGroup: rexRunner.CloseGroup,
+
 		Quotas: qs,
 		Worktrees: &worktree.Manager{
 			Root:   cfg.WorkDir,
@@ -130,6 +133,7 @@ func main() {
 	// Before anything can start a run.
 	srv.RestoreRuns(ctx)
 	srv.StartRunCheck(ctx)
+	srv.StartGroupCloser(ctx)
 	srv.StartScheduler(ctx)
 	srv.StartTranscriptPruner(ctx)
 	go watchConfig(ctx, env.FleetConfig, srv)

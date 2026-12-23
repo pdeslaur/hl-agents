@@ -12,6 +12,8 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,6 +144,11 @@ type Server struct {
 	// after a restart without them.
 	SessionAlive func(ctx context.Context, id string, opened time.Time) (bool, error)
 	WaitRun      func(ctx context.Context, tab runner.Tab, req runner.RunRequest) (runner.RunResult, error)
+	// OpenGroups returns the keys of the groups whose session is open, and
+	// CloseGroup closes a group's session unless idle returns false. Shared
+	// sessions stay open without them.
+	OpenGroups func(ctx context.Context) ([]string, error)
+	CloseGroup func(ctx context.Context, key string, idle func() bool) (closed bool, err error)
 	// triggerPoll is how often a trigger looks at a run that's going, the
 	// trigger's own default when zero.
 	triggerPoll time.Duration
@@ -174,6 +181,9 @@ type Server struct {
 
 	// groupsMu is held while a group's list of runs is changed on disk.
 	groupsMu sync.Mutex
+	// closeWarned has the keys of the groups whose last check failed, so that
+	// it's logged once. Only closeGroups uses it.
+	closeWarned map[string]bool
 }
 
 type schedulerEntry struct {
@@ -586,6 +596,18 @@ func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
 	}
 	g.Key, g.Name = item.Repo+suffix, path.Base(item.Repo)+suffix
 	return g
+}
+
+// groupItem returns the repository and the issue or pull request in a key that
+// sessionGroup made. Both numbers are zero for audits.
+func groupItem(key string) (repo string, issue, pullRequest int) {
+	repo, item, _ := strings.Cut(key, " ")
+	if n, ok := strings.CutPrefix(item, "#"); ok {
+		issue, _ = strconv.Atoi(n)
+	} else if n, ok := strings.CutPrefix(item, "PR #"); ok {
+		pullRequest, _ = strconv.Atoi(n)
+	}
+	return repo, issue, pullRequest
 }
 
 func writeDispatchError(w http.ResponseWriter, err error) {

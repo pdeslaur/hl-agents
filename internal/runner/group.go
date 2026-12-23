@@ -220,3 +220,45 @@ func (r *RexKrunRunner) TabOpen(ctx context.Context, tab Tab) (bool, error) {
 	}
 	return slices.Contains(windows, tab.WindowID), nil
 }
+
+// OpenGroups returns the keys of the groups whose session is open.
+func (r *RexKrunRunner) OpenGroups(ctx context.Context) ([]string, error) {
+	groups, err := r.readGroups()
+	if err != nil {
+		return nil, err
+	}
+	open, err := r.rex().Sessions(ctx)
+	if err != nil {
+		return nil, rexFailed("ls", err)
+	}
+	var keys []string
+	for key, g := range groups {
+		if slices.Contains(open, g.SessionID) {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
+// CloseGroup closes the session of the group with this key and forgets it, unless idle returns false. closed reports
+// whether it did. No tab of a group can open until it returns, so idle has to be quick and can't open or close one.
+func (r *RexKrunRunner) CloseGroup(ctx context.Context, key string, idle func() bool) (closed bool, _ error) {
+	r.groups.Lock()
+	defer r.groups.Unlock()
+	sessions, err := r.readGroups()
+	if err != nil {
+		return false, err
+	}
+	saved, ok := sessions[key]
+	if !ok || !idle() {
+		return false, nil
+	}
+	if err := r.CloseSession(ctx, saved.SessionID); err != nil {
+		return false, err
+	}
+	delete(sessions, key)
+	if err := statefile.WriteJSON(r.GroupsFile, sessions, 0o700, 0o600); err != nil {
+		clog.FromContext(ctx).Warn("forget closed session failed", "group", key, "session", saved.SessionID, "err", err)
+	}
+	return true, nil
+}

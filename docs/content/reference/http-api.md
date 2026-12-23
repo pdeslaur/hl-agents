@@ -178,11 +178,11 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `pullRequest` | int | The number of the pull request. Left out while [none is known]({{< relref "/reference/hl-agentctl#watch" >}}). |
 | `runs` | list of objects | The [run records](#run-record), oldest first, or `[]` if there are none |
 
-**The list is kept on disk, in `<home>/state/groups/`.** Restarting `hl-agentd` doesn't clear it.
+**The list is kept on disk, in `<home>/state/groups/`.** Restarting `hl-agentd` doesn't clear it. It's deleted when `hl-agentd` [closes the session]({{< relref "/learn/how-a-run-works#session" >}}) of finished work.
 
 | Status | Meaning |
 |---|---|
-| `200` | The runs. An issue that no agent worked on has an empty list. |
+| `200` | The runs. An issue that no agent worked on, or whose list was deleted, has an empty list. |
 | `500` | `hl-agentd` couldn't read the saved list |
 
 ## `POST /runs`

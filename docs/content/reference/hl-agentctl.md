@@ -127,7 +127,7 @@ pr-fixer  16:58    1m10s  running
 
 **A pull request shows up when the run that opened it ends.** `hl-agentd` looks it up by the issue's branch, with the agent's [`stsIdentity`]({{< relref "/reference/agent#agent" >}}). Without one, the pull request shows up when an agent works on it.
 
-**The list is kept when `hl-agentd` restarts.** A run that it can't [pick up]({{< relref "/learn/how-a-run-works#restarts" >}}) becomes `failed`. While `hl-agentd` is down, `watch` keeps the last list on screen and tries again.
+**The list is kept when `hl-agentd` restarts.** A run that it can't [pick up]({{< relref "/learn/how-a-run-works#restarts" >}}) becomes `failed`. While `hl-agentd` is down, `watch` keeps the last list on screen and tries again. The list is deleted when `hl-agentd` [closes the session]({{< relref "/learn/how-a-run-works#session" >}}) of finished work.
 
 **Runs that you start by hand aren't listed.** Use [`runs`](#runs) for those. For each run's transcript folder, see [`GET /groups/{key}`]({{< relref "/reference/http-api#get-groupskey" >}}).
 

@@ -61,7 +61,17 @@ Each run lives in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **s
 
 **A tab closes 2 minutes after its agent finishes, by default.** The tab's output goes with it. Set [`keepOpen`]({{< relref "/reference/agent#agent" >}}) to keep it open for longer, or to `"0s"` to close it right away. A run that reaches its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}) always loses its tab.
 
-**A shared session stays open after its last run**, with its Overview, until you close it. If you closed the Overview, the session closes with its last run's tab. A run with a session to itself takes the session with it.
+**A shared session closes an hour after its work is over**, with its Overview:
+
+| Session for | Closes an hour after |
+|---|---|
+| An issue | The issue is closed |
+| Any other pull request | The pull request is closed or merged |
+| Path audits | The last audit ended |
+
+It can take a few minutes longer. The session stays open while it has a run in progress or a tab that waits for `keepOpen`, and when you reopen the issue in time. It also stays open while `hl-agentd` can't read the issue or pull request on GitHub, which it does as an agent that worked on it. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/read-a-past-run" >}}) are kept.
+
+If you close the session yourself, it stays closed until the next run. If you only closed the Overview, the session closes with its last run's tab. A run with a session to itself takes the session with it.
 
 ### Closing finished sessions
 

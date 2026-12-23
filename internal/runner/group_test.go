@@ -408,3 +408,61 @@ func TestOverviewOpensOnceForRunsTogether(t *testing.T) {
 	wg.Wait()
 	f.check(t, "app #118 Fix login: Overview, worker, worker")
 }
+
+func alwaysIdle() bool { return true }
+
+func TestCloseGroup(t *testing.T) {
+	f := newTabRex()
+	r := overviewRunner(t, f)
+	startRun(t, r, issueGroup("worker")).finish()
+	other := &Group{Key: "example/app audits", Name: "app audits", Tab: "auditor"}
+	startRun(t, r, other).finish()
+
+	if closed, err := r.CloseGroup(t.Context(), "example/app #118", func() bool { return false }); err != nil || closed {
+		t.Errorf("CloseGroup of a group in use = %t, %v, want false", closed, err)
+	}
+	f.check(t, "app #118 Fix login: Overview", "app audits: Overview")
+	if closed, err := r.CloseGroup(t.Context(), "example/app #118", alwaysIdle); err != nil || !closed {
+		t.Errorf("CloseGroup = %t, %v, want true", closed, err)
+	}
+	f.check(t, "app audits: Overview")
+	if keys, err := r.OpenGroups(t.Context()); err != nil || !slices.Equal(keys, []string{other.Key}) {
+		t.Errorf("OpenGroups = %q, %v, want only %q", keys, err, other.Key)
+	}
+	if closed, err := r.CloseGroup(t.Context(), "example/app #118", alwaysIdle); err != nil || closed {
+		t.Errorf("CloseGroup of a closed group = %t, %v, want false", closed, err)
+	}
+}
+
+func TestOpenGroupsLeavesOutClosedSession(t *testing.T) {
+	f := newTabRex()
+	r := overviewRunner(t, f)
+	run := startRun(t, r, issueGroup("worker"))
+	run.finish()
+	if err := r.CloseSession(t.Context(), run.tab.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := r.OpenGroups(t.Context()); err != nil || len(keys) != 0 {
+		t.Errorf("OpenGroups = %q, %v, want none", keys, err)
+	}
+}
+
+func TestRunThatJoinsClosingGroupGetsNewSession(t *testing.T) {
+	f := newTabRex()
+	r := overviewRunner(t, f)
+	first := startRun(t, r, issueGroup("worker"))
+	first.finish()
+
+	joined := make(chan groupRun, 1)
+	closed, err := r.CloseGroup(t.Context(), "example/app #118", func() bool {
+		go func() { joined <- startRun(t, r, issueGroup("fixer")) }()
+		return true
+	})
+	if err != nil || !closed {
+		t.Errorf("CloseGroup = %t, %v, want true", closed, err)
+	}
+	if run := <-joined; run.tab.SessionID == first.tab.SessionID {
+		t.Errorf("session = %s, want a new one", run.tab.SessionID)
+	}
+	f.check(t, "app #118 Fix login: Overview, fixer")
+}
