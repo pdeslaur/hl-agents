@@ -15,6 +15,8 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -31,6 +33,8 @@ type Audits struct {
 	// Auth mints the issuesIdentity tokens. They never leave the host.
 	Auth   githubauth.Minter
 	Client *github.Client
+	// ToolBinary serves the findings tool in the microVM.
+	ToolBinary string
 	// Now is time.Now when nil.
 	Now func() time.Time
 
@@ -130,7 +134,7 @@ func (a *audit) State() any {
 	return auditState{Work: &work, FindingsDir: a.dir}
 }
 
-// Before creates the findings folder and writes prior.json into it, when the agent has an issuesIdentity.
+// Before gives the run the findings tool and its folder, with prior.json in it, when the agent has an issuesIdentity.
 func (a *audit) Before(context.Context) (reconcile.Extras, error) {
 	if a.agent.IssuesIdentity == "" {
 		return reconcile.Extras{}, nil
@@ -141,8 +145,8 @@ func (a *audit) Before(context.Context) (reconcile.Extras, error) {
 	}
 	a.dir = dir
 	return reconcile.Extras{
-		Folders: []reconcile.Folder{{Name: "findings folder", HostPath: dir, GuestPath: FindingsGuestDir}},
-		Env:     map[string]string{FindingsEnvVar: FindingsGuestFile},
+		Folders: []reconcile.Folder{{Name: "findings folder", HostPath: dir, GuestPath: reportfindings.GuestDir}},
+		Tools:   []tool.Tool{reportfindings.Tool},
 	}, nil
 }
 
@@ -205,6 +209,9 @@ func (a *audit) checkReady() error {
 	if a.audits.StateDir == "" {
 		return fmt.Errorf("agent %q sets issuesIdentity %q but the fleet has no state directory", a.agentName, a.agent.IssuesIdentity)
 	}
+	if a.audits.ToolBinary == "" {
+		return fmt.Errorf("agent %q sets issuesIdentity %q but hl-agentd can't find its own binary, which serves the %s tool", a.agentName, a.agent.IssuesIdentity, reportfindings.Name)
+	}
 	return nil
 }
 
@@ -216,7 +223,7 @@ func (a *audit) issuesToken(ctx context.Context) (string, error) {
 	return tok, nil
 }
 
-func (a *audit) listPrior(ctx context.Context) ([]Finding, error) {
+func (a *audit) listPrior(ctx context.Context) ([]reportfindings.Finding, error) {
 	if err := a.checkReady(); err != nil {
 		return nil, err
 	}
@@ -228,7 +235,7 @@ func (a *audit) listPrior(ctx context.Context) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	prior := make([]Finding, 0, len(open))
+	prior := make([]reportfindings.Finding, 0, len(open))
 	for _, of := range open {
 		prior = append(prior, of.Finding)
 	}
@@ -236,12 +243,12 @@ func (a *audit) listPrior(ctx context.Context) ([]Finding, error) {
 }
 
 func (a *audit) fileFindings(ctx context.Context, guestToken string) error {
-	latest, err := ReadFindings(a.dir)
+	latest, err := reportfindings.ReadJSON(a.dir)
 	if err != nil {
 		return err
 	}
 	if latest == nil {
-		return fmt.Errorf("%s was not written", FindingsFileName)
+		return errors.New("the agent reported no list of findings, not even an empty one")
 	}
 	for _, f := range latest {
 		for _, text := range []string{f.Title, f.Body, f.Path} {

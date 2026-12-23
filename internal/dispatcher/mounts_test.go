@@ -11,10 +11,10 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
-	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/skill"
 	"github.com/pdeslaur/hl-agents/internal/usage"
@@ -107,6 +107,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 	full := testAgent()
 	full.CLIs[0].OAuth = &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/claude.json", GuestPath: "/root/.claude/.credentials.json"}
 	full.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 80}
+	full.STSIdentity = "runner"
 	full.QuestionIdentity = "asker"
 	full.Trigger = &fleet.Trigger{GitHubIssues: &fleet.GitHubIssuesTrigger{Label: "agent"}}
 	full.Prompt = "Work"
@@ -162,7 +163,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		"/var/lib/hl-agents/oauth/claude.json:/root/.claude/.credentials.json:ro,z",
 		":" + usage.GuestDir + ":z",
 		":" + askquestion.GuestDir + ":Z",
-		":" + githubpaths.FindingsGuestDir + ":Z",
+		":" + reportfindings.GuestDir + ":Z",
 		"/opt/hl-agents/bin/hl-agentd:" + tool.Binary + ":ro",
 		":" + runner.FinishGuestDir + ":Z",
 		":/root/.claude/projects:Z",
@@ -177,7 +178,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 			t.Errorf("mount[%d] = %q, want suffix %q", i, volumes[i], want)
 		}
 	}
-	envVar := githubpaths.FindingsEnvVar + "=" + githubpaths.FindingsGuestFile
+	envVar := "GH_TOKEN=tok-runner"
 	if slices.Contains(newArgs, envVar) {
 		t.Errorf("expected %q in --env-file rather than argv: %v", envVar, newArgs)
 	}

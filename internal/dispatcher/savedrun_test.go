@@ -22,6 +22,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
@@ -1391,7 +1392,7 @@ func TestPickUpAudit(t *testing.T) {
 		f.run(ctx, s, 7)
 		stop()
 		waitEnded(t, s, "claude")
-		f.write("findings", githubpaths.FindingsFileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
+		f.write("findings", reportfindings.JSONFileName, `{"findings":[{"id":"bug","title":"Bug","body":"It breaks."}]}`)
 		f.host.ended["block:session:1"] <- 0
 
 		s, _, _ = f.start()

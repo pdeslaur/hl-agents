@@ -1,8 +1,8 @@
 // Package githubpaths finds the folders of GitHub repositories that changed since their last audit, and files what
 // the audits find as issues.
 //
-// An audit agent writes its findings to a JSON file in a folder mounted from the host. The microVM is untrusted, so
-// ReadFindings checks and sanitizes that file.
+// An audit agent reports its findings with the tool in the reportfindings package. The microVM is untrusted, so what
+// the tool wrote is checked and sanitized again.
 package githubpaths
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
@@ -29,8 +30,8 @@ type Work struct {
 	// Commit is the commit TreeSHA was read from. The run's checkout can be newer.
 	Commit string `json:"commit,omitempty"`
 	// PreviousCommit is the Commit of the last completed audit, or empty when none is known.
-	PreviousCommit string    `json:"previousCommit,omitempty"`
-	Prior          []Finding `json:"prior,omitempty"`
+	PreviousCommit string                   `json:"previousCommit,omitempty"`
+	Prior          []reportfindings.Finding `json:"prior,omitempty"`
 }
 
 // Source implements reconcile.Source with the matching directory audited longest ago, and passes over those

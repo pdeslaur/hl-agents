@@ -47,7 +47,7 @@ Open the trigger's folder. It has everything that only this trigger does: how it
 |---|---|---|
 | `githubIssues` | [`internal/reconcile/githubissues`](../internal/reconcile/githubissues) | Give the agent a tool to ask a question, and post the question on the issue |
 | `githubPRs` | [`internal/reconcile/githubprs`](../internal/reconcile/githubprs) | None |
-| `githubPaths` | [`internal/reconcile/githubpaths`](../internal/reconcile/githubpaths) | File the findings as issues, and record the audit |
+| `githubPaths` | [`internal/reconcile/githubpaths`](../internal/reconcile/githubpaths) | Give the agent a tool to report findings, file them as issues, and record the audit |
 | `githubReviews` | [`internal/reconcile/githubreviews`](../internal/reconcile/githubreviews) | Start a check, and end it with the review |
 
 Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in [`internal/github`](../internal/github).
@@ -121,7 +121,7 @@ Use each word only for the meaning it has here, in code and in docs. Some names 
 | **CLI** | The program that does the agent's work in the microVM, such as Claude Code |
 | **Clone** | The copy of a repository that one run works on, at `/work` |
 | **Dispatcher** | The part of `hl-agentd` that decides when to run an agent, and takes each run from start to cleanup |
-| **Finding** | A problem in the code that an agent reports, in `findings.json` |
+| **Finding** | A problem in the code that an agent reports |
 | **Fleet** | A host's agents, and the settings they share |
 | **Guest** | The inside of a microVM. Everything that comes from it is untrusted. |
 | **Hook** | What a trigger does around a run: before, during or after it. Claude Code has hooks of its own: call those "Claude Code hooks". |

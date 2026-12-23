@@ -372,10 +372,15 @@ func TestRenderChecksIssuesIdentity(t *testing.T) {
 		"negative maxOpen":    {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: -1}, Trigger: pathsTrigger}, "maxOpenIssues must be positive"},
 		"valid with sts":      {Agent{STSIdentity: "agents", IssuesIdentity: "audit-issues", Issues: &Issues{MaxOpenIssues: 3, Labels: []string{"needs-human"}}, Trigger: pathsTrigger}, ""},
 		"valid without sts":   {Agent{IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, ""},
+		"agy valid":           {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "-p"}}}, IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, ""},
+		"agy with --settings": {Agent{CLIs: []CLI{{CLI: "agy", Command: []string{"agy", "--settings", "{}", "-p"}}}, IssuesIdentity: "audit-issues", Trigger: pathsTrigger}, "must not pass --settings"},
 		"off":                 {Agent{STSIdentity: "agents", Trigger: pathsTrigger}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tc.agent.CLIs = []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}
+			if tc.agent.CLIs == nil {
+				tc.agent.CLIs = []CLI{{}}
+			}
+			tc.agent.CLIs[0].Image = "ghcr.io/pdeslaur/agent-claude:latest"
 			tc.agent.Prompt = "Audit {{.Data.Path}}"
 			tc.agent.DailyCap, tc.agent.DailyAttempts = 10, 2
 			var bnd bundle.Bundle

@@ -206,10 +206,10 @@ A CLI that an agent can run, and the settings that depend on it. Only `image` is
 
 ### Settings that depend on `cli`
 
-`cli` sets the default `transcriptPath`, and how `hl-agentd` passes the prompt, `model`, the usage report and the question instructions. `hl check` fails if you set something that the program can't do. With `"agy"`:
+`cli` sets the default `transcriptPath`, and how `hl-agentd` passes the prompt, `model`, the usage report and the instructions for MCP tools. `hl check` fails if you set something that the program can't do. With `"agy"`:
 
 - `command` must end with `-p`.
-- `command` must not pass `--settings` when `questionIdentity` is set.
+- `command` must not pass `--settings` when `questionIdentity` or `issuesIdentity` is set.
 - `usageLimit` must use plan `"google"`.
 
 ### Models

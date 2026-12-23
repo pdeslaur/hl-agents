@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -33,13 +34,13 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	managedLbl := githubpaths.ManagedLabel(agentName, auditPath)
 
 	// Seed two prior open managed issues: one will be resolved, one updated.
-	prior1 := githubpaths.Finding{ID: "stale-finding", Title: "Old bug", Body: "Fixed now.", Path: auditPath}
+	prior1 := reportfindings.Finding{ID: "stale-finding", Title: "Old bug", Body: "Fixed now.", Path: auditPath}
 	t1, b1, err := githubpaths.RenderIssue(prior1)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	prior2 := githubpaths.Finding{ID: "keep-finding", Title: "Still present", Body: "Original body.", Path: auditPath}
+	prior2 := reportfindings.Finding{ID: "keep-finding", Title: "Still present", Body: "Original body.", Path: auditPath}
 	t2, b2, err := githubpaths.RenderIssue(prior2)
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +54,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		gotExtraEnv    map[string]string
 		gotFindingsDir string
 		gotPriorJSON   []byte
+		gotMCP         string
 	)
 
 	fr := &fakeRunner{
@@ -60,7 +62,10 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		run: func(req runner.RunRequest) {
 			gotPrompt = req.Command[2]
 			gotExtraEnv = req.ExtraEnv
-			if m, ok := mountAt(req, githubpaths.FindingsGuestDir); ok {
+			if i := slices.IndexFunc(req.Command, isMCPConfig); i >= 0 {
+				gotMCP = req.Command[i]
+			}
+			if m, ok := mountAt(req, reportfindings.GuestDir); ok {
 				gotFindingsDir = m.HostPath
 				gotPriorJSON, _ = os.ReadFile(filepath.Join(m.HostPath, githubpaths.PriorFindingsFileName))
 				// Agent writes updated + new finding (omitting stale-finding).
@@ -70,7 +75,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 						{"id": "new-finding", "title": "New leak", "body": "Details here.", "path": "internal/dispatcher"}
 					]
 				}`
-				_ = os.WriteFile(filepath.Join(m.HostPath, githubpaths.FindingsFileName), []byte(out), 0o644)
+				_ = os.WriteFile(filepath.Join(m.HostPath, reportfindings.JSONFileName), []byte(out), 0o644)
 			}
 		},
 	}
@@ -87,12 +92,17 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	srv := newTestServer(t, stateDir, agentName, agent)
 	srv.Runner = fr
 	srv.GitHubAuth = identMinter{}
+	srv.ToolBinary = "/opt/hl-agentd"
 	useGitHub(srv, gh)
 	srv.now = func() time.Time { return now }
 
 	rec, err := srv.Reconcile(context.Background(), agentName, false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {
 		t.Fatalf("Reconcile: rec=%+v err=%v", rec, err)
+	}
+
+	if !strings.Contains(gotMCP, `["mcp","report_findings"]`) {
+		t.Errorf("MCP config = %q, want only report_findings", gotMCP)
 	}
 
 	// 1. Guest env must NEVER contain the issuesIdentity token.
@@ -110,7 +120,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		t.Fatalf("prompt = %q", gotPrompt)
 	}
 	var priorDoc struct {
-		Findings []githubpaths.Finding `json:"findings"`
+		Findings []reportfindings.Finding `json:"findings"`
 	}
 	if err := json.Unmarshal(gotPriorJSON, &priorDoc); err != nil {
 		t.Fatalf("unmarshal prior.json (%q): %v", string(gotPriorJSON), err)
@@ -140,7 +150,7 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 5. GitHub issues match findings.json: num1 closed, num2 updated (preserving triage label), num3 created with only configured labels + managed label.
+	// 5. GitHub issues match the report: num1 closed, num2 updated (preserving triage label), num3 created with only configured labels + managed label.
 	if got := gh.Issue(num1).State; got != "closed" {
 		t.Errorf("stale finding #%d is %s, want closed", num1, got)
 	}
@@ -187,15 +197,15 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 	}{
 		"reconcile api error": {
 			write: func(dir string) {
-				_ = os.WriteFile(filepath.Join(dir, githubpaths.FindingsFileName),
+				_ = os.WriteFile(filepath.Join(dir, reportfindings.JSONFileName),
 					[]byte(`{"findings":[{"id":"a","title":"A","body":"B"}]}`), 0o644)
 			},
 			failCreate: true,
-			wantWrites: 2, // the managed label + the failed issue
+			wantWrites: 3, // the comment on the earlier finding + closing it + the failed issue
 		},
 		"invalid findings json": {
 			write: func(dir string) {
-				_ = os.WriteFile(filepath.Join(dir, githubpaths.FindingsFileName), []byte(`{bad json`), 0o644)
+				_ = os.WriteFile(filepath.Join(dir, reportfindings.JSONFileName), []byte(`{bad json`), 0o644)
 			},
 			wantWrites: 0,
 		},
@@ -205,7 +215,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 		},
 		"run failed": {
 			write: func(dir string) {
-				_ = os.WriteFile(filepath.Join(dir, githubpaths.FindingsFileName),
+				_ = os.WriteFile(filepath.Join(dir, reportfindings.JSONFileName),
 					[]byte(`{"findings":[{"id":"a","title":"A","body":"B"}]}`), 0o644)
 			},
 			exitCode:   1,
@@ -213,7 +223,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 		},
 		"leaked guest token": {
 			write: func(dir string) {
-				_ = os.WriteFile(filepath.Join(dir, githubpaths.FindingsFileName),
+				_ = os.WriteFile(filepath.Join(dir, reportfindings.JSONFileName),
 					[]byte(`{"findings":[{"id":"a","title":"A","body":"leak tok-audit-ro"}]}`), 0o644)
 			},
 			wantWrites: 0,
@@ -223,6 +233,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 			stateDir := t.TempDir()
 
 			gh := githubtest.New(t, "example/app", "")
+			addOpenFinding(t, gh, "auditor", "internal/a")
 			if tc.failCreate {
 				gh.Fail(githubtest.Failure{Method: http.MethodPost, Path: "/repos/example/app/issues", Times: 1})
 			}
@@ -231,7 +242,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 			fr := &fakeRunner{
 				result: runner.RunResult{SessionID: "s1", BlockID: "b1", ExitCode: tc.exitCode},
 				run: func(req runner.RunRequest) {
-					if m, ok := mountAt(req, githubpaths.FindingsGuestDir); ok {
+					if m, ok := mountAt(req, reportfindings.GuestDir); ok {
 						tc.write(m.HostPath)
 					}
 				},
@@ -246,6 +257,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 			srv := newTestServer(t, stateDir, "auditor", agent)
 			srv.Runner = fr
 			srv.GitHubAuth = identMinter{}
+			srv.ToolBinary = "/opt/hl-agentd"
 			useGitHub(srv, gh)
 
 			rec, err := srv.Reconcile(context.Background(), "auditor", false)
@@ -266,10 +278,39 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 	}
 }
 
+// addOpenFinding adds the issue of a finding that an earlier audit reported, and returns its number.
+func addOpenFinding(t *testing.T, gh *githubtest.GitHub, agent, path string) int {
+	t.Helper()
+	title, body, err := githubpaths.RenderIssue(reportfindings.Finding{ID: "earlier", Title: "Earlier", Body: "Still open."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gh.AddIssue(githubtest.Issue{Title: title, Body: body, Labels: []string{githubpaths.ManagedLabel(agent, path)}})
+}
+
+func TestAuditNeedsToolBinary(t *testing.T) {
+	gh := githubtest.New(t, "example/app", "")
+	gh.Push("commit-1", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
+	agent := testAgent()
+	agent.IssuesIdentity = "audit-issues"
+	agent.Trigger = &fleet.Trigger{GitHubPaths: &fleet.GitHubPathsTrigger{Paths: []string{"internal/*"}}}
+	agent.Prompt = "Audit {{.Data.Path}}"
+	srv := newTestServer(t, t.TempDir(), "auditor", agent)
+	srv.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("a run started, want none") }}
+	srv.GitHubAuth = identMinter{}
+	useGitHub(srv, gh)
+
+	rec, err := srv.Reconcile(t.Context(), "auditor", false)
+	if rec != nil || err == nil || !strings.Contains(err.Error(), "can't find its own binary") {
+		t.Errorf("Reconcile() = %+v, %v, want an error about the binary", rec, err)
+	}
+}
+
 func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 	stateDir := t.TempDir()
 
 	gh := githubtest.New(t, "example/app", "")
+	earlier := addOpenFinding(t, gh, "auditor", "internal/a")
 	gh.Push("commit-1", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
 
 	var gotExtraEnv map[string]string
@@ -277,8 +318,8 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 		result: runner.RunResult{SessionID: "s1", BlockID: "b1", ExitCode: 0},
 		run: func(req runner.RunRequest) {
 			gotExtraEnv = req.ExtraEnv
-			if m, ok := mountAt(req, githubpaths.FindingsGuestDir); ok {
-				_ = os.WriteFile(filepath.Join(m.HostPath, githubpaths.FindingsFileName), []byte(`{"findings":[]}`), 0o644)
+			if m, ok := mountAt(req, reportfindings.GuestDir); ok {
+				_ = os.WriteFile(filepath.Join(m.HostPath, reportfindings.JSONFileName), []byte(`{"findings":[]}`), 0o644)
 			}
 		},
 	}
@@ -291,14 +332,18 @@ func TestAuditFindingsWithoutSTSIdentity(t *testing.T) {
 	srv := newTestServer(t, stateDir, "auditor", agent)
 	srv.Runner = fr
 	srv.GitHubAuth = identMinter{}
+	srv.ToolBinary = "/opt/hl-agentd"
 	useGitHub(srv, gh)
 
 	rec, err := srv.Reconcile(context.Background(), "auditor", false)
 	if err != nil || rec == nil || rec.Status != "succeeded" {
 		t.Fatalf("Reconcile: rec=%+v err=%v", rec, err)
 	}
-	if len(gotExtraEnv) != 1 || gotExtraEnv[githubpaths.FindingsEnvVar] != githubpaths.FindingsGuestFile {
-		t.Fatalf("expected only %s in guest ExtraEnv when stsIdentity is unset, got %v", githubpaths.FindingsEnvVar, gotExtraEnv)
+	if len(gotExtraEnv) != 0 {
+		t.Fatalf("guest ExtraEnv = %v, want none when stsIdentity is unset", gotExtraEnv)
+	}
+	if got := gh.Issue(earlier).State; got != "closed" {
+		t.Errorf("earlier finding is %s after a report without findings, want closed", got)
 	}
 	st, err := githubpaths.OpenStore(githubpaths.PathsFile(stateDir, "auditor"))
 	if err != nil {

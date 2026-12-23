@@ -21,7 +21,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | Its own review folder, on a [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) run | Read and write. What it writes there can be published as a check on the reviewed commit. Deleted after the run. |
 | The `checksIdentity` token | Not given. `hl-agentd` keeps it on the host. |
 | Its own finish folder, except for interactive runs | Read and write. Signals a finished turn. Deleted after the run. |
-| [Skills]({{< relref "/reference/agent#skills" >}}), CLI config files and the `ask_question` tool | Read only |
+| [Skills]({{< relref "/reference/agent#skills" >}}), CLI config files and the [MCP tools]({{< relref "/reference/guest-files-and-variables#mcp-tools" >}}) | Read only |
 | The GitHub token, with [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) | Full use, until it expires |
 | The public internet | Open by default, through `hl-agents-proxy` |
 | Private, loopback, link-local, multicast, Tailscale and unspecified addresses | Blocked by the proxy |

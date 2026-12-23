@@ -3,12 +3,14 @@ package mcptools
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
+	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 )
@@ -21,10 +23,15 @@ type client struct {
 // connect returns a client of a server with the ask_question tool, which writes to dir.
 func connect(t *testing.T, dir string) client {
 	t.Helper()
-	ask := askquestion.Tool
-	ask.Dir = dir
+	return connectTo(t, dir, askquestion.Tool)
+}
+
+// connectTo returns a client of a server with only tl, which writes to dir.
+func connectTo(t *testing.T, dir string, tl tool.Tool) client {
+	t.Helper()
+	tl.Dir = dir
 	serverSide, clientSide := mcp.NewInMemoryTransports()
-	server, err := newServer([]tool.Tool{ask}).Connect(t.Context(), serverSide, nil)
+	server, err := newServer([]tool.Tool{tl}).Connect(t.Context(), serverSide, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +48,12 @@ func connect(t *testing.T, dir string) client {
 
 func (c client) ask(args any) *mcp.CallToolResult {
 	c.t.Helper()
-	res, err := c.CallTool(c.t.Context(), &mcp.CallToolParams{Name: "ask_question", Arguments: args})
+	return c.call("ask_question", args)
+}
+
+func (c client) call(name string, args any) *mcp.CallToolResult {
+	c.t.Helper()
+	res, err := c.CallTool(c.t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		c.t.Fatalf("CallTool() = %v, want a result", err)
 	}
@@ -206,5 +218,49 @@ func TestToolAsksOnceConcurrently(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0] != d.Question {
 		t.Errorf("succeeded = %q, file holds %q, want only that one to succeed", asked, d.Question)
+	}
+}
+
+func finding(id, body string) map[string]any {
+	return map[string]any{"id": id, "title": "Lock the map", "body": body}
+}
+
+// TestToolReportsAgain makes calls in one run, and checks what the host reads after each.
+func TestToolReportsAgain(t *testing.T) {
+	dir := t.TempDir()
+	c := connectTo(t, dir, reportfindings.Tool)
+	for _, step := range []struct {
+		name     string
+		findings []any
+		wantErr  string
+		wantIDs  []string
+	}{
+		{"invalid", []any{finding("missing-lock", " ")}, `The findings weren't reported: finding "missing-lock" has an empty body`, nil},
+		{"valid after invalid", []any{finding("missing-lock", "Two requests write to it.")}, "", []string{"missing-lock"}},
+		{"valid after valid", []any{finding("a", "A."), finding("b", "B.")}, "", []string{"a", "b"}},
+		{"invalid after valid", []any{finding("c", "C."), finding("c", "C.")}, `The findings weren't reported: duplicate finding id "c"`, []string{"a", "b"}},
+		{"no findings", []any{}, "", []string{}},
+	} {
+		res := c.call("report_findings", map[string]any{"findings": step.findings})
+		if res.IsError != (step.wantErr != "") || step.wantErr != "" && text(res) != step.wantErr {
+			t.Errorf("%s: result = %q (IsError %v), want error %q", step.name, text(res), res.IsError, step.wantErr)
+		}
+		got, err := reportfindings.ReadJSON(dir)
+		if err != nil {
+			t.Fatalf("%s: ReadJSON() = %v, want no error", step.name, err)
+		}
+		var ids []string
+		if got != nil {
+			ids = []string{}
+		}
+		for _, f := range got {
+			ids = append(ids, f.ID)
+		}
+		if !slices.Equal(ids, step.wantIDs) || (ids == nil) != (step.wantIDs == nil) {
+			t.Errorf("%s: host reads %#v, want %#v", step.name, ids, step.wantIDs)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("folder holds %v, want only %s", entries, reportfindings.JSONFileName)
 	}
 }
