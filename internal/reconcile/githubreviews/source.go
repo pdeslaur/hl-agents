@@ -37,6 +37,10 @@ type Source struct {
 
 	// hooks makes the Hooks of a review, nil when it has none.
 	hooks func(repo string, pr *reconcile.PullRequest) reconcile.Hooks
+	// unpublished reports whether a commit has a result that isn't on GitHub yet. It's nil without a store of them.
+	unpublished func(repo, commit string) bool
+	// publish tries again to publish those results. It's nil when unpublished is.
+	publish func(ctx context.Context)
 }
 
 // Next returns the oldest pull request to review in the first of repos that has one, or nil when there's none.
@@ -44,6 +48,9 @@ type Source struct {
 func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
 	if s.CheckName == "" {
 		return nil, errors.New("githubReviews trigger: check name is required")
+	}
+	if s.publish != nil {
+		s.publish(ctx)
 	}
 	log := clog.FromContext(ctx)
 	var errs []error
@@ -91,6 +98,9 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 			return nil, err
 		}
 		if !s.Selector.Selects(repo, pr) || !mergeable(pr) {
+			continue
+		}
+		if s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
 			continue
 		}
 		label := runLabel(pr.Number, pr.Head.SHA)

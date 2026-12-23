@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/chainguard-dev/clog"
@@ -21,7 +22,8 @@ import (
 // retryInterval is how long After waits before it tries again to end a check.
 const retryInterval = 5 * time.Second
 
-// Reviews makes the Sources of all agents, and the checks of their runs.
+// Reviews makes the Sources of all agents, and the checks of their runs. Share one, because it holds the only store of
+// unpublished results.
 type Reviews struct {
 	// StateDir is the fleet's state directory. Reviews need one.
 	StateDir string
@@ -32,6 +34,11 @@ type Reviews struct {
 	CheckApp string
 	// Now is time.Now when nil.
 	Now func() time.Time
+
+	mu    sync.Mutex
+	store *unpublishedStore
+	// publishing keeps two agents from publishing the same result, which would add its annotations twice.
+	publishing sync.Mutex
 }
 
 // ReviewsRoot returns the folder that holds each run's review folder.
@@ -50,6 +57,10 @@ func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) 
 	}
 	if rs.StateDir == "" {
 		return nil, fmt.Errorf("agent %q sets checksIdentity %q but the fleet has no state directory", agentName, agent.ChecksIdentity)
+	}
+	store, err := rs.unpublished()
+	if err != nil {
+		return nil, err
 	}
 	t := agent.Trigger.GitHubReviews
 	checkName := cmp.Or(t.CheckName, "hl-agents/"+agentName)
@@ -72,7 +83,47 @@ func (rs *Reviews) Source(agentName string, agent fleet.Agent) (*Source, error) 
 				PR:        pr.Number,
 			}}
 		},
+		unpublished: func(repo, commit string) bool { return store.has(repo, commit, checkName) },
+		publish:     func(ctx context.Context) { rs.publishAll(ctx, store) },
 	}, nil
+}
+
+// unpublished returns the store of unpublished results, and opens it on first use.
+func (rs *Reviews) unpublished() (*unpublishedStore, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.store == nil {
+		store, err := openUnpublished(unpublishedFile(rs.StateDir))
+		if err != nil {
+			return nil, err
+		}
+		rs.store = store
+	}
+	return rs.store, nil
+}
+
+// publishAll publishes the results in store of every agent, because an agent can be gone from the config. It keeps
+// those that it can't publish yet.
+func (rs *Reviews) publishAll(ctx context.Context, store *unpublishedStore) {
+	rs.publishing.Lock()
+	defer rs.publishing.Unlock()
+	for _, res := range store.list() {
+		r := &review{reviews: rs, repo: res.Repo, saved: res.Review}
+		log := r.log(ctx)
+		err := r.endCheck(ctx, func(string) Check { return res.Check })
+		switch {
+		case errors.Is(err, github.ErrNotFound):
+			log.Warn("review check is gone, dropping its result", "err", err)
+		case err != nil:
+			log.Warn("review still can't be published, trying again at the next poll", "err", err)
+			continue
+		default:
+			log.Info("ended review check at a later poll")
+		}
+		if err := store.remove(res); err != nil {
+			log.Warn("forget published review failed", "err", err)
+		}
+	}
 }
 
 // Restore returns the Hooks of the review in state, which its State was saved to, or nil when state has none.
@@ -200,34 +251,63 @@ func (r *review) findCheck(ctx context.Context, token string) (*github.CheckRun,
 		}
 	}
 	if r.saved.CheckID != 0 {
-		return nil, fmt.Errorf("commit %s has no check run %d", r.saved.Commit, r.saved.CheckID)
+		return nil, fmt.Errorf("commit %s has no check run %d: %w", r.saved.Commit, r.saved.CheckID, github.ErrNotFound)
 	}
 	return nil, nil
 }
 
-// After ends the check that Before started, and tries again until ctx is done.
+func (r *review) log(ctx context.Context) *clog.Logger {
+	return clog.FromContext(ctx).With("repo", r.repo, "pr", r.saved.PR, "commit", r.saved.Commit, "check", r.saved.CheckName)
+}
+
+// After ends the check that Before started, and tries again until ctx is done. Then it saves the result for a later
+// poll.
 func (r *review) After(ctx context.Context, end reconcile.End) {
 	if r.saved.CheckID == 0 && !r.mayHaveCheck {
 		return
 	}
-	log := clog.FromContext(ctx).With("repo", r.repo, "pr", r.saved.PR, "commit", r.saved.Commit, "check", r.saved.CheckName)
+	log := r.log(ctx)
+	store, err := r.reviews.unpublished()
+	if err != nil {
+		log.Error("open unpublished reviews failed", "err", err)
+	} else if store.has(r.repo, r.saved.Commit, r.saved.CheckName) {
+		// An earlier call saved the result. This one can have less to go by.
+		return
+	}
+	var check *Check
+	result := func(token string) Check {
+		if check == nil {
+			check = new(r.result(ctx, token, end))
+		}
+		return *check
+	}
 	for {
-		err := r.endCheck(ctx, end)
+		err := r.endCheck(ctx, result)
 		if err == nil {
 			return
 		}
 		log.Warn("end review check failed", "err", err)
 		select {
 		case <-ctx.Done():
-			log.Error("review check is still in progress, giving up")
+			if store == nil {
+				log.Error("review check is still in progress, giving up")
+				return
+			}
+			saved := r.saved
+			saved.Dir = ""
+			if err := store.add(unpublishedResult{Repo: r.repo, Review: saved, Check: result("")}); err != nil {
+				log.Error("review check is still in progress, giving up", "err", err)
+				return
+			}
+			log.Warn("review check is still in progress, trying again at the next poll")
 			return
 		case <-time.After(retryInterval):
 		}
 	}
 }
 
-// endCheck leaves a completed check alone: it has the result of an earlier call.
-func (r *review) endCheck(ctx context.Context, end reconcile.End) error {
+// endCheck leaves a completed check alone: it has the result of an earlier call. It calls result with its token.
+func (r *review) endCheck(ctx context.Context, result func(token string) Check) error {
 	token, err := r.token(ctx)
 	if err != nil {
 		return err
@@ -241,7 +321,7 @@ func (r *review) endCheck(ctx context.Context, end reconcile.End) error {
 		Repo:       r.repo,
 		Name:       r.saved.CheckName,
 		CheckRunID: check.ID,
-		Check:      r.result(ctx, token, end),
+		Check:      result(token),
 		Now:        r.reviews.Now,
 	})
 	return err

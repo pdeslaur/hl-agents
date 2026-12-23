@@ -60,22 +60,22 @@ type CheckRunRequest struct {
 
 // CheckOutput is the text of a check run.
 type CheckOutput struct {
-	Title   string
-	Summary string
-	Text    string
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	Text    string `json:"text,omitempty"`
 	// Annotations can have at most 50 entries, GitHub's limit per request.
-	Annotations []CheckAnnotation
+	Annotations []CheckAnnotation `json:"annotations,omitempty"`
 }
 
 // CheckAnnotation is a note on lines of a pull request's diff.
 type CheckAnnotation struct {
-	Path      string
-	StartLine int
-	EndLine   int
+	Path      string `json:"path"`
+	StartLine int    `json:"startLine"`
+	EndLine   int    `json:"endLine"`
 	// AnnotationLevel is notice, warning or failure.
-	AnnotationLevel string
-	Title           string
-	Message         string
+	AnnotationLevel string `json:"annotationLevel"`
+	Title           string `json:"title,omitempty"`
+	Message         string `json:"message"`
 }
 
 // CreateCheckRun adds a check run to a commit.

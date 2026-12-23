@@ -94,8 +94,8 @@ type Finding struct {
 
 // Check is the completed check run conclusion and output produced from a review.
 type Check struct {
-	Conclusion string
-	Output     github.CheckOutput
+	Conclusion string             `json:"conclusion"`
+	Output     github.CheckOutput `json:"output"`
 }
 
 // ChangedLines maps a file path to the 1-based lines that a pull request adds or modifies on its head side.
