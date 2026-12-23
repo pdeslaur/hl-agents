@@ -108,7 +108,7 @@ Each entry in `.Findings` has these fields:
 
 ## Pull request reviews
 
-The [`githubReviews`]({{< relref "/reference/triggers#githubreviewstrigger" >}}) trigger sets `.PR`, with the same fields as for [GitHub pull requests](#github-pull-requests). It doesn't set `.Findings`.
+The [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) reconciler sets `.PR`, with the same fields as for [GitHub pull requests](#github-pull-requests). It doesn't set `.Findings`.
 
 **Review `.PR.HeadSHA`, not the latest commit of `.Branch`.** The check is on that commit, and the run's clone can be newer. See the [example prompt]({{< relref "/reference/triggers#githubreviewstrigger" >}}).
 

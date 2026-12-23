@@ -128,7 +128,7 @@ These fields choose the [findings](#what-counts-as-a-finding):
 
 ## `#GitHubReviewsTrigger`
 
-Which open pull requests in the agent's `repos` to review. `hl-agentd` shows each review as a check on the commit, written with [`checksIdentity`]({{< relref "/reference/agent#agent" >}}), which this trigger requires.
+Which open pull requests in the agent's `repos` to review. `hl-agentd` shows each review as a check on the commit, written with [`checksIdentity`]({{< relref "/reference/agent#agent" >}}), which this trigger requires. [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) shows how to pair it with an agent that fixes what it finds.
 
 This agent reviews pull requests from `agent/` branches, except those labeled `skip-review`:
 

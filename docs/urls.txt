@@ -61,6 +61,7 @@
 /reconcilers/github-issues/
 /reconcilers/github-pull-requests/
 /reconcilers/how-reconcilers-work/
+/reconcilers/pull-request-reviews/
 /reconcilers/questions-and-answers/
 /reconcilers/repository-paths/
 /reference/
