@@ -119,6 +119,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`discovery`](../internal/discovery) | Reads each repository once for all agents, and queues what their triggers want |
 | [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. `discovery` adds to it, and `dispatcher` runs agents on it. |
 | [`proxy`](../internal/proxy) | Blocks private addresses, and hosts that an agent may not reach |
+| [`repotest`](../internal/repotest) | Tests that check the whole repository: the docs, and which package can import what |
 
 ## Glossary
 

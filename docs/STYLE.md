@@ -52,11 +52,11 @@ Write every page so it stays true without anyone coming back to it. Describe wha
 - Link to the source of a fact that changes on its own, such as a supported version, instead of copying it.
 - When a pull request changes behavior, update every page that describes it in the same pull request.
 
-`TestDocsAreEvergreen` in [`docs_test.go`](../docs_test.go) fails on version numbers and on the most common of these words.
+`TestDocsAreEvergreen` in [`docs_test.go`](../internal/repotest/docs_test.go) fails on version numbers and on the most common of these words.
 
 ## Config options and examples
 
-`TestDocsOptions` in [`docs_config_test.go`](../docs_config_test.go) fails if a config option has no row in a `| Field |` table in Reference, or if a row has no option. Put the table directly under the heading of its definition, such as `` ## `#Agent` ``.
+`TestDocsOptions` in [`docs_config_test.go`](../internal/repotest/docs_config_test.go) fails if a config option has no row in a `| Field |` table in Reference, or if a row has no option. Put the table directly under the heading of its definition, such as `` ## `#Agent` ``.
 
 `TestDocsExamples` checks every `cue` block as `hl check` does. A block can be a whole file, or a fragment that starts with `workloads`, `modules`, `trigger`, `prompt` or an option of `#Fleet`, such as `agents`. If a block leaves out required options on purpose, mark it as partial:
 
@@ -76,7 +76,7 @@ Write internal links with `relref`, so a broken one fails the build:
 See [Why hl-agents]({{< relref "/learn/why-hl-agents" >}}).
 ```
 
-`relref` doesn't check headings. `TestDocsLinks` in [`docs_links_test.go`](../docs_links_test.go) fails if a link points to a heading that doesn't exist, on the same page or another one.
+`relref` doesn't check headings. `TestDocsLinks` in [`docs_links_test.go`](../internal/repotest/docs_links_test.go) fails if a link points to a heading that doesn't exist, on the same page or another one.
 
 `relref` doesn't follow Hugo aliases. When a page moves, update every `relref` that pointed to its old path, or the Hugo build fails.
 
@@ -96,7 +96,7 @@ Every published URL — including `/` and each section's `_index.md` — is list
 
   Keep the old URL in [`urls.txt`](urls.txt) so the redirect stays protected, add the new URL if it is a new page, and update every `relref` pointing to the old path. Because aliases redirect pages rather than `#fragment` anchors, keep heading anchors unchanged where possible.
 
-`TestDocsURLs` in [`docs_test.go`](../docs_test.go) fails if a URL in [`urls.txt`](urls.txt) has no page or alias, if a page is missing from [`urls.txt`](urls.txt), if an alias matches an existing page, or if two pages claim the same alias.
+`TestDocsURLs` in [`docs_test.go`](../internal/repotest/docs_test.go) fails if a URL in [`urls.txt`](urls.txt) has no page or alias, if a page is missing from [`urls.txt`](urls.txt), if an alias matches an existing page, or if two pages claim the same alias.
 
 ## Previewing
 

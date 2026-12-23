@@ -1,4 +1,4 @@
-package agents
+package repotest
 
 import (
 	"encoding/json"
@@ -21,6 +21,7 @@ import (
 	"cuelang.org/go/cue/load"
 	"cuelang.org/go/cue/parser"
 	"github.com/pdeslaur/hl"
+	agents "github.com/pdeslaur/hl-agents"
 	_ "github.com/pdeslaur/hl-agents/modules/agent"
 	_ "github.com/pdeslaur/hl-agents/modules/fleet"
 	"github.com/pdeslaur/hl/bundle"
@@ -34,7 +35,7 @@ var (
 
 // TestDocsOptions compares the tables in Reference with the CUE schema.
 func TestDocsOptions(t *testing.T) {
-	for _, msg := range checkDocsOptions(os.DirFS("docs/content/reference"), schemaOptions(t)) {
+	for _, msg := range checkDocsOptions(os.DirFS("../../docs/content/reference"), schemaOptions(t)) {
 		t.Error(msg)
 	}
 }
@@ -163,7 +164,7 @@ func optionNames(t *testing.T, def cue.Value) []string {
 
 // TestDocsExamples checks the CUE examples as hl check does.
 func TestDocsExamples(t *testing.T) {
-	for _, msg := range checkDocsExamples(t, os.DirFS("docs/content")) {
+	for _, msg := range checkDocsExamples(t, os.DirFS("../../docs/content")) {
 		t.Error("docs/content/" + msg)
 	}
 }
@@ -396,7 +397,7 @@ func cueModule(t *testing.T) string {
 	if err := os.CopyFS(filepath.Join(pkg, "hl"), hl.CUE); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(filepath.Join(pkg, "hl-agents"), CUE); err != nil {
+	if err := os.CopyFS(filepath.Join(pkg, "hl-agents"), agents.CUE); err != nil {
 		t.Fatal(err)
 	}
 	mod := "module: \"example.com/test\"\nlanguage: version: \"v0.17.0\"\n"

@@ -1,4 +1,4 @@
-package agents
+package repotest
 
 import (
 	"fmt"
@@ -19,7 +19,7 @@ var expiring = regexp.MustCompile(`(?i)\bv\d+\.\d+|\b(newer than|as of|currently
 
 // TestDocsAreEvergreen enforces docs/STYLE.md. It skips fenced code, because commands and output can hold versions.
 func TestDocsAreEvergreen(t *testing.T) {
-	pages := os.DirFS("docs/content")
+	pages := os.DirFS("../../docs/content")
 	err := fs.WalkDir(pages, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -53,12 +53,12 @@ func TestDocsAreEvergreen(t *testing.T) {
 
 // TestDocsURLs checks docs/urls.txt against the pages and aliases, so that published URLs keep working.
 func TestDocsURLs(t *testing.T) {
-	raw, err := os.ReadFile("docs/urls.txt")
+	raw, err := os.ReadFile("../../docs/urls.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	known := parseURLList(string(raw))
-	for _, msg := range checkDocsURLs(os.DirFS("docs/content"), known) {
+	for _, msg := range checkDocsURLs(os.DirFS("../../docs/content"), known) {
 		t.Error(msg)
 	}
 }
