@@ -11,7 +11,7 @@ import (
 )
 
 // Pause is set on an agent whose runs failed before it could start working, usually because of a setup problem such as
-// a broken sign-in. Schedules don't start the agent until it's over.
+// a broken sign-in. Only runs started by hand don't wait until it's over.
 type Pause struct {
 	Until  time.Time `json:"until"`
 	Reason string    `json:"reason"`

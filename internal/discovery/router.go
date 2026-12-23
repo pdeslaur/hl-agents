@@ -39,13 +39,13 @@ type route struct {
 // NewRouter returns a Router without agents that adds to queue.
 func NewRouter(queue *workqueue.Queue) *Router { return &Router{queue: queue} }
 
-// SetAgents replaces the agents to queue items for by those of agents with a reconciler and a schedule. The others only
-// start by hand or have nothing to look for. It logs and leaves out an agent that matcherFor fails for.
+// SetAgents replaces the agents to queue items for by those of agents with a reconciler. The others have
+// nothing to look for. It logs and leaves out an agent that matcherFor fails for.
 func (r *Router) SetAgents(ctx context.Context, agents map[string]fleet.Agent, matcherFor MatcherFunc) {
 	var routes []route
 	for _, name := range slices.Sorted(maps.Keys(agents)) {
 		agent := agents[name]
-		if agent.Reconciler == nil || agent.Schedule == "" {
+		if agent.Reconciler == nil {
 			continue
 		}
 		matcher, err := matcherFor(name, agent)

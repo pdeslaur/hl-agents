@@ -22,7 +22,6 @@ Questions are off by default. They work with Claude Code and `agy`.
    		command: ["claude", "--dangerously-skip-permissions", "-p"]
    	}]
    	repos:            ["example/app"]
-   	schedule:         "15m"
    	stsIdentity:      "agents"
    	questionIdentity: "agents-questions"
    	reconciler: githubIssues: label: "agent"
@@ -90,11 +89,11 @@ See [How answers are read]({{< relref "/reference/guest-files-and-variables#how-
 
 **Only collaborators can answer.** The first valid answer from the repository's owner, an organization member or a collaborator counts.
 
-**Answers are read every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}})**, 2 minutes by default, while the agent has a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}) and isn't running. [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) reads them too. `hl-agentd` then:
+**Answers are read every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}})**, 2 minutes by default, while the agent isn't running. [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) reads them too. `hl-agentd` then:
 
 1. Adds the question and answer to the issue's description under `## Decisions`.
 2. Gives the issue a fresh set of [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).
-3. Starts a fresh run from a new clone ahead of other issues and without waiting for the `schedule`, if the issue still matches the reconciler and once a [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
+3. Starts a fresh run from a new clone ahead of other issues, if the issue still matches the reconciler and once a [pause]({{< relref "/learn/what-limits-a-run#pause" >}}), [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) allow it.
 
 ## Reference
 

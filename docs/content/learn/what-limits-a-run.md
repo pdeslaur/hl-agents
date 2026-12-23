@@ -30,7 +30,7 @@ agents: "deps": {
 
 ## Rate limits
 
-By default, each agent can start 10 runs in any 24 hours ([`rateLimits`]({{< relref "/reference/agent#ratelimit" >}})). Add a limit with a shorter period to spread runs out. See the use of each one in the `QUOTA` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).
+By default, each agent can start 10 runs in any 24 hours ([`rateLimits`]({{< relref "/reference/agent#ratelimit" >}})). Add a limit with a shorter period to spread runs out, such as for an agent with a [`reconciler`]({{< relref "/reconcilers/how-reconcilers-work" >}}), which otherwise starts its next run as soon as one ends. See the use of each one in the `QUOTA` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).
 
 **A run starts only when every limit has room.** Each period slides: with 2 runs per `"1h"`, a third can start one hour after the first did. Queued work waits until then, and starts by itself.
 
@@ -58,6 +58,6 @@ By default, a run can take 30 minutes ([`ttl`]({{< relref "/reference/agent#agen
 
 ## Pause
 
-When a run [fails before the agent starts]({{< relref "/reference/hl-agentctl#pauses" >}}), such as when `hl-agentd` can't mint a GitHub token, `hl-agentd` pauses the agent instead of retrying a broken setup. The pause only holds back the agent's schedule, for 10 minutes at first and [longer after each failure]({{< relref "/reference/hl-agentctl#pauses" >}}).
+When a run [fails before the agent starts]({{< relref "/reference/hl-agentctl#pauses" >}}), such as when `hl-agentd` can't mint a GitHub token, `hl-agentd` pauses the agent instead of retrying a broken setup. The pause holds back the runs that `hl-agentd` starts on its own, for a schedule, queued work or an answer, for 10 minutes at first and [longer after each failure]({{< relref "/reference/hl-agentctl#pauses" >}}).
 
 **A run that starts clears the pause.** After fixing the setup, run [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) or [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}), which both ignore the pause. See active pauses in the `PAUSED` column of [`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}).

@@ -76,7 +76,7 @@ func (c *Config) addAgent(name string, data []byte) error {
 		c.Skipped[name] = SkippedAgent{Err: err, AllowHosts: raw.AllowHosts}
 		return nil
 	}
-	if len(a.CLIs) == 0 || a.RateLimits == nil || raw.Trigger != nil {
+	if len(a.CLIs) == 0 || a.RateLimits == nil || raw.Trigger != nil || a.checkSchedule() != nil {
 		c.Outdated[name] = a
 		return nil
 	}

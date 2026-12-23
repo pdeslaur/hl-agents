@@ -129,7 +129,7 @@ For a question with three options, where option 2 is `Bake it into the images`:
 
 **The answer goes in the issue's description.** `hl-agentd` adds it under `## Decisions`, above the first collapsed `<details>` section. The question is copied from its comment as it reads at that moment, so edits to the comment count.
 
-**Answers wait while the agent is running.** An agent without a `schedule` only reads them at `hl-agentctl reconcile`. While the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), an answer is recorded, but its run waits.
+**Answers wait while the agent is running.** While the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), an answer is recorded, but its run waits.
 
 **An issue holds one open question at most.** `hl-agentd` ignores another question on the issue until the first is answered or withdrawn. Only the agent that asked is paused on that issue.
 

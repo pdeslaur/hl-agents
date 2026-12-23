@@ -18,7 +18,7 @@ flowchart TD
     C1[hl-agentctl reconcile] --> X{Does the reconciler find a work item?}
     X -->|no| N1[Nothing to do]
     X -->|yes| P
-    S[Schedule without a reconciler] --> P
+    S[Schedule] --> P
     P --> L{Are the settings valid, and is the agent under its limits?}
     H[hl-agentctl run, or hl agent run] --> L
     L -->|no| R[Refuse the run]
@@ -148,5 +148,5 @@ Use each word only for the meaning it has here, in code and in docs. Some names 
 | **Run** | One execution of an agent, from acceptance to cleanup |
 | **Session** | A Rex session, which has a tab for each of its runs |
 | **Source** | The part of a reconciler that finds work items, and looks up queued ones |
-| **Sweep** | One look for work outside the queue, which starts one run at most: by `hl-agentctl reconcile`, or a schedule without a reconciler |
+| **Sweep** | One look for work outside the queue, which starts one run at most: by `hl-agentctl reconcile`, or a schedule |
 | **Work item** | One thing for an agent to work on: an issue, a pull request or a folder |

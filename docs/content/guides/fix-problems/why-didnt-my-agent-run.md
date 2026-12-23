@@ -5,7 +5,7 @@ aliases:
   - /guides/why-didnt-my-agent-run/
 ---
 
-Find out why an agent didn't start on a schedule, skipped a work item or returned `no actionable work`. This guide assumes [What starts a run]({{< relref "/learn/what-starts-a-run" >}}) and [What limits a run]({{< relref "/learn/what-limits-a-run" >}}).
+Find out why an agent didn't start on its own, skipped a work item or returned `no actionable work`. This guide assumes [What starts a run]({{< relref "/learn/what-starts-a-run" >}}) and [What limits a run]({{< relref "/learn/what-limits-a-run" >}}).
 
 Start on the host by checking agent status and `hl-agentd`'s log (`3000` is the default [`uid`]({{< relref "/reference/fleet#fleet" >}})):
 
@@ -14,7 +14,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl agents
 sudo journalctl _UID=3000 _SYSTEMD_USER_UNIT=hl-agentd.service -n 100
 ```
 
-[`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}) shows each agent's use of its rate limits, running state and active pause. After fixing a problem, test a sweep right away with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead of waiting for the next interval:
+[`hl-agentctl agents`]({{< relref "/reference/hl-agentctl#agents" >}}) shows each agent's use of its rate limits, running state and active pause. After fixing a problem, test a sweep right away with [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead of waiting:
 
 ```bash
 sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
@@ -22,16 +22,16 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile issues -async
 
 ## Agents with a reconciler {#agents-with-a-trigger}
 
-An agent with a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}) and a `schedule` [works on a queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}). When it can't start on an item yet, `hl-agentd` logs `work postponed` with a `reason` that ends with when it tries again:
+An agent with a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}) [works on a queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}). When it can't start on an item yet, `hl-agentd` logs `work postponed` with a `reason` that ends with when it tries again:
 
 | `reason` starts with | Why | What to do |
 |---|---|---|
-| `schedule isn't due` | Less than one `schedule` passed since the last scheduled run, since `hl-agentd` started, or since it last looked at this item. | Wait, or start now with `hl-agentctl reconcile`. |
+| `looked up a moment ago` | `hl-agentd` reads each item on GitHub at most once per [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}). | Wait, or start now with `hl-agentctl reconcile`. |
 | `agent already running` | Another run of the agent is in progress, including one started by hand. | Wait for it to finish, or [stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}). |
 | `agent paused` | Earlier runs failed before the agent started; the rest of `reason` has the last error. | Fix the setup, then run `hl-agentctl reconcile` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}). |
 | `rate limit reached` | The agent used up one of its [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}). | Wait until the time in `reason`, or raise the limit. |
-| `usage limit reached` | Every model subscription that the agent can use reached its [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). | Wait for a plan's window to reset, or raise `maxPercent`. |
-| Anything else | The item couldn't be read or its run couldn't be prepared, such as for a token that can't be minted or a `prompt` that doesn't render. | Fix what `reason` says, and test with `hl-agentctl reconcile`. |
+| `usage limit reached` | Every model subscription that the agent can use reached its [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}). | Wait for a plan's window to reset, or raise `maxPercent`. `hl-agentd` checks again every 10 minutes. |
+| Anything else | The item couldn't be read or its run couldn't be prepared, such as for a token that can't be minted or a `prompt` that doesn't render. | Fix what `reason` says, and test with `hl-agentctl reconcile`. `hl-agentd` tries again after 10 minutes. |
 
 These say why an item isn't queued at all:
 
@@ -44,7 +44,7 @@ These say why an item isn't queued at all:
 
 ## Scheduled runs and sweeps
 
-These are for agents without a `reconciler`, and for `hl-agentctl reconcile`:
+These are for agents with a `schedule`, and for `hl-agentctl reconcile`:
 
 | You see | Why | What to do |
 |---|---|---|
@@ -56,8 +56,8 @@ These are for agents without a `reconciler`, and for `hl-agentctl reconcile`:
 | `scheduled run failed` | The run couldn't be prepared, such as for a `prompt` template that doesn't render or a setting that `hl check` refuses. | Read `err` in the log, fix the template or setting, and test with `hl-agentctl reconcile`. |
 | `ignoring invalid agent schedule` | [`schedule`]({{< relref "/reference/agent#agent" >}}) isn't a positive Go duration, so the agent never runs on its own. | Set a valid duration such as `"15m"` or `"6h"` and re-apply. |
 | `not running agent: can't read its settings, apply it again` | A setting in the agent's file has a type that `hl-agentd` doesn't expect, such as when only one of them was updated. Other agents keep running. | Run `hl agent apply`, or `hl host apply` for an agent in the fleet's `agents`. If the message comes back, run `hl host apply` to update `hl-agentd`. |
-| `not running agent: its config is outdated, apply it again` | The agent's config on the host has no entry in [`clis`]({{< relref "/reference/agent#agent" >}}) or no `rateLimits`, or still has `trigger` instead of `reconciler`, because an older `hl` wrote it. `hl-agentctl` doesn't list the agent. | Apply it again, with `hl agent apply` or `hl host apply`. |
-| Nothing in the log | No `schedule` is set, or the first interval hasn't passed yet (restarting `hl-agentd` starts every interval again). | Set `schedule`, wait one interval, or sweep now with `hl-agentctl reconcile`. |
+| `not running agent: its config is outdated, apply it again` | The agent's config on the host has no entry in [`clis`]({{< relref "/reference/agent#agent" >}}) or no `rateLimits`, still has `trigger` instead of `reconciler`, or has both a `schedule` and a `reconciler`, because an older `hl` wrote it. `hl-agentctl` doesn't list the agent. | Fix what `hl check` refuses, then apply it again with `hl agent apply` or `hl host apply`. |
+| Nothing in the log | Neither `schedule` nor `reconciler` is set, or the first interval hasn't passed yet (restarting `hl-agentd` starts every interval again). | Set one of them, wait one interval, or sweep now with `hl-agentctl reconcile`. |
 
 **Runs started by hand ignore pauses.** [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [`usageLimit`]({{< relref "/learn/what-limits-a-run#usage-limit" >}}) still refuse [`hl-agentctl run`]({{< relref "/reference/hl-agentctl#run" >}}) and [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) with a `429` error.
 

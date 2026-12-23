@@ -855,6 +855,7 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 		"relative transcriptPath":      {"clis.0.transcriptPath", `"rel"`, "clis[0]: transcriptPath "},
 		"transcriptPath with :":        {"clis.0.transcriptPath", `"/a:b"`, "clis[0]: transcriptPath "},
 		"transcriptPath with ,":        {"clis.0.transcriptPath", `"/a,b"`, "clis[0]: transcriptPath "},
+		"reconciler with schedule":     {"schedule", `"1h"`, "schedule and reconciler can't both be set"},
 		"reconciler with empty prompt": {"prompt", `""`, "reconciler needs a prompt"},
 		"issues filters":               {"reconciler", `{githubIssues: {excludeLabels: ["a"], authors: ["b"], any: [{label: "c"}, {authors: ["d"]}]}}`, ""},
 		"issues excludeLabels":         {"reconciler", `{githubIssues: {excludeLabels: ["a", ""]}}`, "githubIssues reconciler excludeLabels "},
@@ -920,6 +921,18 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 				t.Errorf("Check() err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCUESchemaSaysToReplaceScheduleWithRateLimits(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#Agent")
+	agent := def.Unify(def.Context().CompileString(`{clis: [{image: "ghcr.io/example/agent:latest"}], schedule: "6h", prompt: "Work"}`))
+	if err := agent.Validate(cue.Concrete(true)); err != nil {
+		t.Errorf("schema err with only a schedule = %v, want nil", err)
+	}
+	both := agent.Unify(def.Context().CompileString(`{reconciler: githubIssues: {}}`))
+	if err := both.Validate(cue.Concrete(true)); err == nil || !strings.Contains(err.Error(), "limit how often the agent runs with rateLimits") {
+		t.Errorf("schema err with a schedule and a reconciler = %v, want one that says to use rateLimits", err)
 	}
 }
 

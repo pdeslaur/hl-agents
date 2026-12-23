@@ -131,7 +131,7 @@ A fleet that has an agent with a [`reconciler`]({{< relref "/reference/reconcile
 
 ## If minting fails
 
-The run fails before the microVM starts, and [pauses the agent's schedule]({{< relref "/learn/what-limits-a-run#pause" >}}). `hl-agentctl runs` shows the reason:
+The run fails before the microVM starts, and [pauses the agent]({{< relref "/learn/what-limits-a-run#pause" >}}). `hl-agentctl runs` shows the reason:
 
 | Error | What to check |
 |---|---|

@@ -18,7 +18,7 @@ agents: "code-audit": {
 		command: ["claude", "--dangerously-skip-permissions", "-p"]
 	}]
 	repos:          ["example/app"]
-	schedule:       "6h"
+	rateLimits: [{limit: 1, per: "6h"}]
 	ttl:            "30m"
 	stsIdentity:    "audit-ro"
 	issuesIdentity: "audit-issues"
@@ -40,6 +40,8 @@ agents: "code-audit": {
 ```
 
 `--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
+
+**Without a tighter `rateLimits`, audits run back to back.** The agent would go through up to 10 changed folders in a row, because the [default]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) is 10 runs in any 24 hours.
 
 **`stsIdentity` only needs to read here**, and you can omit it for public repositories.
 

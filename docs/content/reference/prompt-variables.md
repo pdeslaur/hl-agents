@@ -3,7 +3,7 @@ title: Prompt variables
 weight: 4
 ---
 
-An agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) is a Go [text/template](https://pkg.go.dev/text/template). `hl-agentd` fills in its variables before each scheduled run and each `hl-agentctl reconcile`. Look up here which ones your prompt can use.
+An agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) is a Go [text/template](https://pkg.go.dev/text/template). `hl-agentd` fills in its variables before each run that a `schedule`, a `reconciler` or `hl-agentctl reconcile` starts. Look up here which ones your prompt can use.
 
 This prompt uses two variables that every prompt has and three that the GitHub issues reconciler sets:
 
@@ -16,7 +16,6 @@ agents: "issues": {
 		command: ["claude", "--dangerously-skip-permissions", "-p"]
 	}]
 	repos:       ["example/app"]
-	schedule:    "15m"
 	stsIdentity: "agents"
 	reconciler: githubIssues: label: "agent"
 	prompt: """
@@ -52,11 +51,11 @@ These are set with any `reconciler`, and without one:
 | A GitHub pull request | `pr-42` | The pull request's own branch |
 | A review of a pull request | `pr-42-` and the first 12 characters of the commit | The pull request's own branch |
 | A repository path | `path-`, the path and a hash, the same for each run on that path | The repository's default branch, such as `main` |
-| A schedule without a `reconciler` | `<agent>-<Unix timestamp>` | `agent/<label>`, a fresh branch |
+| A `schedule` | `<agent>-<Unix timestamp>` | `agent/<label>`, a fresh branch |
 
 ### Without a reconciler {#without-a-trigger}
 
-**A scheduled prompt without a `reconciler` can only use `.Agent`, `.Repo`, `.Label` and `.Branch`.** The same goes for `hl-agentctl reconcile` on that agent.
+**A prompt without a `reconciler` can only use `.Agent`, `.Repo`, `.Label` and `.Branch`.** The same goes for `hl-agentctl reconcile` on that agent.
 
 **`.Repo` is empty unless the agent has exactly one repository.** The run then has no clone, so the branch in `.Branch` doesn't exist. See [Run on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}).
 
