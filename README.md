@@ -108,6 +108,7 @@ The microVM and the egress proxy are the isolation boundary. Know their limits b
 | [`cmd/hl-agentd`](cmd/hl-agentd) | Dispatcher daemon |
 | [`cmd/hl-agentctl`](cmd/hl-agentctl) | Dispatcher CLI |
 | [`cmd/hl-agents-proxy`](cmd/hl-agents-proxy) | Egress proxy, published as a signed container image |
+| [`cmd/github-events`](cmd/github-events) | Receiver for GitHub's webhooks, published as a signed container image |
 | [`internal`](internal) | Dispatching, quotas, clones, token minting, the proxy and the Rex runner |
 | [`example`](example) | A complete lab spec, checked in CI |
 

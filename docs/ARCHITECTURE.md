@@ -87,6 +87,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`cmd/hl-agentd`](../cmd/hl-agentd) | The daemon: reads the config, connects the packages and serves the API. In a microVM, the same binary serves the MCP tools. |
 | [`cmd/hl-agentctl`](../cmd/hl-agentctl) | The command line client of `hl-agentd` |
 | [`cmd/hl-agents-proxy`](../cmd/hl-agents-proxy) | The egress proxy, in a container of its own |
+| [`cmd/github-events`](../cmd/github-events) | Checks GitHub's webhooks, and sends which item changed to the next service, in a container of its own |
 
 ### Config
 
@@ -120,6 +121,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`discovery`](../internal/discovery) | Reads each repository once for all agents, and queues what their reconcilers want |
 | [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. `discovery` adds to it, and `dispatcher` runs agents on it. |
 | [`proxy`](../internal/proxy) | Blocks private addresses, and hosts that an agent may not reach |
+| [`githubevents`](../internal/githubevents) | Checks webhook deliveries, and sends them on as CloudEvents without their text |
 | [`repotest`](../internal/repotest) | Tests that check the whole repository: the docs, and which package can import what |
 
 ## Glossary
