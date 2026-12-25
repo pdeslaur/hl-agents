@@ -480,3 +480,29 @@ func TestMakeReadyEndsDelays(t *testing.T) {
 		f.checkStarted("a1")
 	})
 }
+
+func TestHasReady(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.enqueue("a1", 2)
+		f.run()
+		f.enqueue("b1", 2)
+		check := func(agent string, priority int, want bool) {
+			t.Helper()
+			synctest.Wait()
+			if got := f.q.HasReady(agent, priority); got != want {
+				t.Errorf("HasReady(%s, %d) = %v, want %v", agent, priority, got, want)
+			}
+		}
+		check("a", 2, false)
+		f.enqueue("a2", 1)
+		check("a", 1, true)
+		check("a", 2, false)
+		check("b", 1, false)
+
+		f.results["a1"] <- RequeueAt(time.Now().Add(time.Hour))
+		check("a", 1, false)
+		time.Sleep(time.Hour)
+		check("a", 2, true)
+	})
+}

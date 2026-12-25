@@ -110,6 +110,16 @@ type watched struct {
 	kinds reconcile.ItemKinds
 }
 
+// watch returns the repository that repo names in any spelling, or false when no agent watches it.
+func (r *Router) watch(repo string) (watched, bool) {
+	repos := r.watched()
+	i := slices.IndexFunc(repos, func(w watched) bool { return strings.EqualFold(w.repo, repo) })
+	if i < 0 {
+		return watched{}, false
+	}
+	return repos[i], true
+}
+
 // watched returns the repositories of all agents, each once.
 func (r *Router) watched() []watched {
 	var out []watched

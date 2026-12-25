@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/discovery"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/workqueue"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -26,7 +28,8 @@ const (
 	followUpInterval = 2 * time.Minute
 	// notReadyRetry is when to look up an item again that wasn't ready.
 	notReadyRetry = 2 * time.Minute
-	// lookupInterval is the shortest time between two routine lookups of one item.
+	// lookupInterval is the shortest time between two routine lookups of one item, and between two FollowUps of an idle
+	// agent.
 	lookupInterval = 30 * time.Second
 	// urgent is the priority of an item that goes before all other work, such as an issue that was just answered.
 	urgent = discovery.EventPriority + 1
@@ -43,6 +46,7 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 	}
 	s.mu.Lock()
 	s.queue, s.router, s.poller = q, router, poller
+	s.followUpWake = make(chan struct{}, 1)
 	s.updateQueueLocked(ctx)
 	s.mu.Unlock()
 
@@ -52,7 +56,7 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 		finders.Go(func() { poller.Run(ctx, pollInterval) })
 		finders.Go(func() { poller.RunChanges(ctx, min(lookupInterval, pollInterval)) })
 	}
-	finders.Go(func() { s.followUpAll(ctx, min(followUpInterval, pollInterval)) })
+	finders.Go(func() { s.followUpAll(ctx, min(followUpInterval, pollInterval), min(lookupInterval, pollInterval)) })
 	q.Run(ctx, 1, func(ctx context.Context, key workqueue.WorkKey, priority int) error {
 		return s.runQueued(ctx, key, priority, pollInterval)
 	})
@@ -96,23 +100,84 @@ func (s *Server) retryQueued() {
 	}
 }
 
-// followUpAll does the FollowUp of idle agents now and then once per interval, until ctx ends.
-func (s *Server) followUpAll(ctx context.Context, interval time.Duration) {
+// followUpAll does the FollowUp of idle agents now and then once per interval, until ctx ends. It does those that are due
+// in between, but not within dueInterval of the agent's last one.
+func (s *Server) followUpAll(ctx context.Context, interval, dueInterval time.Duration) {
+	s.mu.Lock()
+	wake := s.followUpWake
+	s.mu.Unlock()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	all := true
 	for {
-		s.mu.Lock()
-		names := slices.Sorted(maps.Keys(s.Config.Agents))
-		s.mu.Unlock()
-		for _, name := range names {
-			s.followUpIdle(ctx, name)
+		var next <-chan time.Time
+		if wait := s.followUpPass(ctx, all, dueInterval); wait > 0 {
+			next = time.After(wait)
 		}
+		all = false
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			all = true
+		case <-wake:
+		case <-next:
 		}
 	}
+}
+
+// followUpPass does the FollowUp of all idle agents, or only of those for which it's due. It returns how long the first
+// due one that came too early has to wait, or zero without one.
+func (s *Server) followUpPass(ctx context.Context, all bool, dueInterval time.Duration) (wait time.Duration) {
+	s.mu.Lock()
+	names := slices.Sorted(maps.Keys(s.Config.Agents))
+	s.mu.Unlock()
+	for _, name := range names {
+		pacing := s.pace.of(name, "")
+		early := dueInterval - s.clock().Sub(pacing.followedUp)
+		switch {
+		case all || pacing.followUpDue && early <= 0:
+			s.followUpIdle(ctx, name)
+		case pacing.followUpDue && (wait == 0 || early < wait):
+			wait = early
+		}
+	}
+	return wait
+}
+
+func (s *Server) wakeFollowUps() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case s.followUpWake <- struct{}{}:
+	default:
+	}
+}
+
+// commented makes a FollowUp due for the agents with an open question on repo's issue. Comments elsewhere can't answer
+// one.
+func (s *Server) commented(repo string, issue int) {
+	if s.Questions == nil {
+		return
+	}
+	s.mu.Lock()
+	names := slices.Collect(maps.Keys(s.Config.Agents))
+	s.mu.Unlock()
+	for _, name := range names {
+		if slices.ContainsFunc(s.Questions.List(name), func(q githubissues.Question) bool {
+			return strings.EqualFold(q.Repo, repo) && q.Issue == issue
+		}) {
+			s.pace.needsFollowUp(name)
+			s.wakeFollowUps()
+		}
+	}
+}
+
+// runEnded makes the agent of rec idle, unless it has another run.
+func (s *Server) runEnded(rec *RunRecord) {
+	s.runs.end(rec)
+	// The queue can be empty, and then nothing else does a FollowUp that became due during the run.
+	s.wakeFollowUps()
 }
 
 func (s *Server) followUpIdle(ctx context.Context, name string) {
@@ -127,30 +192,28 @@ func (s *Server) followUpIdle(ctx context.Context, name string) {
 	}
 }
 
-// followUp reports whether the FollowUp of an agent's reconciler queued urgent work. The conditions of lookUp apply.
-func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) (found bool) {
+// followUp does the FollowUp of an agent's reconciler, and queues what it returns as urgent. The conditions of lookUp
+// apply.
+func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) {
 	src, err := s.triggerSource(name, agent)
 	if err != nil {
 		// Logged when the config was loaded.
-		return false
+		return
 	}
 	f, ok := src.(reconcile.FollowUp)
 	if !ok {
-		return false
+		return
 	}
 	s.pace.followedUp(name, s.clock())
 	for _, key := range f.FollowUp(ctx) {
 		if err := s.queue.Enqueue(workqueue.WorkKey{Agent: name, Source: discovery.Source, Key: key}, urgent); err != nil {
 			clog.FromContext(ctx).Error("queue urgent work failed, a poll has to find it", "agent", name, "key", key, "err", err)
-			continue
 		}
-		found = true
 	}
-	return found
 }
 
 // runQueued runs an agent on the item that key names, postpones the item, or returns nil to drop it. Before routine
-// work, it does a FollowUp when the last is older than followUpInterval.
+// work, it does a FollowUp when one is due or the last is older than followUpInterval.
 func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority int, pollInterval time.Duration) error {
 	p, err := s.prepareQueued(ctx, key, priority < urgent, pollInterval)
 	if p == nil || err != nil {
@@ -192,9 +255,15 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 	if err := s.cantStart(key.Agent, agent, label, pacing, routine); err != nil {
 		return nil, err
 	}
-	// The agent can be busy each time followUpAll comes by.
-	if routine && s.clock().Sub(pacing.followedUp) >= min(followUpInterval, pollInterval) && s.followUp(ctx, key.Agent, agent) {
-		return nil, postpone("urgent work goes first", s.clock())
+	if routine {
+		// The agent can be busy each time followUpAll comes by. A due one can't wait, or this run would start before it.
+		if pacing.followUpDue || s.clock().Sub(pacing.followedUp) >= min(followUpInterval, pollInterval) {
+			s.followUp(ctx, key.Agent, agent)
+		}
+		// followUpAll can also have found some while this waited for the lock.
+		if s.queue.HasReady(key.Agent, urgent) {
+			return nil, postpone("urgent work goes first", s.clock())
+		}
 	}
 
 	now := s.clock()

@@ -4,7 +4,7 @@ How the parts of hl-agents fit together, for people and agents who change the co
 
 ## From work to outcome
 
-`hl-agentd` runs on the host. It polls GitHub for all agents, reads the items that events name, and keeps what it finds in a queue until each agent can run:
+`hl-agentd` runs on the host. It polls GitHub for all agents, reads what events name, and keeps what it finds in a queue until each agent can run:
 
 ```mermaid
 flowchart TD
@@ -34,7 +34,7 @@ flowchart TD
 
 | Step | Package |
 |---|---|
-| Accept events about issues and pull requests, on a socket of their own | [`internal/dispatcher`](../internal/dispatcher), which hands them to [`internal/discovery`](../internal/discovery) |
+| Accept events, on a socket of their own | [`internal/dispatcher`](../internal/dispatcher), which hands them to [`internal/discovery`](../internal/discovery) and looks for answers after a comment |
 | Read the repositories, and queue what each reconciler matches | [`internal/discovery`](../internal/discovery), into [`internal/workqueue`](../internal/workqueue) |
 | Decide when to run, and check the limits | [`internal/dispatcher`](../internal/dispatcher), with counts from [`internal/quota`](../internal/quota) and [`internal/usage`](../internal/usage) |
 | Look up a queued work item, or find one | The reconciler's folder in [`internal/reconcile`](../internal/reconcile) |
@@ -119,7 +119,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 | [`skill`](../internal/skill) | Writes the skills that a run gets |
 | [`untrusted`](../internal/untrusted) | Reads files from the guest, and makes text safe to put in prompts and on GitHub |
 | [`statefile`](../internal/statefile) | Writes JSON state files atomically |
-| [`discovery`](../internal/discovery) | Reads each repository once for all agents, and the items that events name, and queues what their reconcilers want |
+| [`discovery`](../internal/discovery) | Reads each repository once for all agents, and what events name, and queues what their reconcilers want |
 | [`workqueue`](../internal/workqueue) | Keeps work that agents can't start yet, saved to disk. `discovery` adds to it, and `dispatcher` runs agents on it. |
 | [`proxy`](../internal/proxy) | Blocks private addresses, and hosts that an agent may not reach |
 | [`repotest`](../internal/repotest) | Tests that check the whole repository: the docs, and which package can import what |
@@ -136,7 +136,7 @@ Use each word only for the meaning it has here, in code and in docs. Some names 
 | **CLI** | The program that does the agent's work in the microVM, such as Claude Code |
 | **Clone** | The copy of a repository that one run works on, at `/work` |
 | **Dispatcher** | The part of `hl-agentd` that decides when to run an agent, and takes each run from start to cleanup |
-| **Event** | A message that an issue or pull request changed. It's only a hint: `hl-agentd` reads the item from GitHub. |
+| **Event** | A message that something changed in a repository, such as an issue, a check or a branch. It's only a hint: `hl-agentd` reads what it names from GitHub. |
 | **Finding** | A problem in the code that an agent reports |
 | **Fleet** | A host's agents, and the settings they share |
 | **Guest** | The inside of a microVM. Everything that comes from it is untrusted. |

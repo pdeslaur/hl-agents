@@ -156,6 +156,8 @@ type Server struct {
 	router *discovery.Router
 	// poller is also nil without an observerIdentity.
 	poller *discovery.Poller
+	// followUpWake tells followUpAll that a FollowUp is due, or that a run ended. It's nil before RunQueue.
+	followUpWake chan struct{}
 
 	// activeTranscripts holds the transcript folders of runs still going.
 	activeTranscripts map[string]bool
@@ -708,7 +710,7 @@ func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRec
 
 func (s *Server) execute(ctx context.Context, p *preparedRun) {
 	// Last, so the agent doesn't count as idle before the cleanup is done.
-	defer s.runs.end(p.record)
+	defer s.runEnded(p.record)
 	r := newRunSetup(s, p)
 	defer r.cleanUp()
 

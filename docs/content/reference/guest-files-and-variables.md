@@ -117,7 +117,7 @@ Once a question is posted, `hl-agentd` closes the tab right away without waiting
 
 ## How answers are read
 
-Every 2 minutes, or every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}) if that's shorter, and at `hl-agentctl reconcile`, `hl-agentd` uses the `questionIdentity` token to read the comments posted after an open question. It takes the first one that starts with `/answer`, followed by a space or new line and an answer. The author must be an `OWNER`, `MEMBER` or `COLLABORATOR` of the repository.
+Every 2 minutes, or every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}) if that's shorter, at `hl-agentctl reconcile` and after an [event]({{< relref "/reference/http-api#post-events" >}}) for a comment, `hl-agentd` uses the `questionIdentity` token to read the comments posted after an open question. It takes the first one that starts with `/answer`, followed by a space or new line and an answer. The author must be an `OWNER`, `MEMBER` or `COLLABORATOR` of the repository.
 
 For a question with three options, where option 2 is `Bake it into the images`:
 

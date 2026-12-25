@@ -18,20 +18,23 @@ type agentPace struct {
 	usageAt time.Time
 	// followedUp is when the agent's reconciler last did its FollowUp.
 	followedUp time.Time
+	// followUpDue is set when something happened since then that a FollowUp has to look at.
+	followUpDue bool
 	// lookupAt has when each item can be looked up again, by its key.
 	lookupAt map[string]time.Time
 }
 
 // pacing is what pace knows about one of an agent's items.
 type pacing struct {
-	usageAt    time.Time
-	followedUp time.Time
-	lookupAt   time.Time
+	usageAt     time.Time
+	followedUp  time.Time
+	followUpDue bool
+	lookupAt    time.Time
 }
 
 func (p *pace) of(agent, key string) (item pacing) {
 	p.change(agent, func(a *agentPace) {
-		item = pacing{usageAt: a.usageAt, followedUp: a.followedUp, lookupAt: a.lookupAt[key]}
+		item = pacing{usageAt: a.usageAt, followedUp: a.followedUp, followUpDue: a.followUpDue, lookupAt: a.lookupAt[key]}
 	})
 	return item
 }
@@ -40,8 +43,13 @@ func (p *pace) usageRefused(agent string, again time.Time) {
 	p.change(agent, func(a *agentPace) { a.usageAt = again })
 }
 
+// followedUp has to be called before the FollowUp, which can miss what happens while it reads GitHub.
 func (p *pace) followedUp(agent string, now time.Time) {
-	p.change(agent, func(a *agentPace) { a.followedUp = now })
+	p.change(agent, func(a *agentPace) { a.followedUp, a.followUpDue = now, false })
+}
+
+func (p *pace) needsFollowUp(agent string) {
+	p.change(agent, func(a *agentPace) { a.followUpDue = true })
 }
 
 func (p *pace) lookedUp(agent, key string, now, again time.Time) {
