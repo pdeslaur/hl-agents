@@ -139,10 +139,10 @@ func (rs *Reviews) publishAll(ctx context.Context, store *unpublishedStore) {
 		case errors.Is(err, github.ErrNotFound):
 			log.Warn("review check is gone, dropping its result", "err", err)
 		case err != nil:
-			log.Warn("review still can't be published, trying again at the next poll", "err", err)
+			log.Warn("review still can't be published, trying again later", "err", err)
 			continue
 		default:
-			log.Info("ended review check at a later poll")
+			log.Info("ended review check after its run")
 		}
 		if err := store.remove(res); err != nil {
 			log.Warn("forget published review failed", "err", err)
@@ -323,7 +323,7 @@ func (r *review) After(ctx context.Context, end reconcile.End) {
 				log.Error("review check is still in progress, giving up", "err", err)
 				return
 			}
-			log.Warn("review check is still in progress, trying again at the next poll")
+			log.Warn("review check is still in progress, trying again later")
 			return
 		case <-time.After(retryInterval):
 		}

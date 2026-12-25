@@ -11,11 +11,14 @@ import (
 // ErrNotAKey means that a Resolver can't ever look up a key, because it's malformed or of another reconciler's kind.
 var ErrNotAKey = errors.New("not a work item key of this reconciler")
 
+// ErrNotReady means that an item can need work soon, and that no event on GitHub will say when.
+var ErrNotReady = errors.New("not ready yet")
+
 // Resolver looks up one item of a reconciler by its key.
 type Resolver interface {
 	// Resolve checks GitHub again and returns the item that key names, or nil when it no longer needs work. It
-	// returns ErrNotAKey when key is malformed or of another reconciler's kind, and another error when GitHub can't be
-	// read.
+	// returns ErrNotAKey when key is malformed or of another reconciler's kind, ErrNotReady when the item has to be
+	// looked up again soon, and another error when GitHub can't be read.
 	//
 	// It doesn't check the item's attempts, or whether an interrupted run still works on it. Check the attempts after
 	// Resolve, because it can reset them.
@@ -44,7 +47,8 @@ func ParseItemKey(key string) (repo, label string, err error) {
 	return parts[0] + "/" + parts[1], parts[2], nil
 }
 
-// ResolveFunc returns the item with label in repo, or nil when it no longer needs work.
+// ResolveFunc returns the item with label in repo, or nil when it no longer needs work. Its errors are those of
+// Resolver.Resolve.
 type ResolveFunc func(ctx context.Context, repo, token, label string) (*WorkItem, error)
 
 type resolver struct {

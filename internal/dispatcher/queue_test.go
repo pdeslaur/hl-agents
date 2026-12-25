@@ -34,6 +34,8 @@ type queueFixture struct {
 	stop   func()
 	began  time.Time
 	runFor time.Duration
+	// pollInterval is 2 minutes unless the test changes it.
+	pollInterval time.Duration
 
 	mu     sync.Mutex
 	runErr error
@@ -50,7 +52,7 @@ func newQueueFixture(t *testing.T, change func(*fleet.Agent)) *queueFixture {
 	if change != nil {
 		change(&agent)
 	}
-	f := &queueFixture{t: t, gh: githubtest.New(t, qRepo, ""), agent: agent, began: time.Now()}
+	f := &queueFixture{t: t, gh: githubtest.New(t, qRepo, ""), agent: agent, began: time.Now(), pollInterval: 2 * time.Minute}
 	for _, number := range []int{1, 2} {
 		f.gh.AddIssue(githubtest.Issue{Number: number, Title: "Fix it", Labels: []string{"agent"}})
 	}
@@ -111,7 +113,7 @@ func (f *queueFixture) start() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		f.RunQueue(ctx, f.queue, 2*time.Minute)
+		f.RunQueue(ctx, f.queue, f.pollInterval)
 	}()
 	f.stop = func() {
 		cancel()
@@ -307,7 +309,7 @@ func TestUsageLimitIsCheckedOnceForAllItems(t *testing.T) {
 	})
 }
 
-func TestItemWithoutWorkIsDroppedAndLookedUpOncePerPollInterval(t *testing.T) {
+func TestItemWithoutWorkIsDroppedAndNotLookedUpInALoop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newQueueFixture(t, nil)
 		f.gh.AddIssue(githubtest.Issue{Number: 3, Title: "Not for agents"})
@@ -319,12 +321,12 @@ func TestItemWithoutWorkIsDroppedAndLookedUpOncePerPollInterval(t *testing.T) {
 			t.Error("no GitHub requests, want a lookup")
 		}
 
-		for at := 10 * time.Second; at < 2*time.Minute; at += 10 * time.Second {
+		for at := 5 * time.Second; at < 30*time.Second; at += 5 * time.Second {
 			f.waitUntil(at)
 			f.found(3)
 		}
 		f.checkRequests(lookup)
-		f.waitUntil(2 * time.Minute)
+		f.waitUntil(30 * time.Second)
 		f.checkRequests(2 * lookup)
 		f.checkStarts()
 		f.checkQueued(0)

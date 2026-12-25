@@ -54,6 +54,39 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestResolveNotReady(t *testing.T) {
+	for name, change := range map[string]func(*githubtest.Issue){
+		"mergeability is unknown":       func(pr *githubtest.Issue) { pr.Mergeable = nil },
+		"mergeability is being checked": func(pr *githubtest.Issue) { pr.MergeableState = "unknown" },
+		"just updated":                  func(pr *githubtest.Issue) { pr.UpdatedAt = time.Now() },
+		"just pushed": func(pr *githubtest.Issue) {
+			pr.CheckSuites = []githubtest.CheckSuite{suite("octo-sts", "queued", "", 0, 0)}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rs, gh := newReviews(t)
+			changePR(gh, change)
+			if item, err := resolve(t, rs, fleet.GitHubReviewsReconciler{}, key7); item != nil || !errors.Is(err, reconcile.ErrNotReady) {
+				t.Errorf("Resolve() = %+v, %v, want ErrNotReady", item, err)
+			}
+		})
+	}
+}
+
+func TestNextPassesOverPullRequestsThatAreNotReady(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	unknown := cleanPR(7, sha1)
+	unknown.Mergeable = nil
+	gh.AddIssue(unknown)
+	fresh := cleanPR(8, sha1)
+	fresh.UpdatedAt = time.Now()
+	gh.AddIssue(fresh)
+	gh.AddIssue(cleanPR(9, sha2))
+	if item := next(t, gh, Source{}, nil); item == nil || item.PR.Number != 9 {
+		t.Errorf("Next() = %+v, want #9", item)
+	}
+}
+
 func TestResolvePublishesSkippedCheck(t *testing.T) {
 	rs, gh := newReviews(t)
 	changePR(gh, func(pr *githubtest.Issue) { pr.Labels = []string{"skip-review"} })

@@ -17,7 +17,7 @@ type candidate struct {
 	lastCommit time.Time
 }
 
-// choose returns the listed pull request as a candidate, or nil to pass over it.
+// choose returns the listed pull request as a candidate, or nil to pass over it. Its errors are those of inspect.
 func (s *Source) choose(ctx context.Context, repo, token string, listed github.PullRequest, skip reconcile.SkipFunc) (*candidate, error) {
 	if !s.Filter.Selects(repo, listed) {
 		return nil, nil
@@ -34,15 +34,14 @@ func (s *Source) choose(ctx context.Context, repo, token string, listed github.P
 }
 
 // inspect returns the pull request as a candidate, or nil to pass over it. detail is the full response for listed,
-// which has already passed the filters.
+// which has already passed the filters. It returns reconcile.ErrNotReady while GitHub checks for conflicts.
 func (s *Source) inspect(ctx context.Context, repo, token string, listed, detail github.PullRequest) (*candidate, error) {
 	// Defense-in-depth fork check on the full PR response.
 	if !reconcile.IsSameRepoPR(repo, detail.Head, detail.Base) {
 		return nil, nil
 	}
-	if detail.Mergeable == nil || strings.EqualFold(detail.MergeableState, "unknown") {
-		// GitHub is still computing mergeability; wait for the next poll.
-		return nil, nil
+	if !reconcile.MergeabilityKnown(detail) {
+		return nil, reconcile.ErrNotReady
 	}
 
 	nonMergeCommits, lastCommit, err := s.inspectCommits(ctx, repo, listed.Number, token)
