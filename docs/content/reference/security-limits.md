@@ -81,6 +81,14 @@ The proxy always refuses these addresses, for every agent:
 
 **The token isn't revoked when the run ends.** `hl-agentd` leaves it to expire.
 
+## Event socket
+
+This applies to a fleet with [`events`]({{< relref "/reference/fleet#events" >}}).
+
+**Whoever reaches the event socket can send any event.** `hl-agentd` can't see who sent it. An event can't start a run directly: `hl-agentd` looks on GitHub at what it names, and the agents' [limits]({{< relref "/learn/what-limits-a-run" >}}) still apply. The worst case is wasted lookups, and work that starts sooner than a poll would find it.
+
+**With SELinux, every container on the host may connect to programs of regular users.** The policy that `hl` installs allows `container_t` to connect to Unix sockets of `unconfined_t`, not only to the event socket. Mounts and file permissions still decide which sockets a container can reach.
+
 ## Files, runs and host
 
 **Read only doesn't mean secret.** An agent can't change the file you mount with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}), but it can read it and send it somewhere.

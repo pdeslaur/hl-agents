@@ -323,7 +323,7 @@ curl -i --unix-socket /var/lib/hl-agents-events/events.sock \
 HTTP/1.1 202 Accepted
 ```
 
-**The event socket is off by default.** `hl-agentd` listens on the path in its `EVENTS_SOCK` environment variable, and doesn't when it's empty. The folder has to exist. Any user who can enter the folder can send events, so its permissions are the lock.
+**The event socket is off by default.** Turn it on with the fleet's [`events`]({{< relref "/reference/fleet#events" >}}), which sets the `EVENTS_SOCK` environment variable of `hl-agentd` to the socket's path. Any user who can enter the socket's folder can send events, so its permissions are the lock.
 
 | Header | Description |
 |---|---|

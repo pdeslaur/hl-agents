@@ -43,7 +43,7 @@ agents: "deps": {
 
 ## Queued work
 
-**With a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}), an agent finds its own work.** A **reconciler** is the whole loop: find work, check limits, run the agent, follow up. `hl-agentd` looks for work all the time and queues it. The agent starts on it as soon as it's free and its [limits]({{< relref "/learn/what-limits-a-run" >}}) allow, so it can start one run right after another. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
+**With a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}), an agent finds its own work.** A **reconciler** is the whole loop: find work, check limits, run the agent, follow up. `hl-agentd` polls GitHub for work and queues it. With [GitHub events]({{< relref "/guides/set-up/start-work-from-github-events" >}}), it also queues work seconds after something changes. The agent starts on it as soon as it's free and its [limits]({{< relref "/learn/what-limits-a-run" >}}) allow, so it can start one run right after another. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
 
 **Queued work waits while the agent can't run.** It stays queued while the agent is already running, paused or over its limits, and starts once the agent can run, also after `hl-agentd` restarts.
 

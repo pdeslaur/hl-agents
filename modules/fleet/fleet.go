@@ -413,6 +413,11 @@ type Sources struct {
 	GitHub *GitHubSource `json:"github,omitempty"`
 }
 
+// Events mirrors #Events in fleet.cue.
+type Events struct {
+	RelayGID int `json:"relayGID"`
+}
+
 const defaultPollInterval = 2 * time.Minute
 
 // GitHubPollInterval returns the time between polls of GitHub.
@@ -443,6 +448,7 @@ type Fleet struct {
 	SPIFFE            bool             `json:"spiffe"`
 	Rex               bundle.Artifact  `json:"rex"`
 	Sources           *Sources         `json:"sources,omitempty"`
+	Events            *Events          `json:"events,omitempty"`
 	Agents            map[string]Agent `json:"agents"`
 
 	TranscriptRetentionDays int `json:"transcriptRetentionDays"`

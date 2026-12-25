@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Everything is built except webhooks ([#292](https://github.com/pdeslaur/hl-agents/issues/292)), which [ADR-002](0002-cloudevent-ingestion.md) designs. [Architecture](../ARCHITECTURE.md#from-work-to-outcome) shows how the parts work together.
+Accepted. Everything is built, including webhooks, which [ADR-002](0002-cloudevent-ingestion.md) designs. [Architecture](../ARCHITECTURE.md#from-work-to-outcome) shows how the parts work together.
 
 ## Date
 

@@ -255,6 +255,13 @@ import "github.com/pdeslaur/hl/schema"
 	github?: #GitHubSource
 }
 
+// #Events lets hl-agentd accept events from a relay on the host.
+#Events: {
+	// Group ID of the relay that may send events, which is the uid of its hl
+	// service. It must differ from the fleet's uid.
+	relayGID: int & >=1000 & <=9999
+}
+
 // #Fleet is a host module that configures crun-krun, a lingering Rex Server,
 // and the hl-agentd dispatcher on a systemd host.
 #Fleet: {
@@ -290,6 +297,10 @@ import "github.com/pdeslaur/hl/schema"
 	// Settings of each source of work, shared by all agents. An agent with a
 	// reconciler needs github.observerIdentity.
 	sources?: #Sources
+
+	// Accept events on a socket that only the relay's group, user and root can
+	// reach. Off when it's not set.
+	events?: #Events
 
 	agents: [Name=string]: #Agent
 }

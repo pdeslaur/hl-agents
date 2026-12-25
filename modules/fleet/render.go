@@ -25,6 +25,11 @@ const (
 	proxyUnit  = "hl-agents-proxy.service"
 	rexUnit    = "rex-server.service"
 	agentdUnit = "hl-agentd.service"
+
+	// eventsDir is outside the home, which only the fleet's user can enter.
+	eventsDir = "/var/lib/hl-agents-events"
+	// eventsPolicy sets the name of the SELinux module: semodule takes it from the file.
+	eventsPolicy = "/usr/local/share/hl-agents/hl-agents-events.cil"
 )
 
 // Render configures crun-krun, the agents user, Rex Server, fleet.json and hl-agentd's user service.
@@ -44,6 +49,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		}
 	}
 	if _, err := f.Sources.GitHubPollInterval(); err != nil {
+		return err
+	}
+	if err := f.checkEvents(); err != nil {
 		return err
 	}
 
@@ -69,6 +77,9 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 		return err
 	}
 	if err := f.addServiceFiles(h, b); err != nil {
+		return err
+	}
+	if err := f.addEvents(h, b); err != nil {
 		return err
 	}
 	f.addUnits(b)
@@ -111,6 +122,25 @@ func (f *Fleet) addFolders(b *modules.Builder) {
 		path.Join(f.Home, ".config", "containers"),
 		f.quadletDir(),
 	)
+}
+
+// addEvents adds the folder of the event socket, and lets containers use it on a host with SELinux.
+func (f *Fleet) addEvents(h modules.Host, b *modules.Builder) error {
+	if f.Events == nil {
+		return nil
+	}
+	// By number, because hl may create the relay's group later.
+	b.Dir(bundle.Dir{Path: eventsDir, Owner: fmt.Sprintf("%s:%d", f.User, f.Events.RelayGID), Mode: 0o750})
+	if h.Platform.LSM != bundle.SELinux {
+		return nil
+	}
+	b.Dir(bundle.Dir{Path: path.Dir(eventsPolicy), Owner: modules.RootOwner, Mode: 0o755})
+	return b.Template(bundle.File{
+		Path:    eventsPolicy,
+		Owner:   modules.RootOwner,
+		Mode:    0o644,
+		Trigger: []string{"sh", "-c", fmt.Sprintf("semodule -i %s && restorecon -R %s", eventsPolicy, eventsDir)},
+	}, tmpl, "hl-agents-events.cil.tmpl", struct{ EventsDir string }{eventsDir})
 }
 
 // addPrograms adds rex, and hl-agentd and hl-agentctl when they're embedded in hl.
@@ -177,6 +207,10 @@ func (f *Fleet) addServiceFiles(h modules.Host, b *modules.Builder) error {
 	if tsHost == "" {
 		tsHost = h.Name + "-agents"
 	}
+	var eventsSock string
+	if f.Events != nil {
+		eventsSock = path.Join(eventsDir, "events.sock")
+	}
 	data := struct {
 		RexPath           string
 		AgentdPath        string
@@ -186,6 +220,7 @@ func (f *Fleet) addServiceFiles(h modules.Host, b *modules.Builder) error {
 		ProxyImage        string
 		ProxyPort         int
 		SockPath          string
+		EventsSock        string
 		Tailscale         bool
 		TailscaleHostname string
 		SPIFFE            bool
@@ -198,6 +233,7 @@ func (f *Fleet) addServiceFiles(h modules.Host, b *modules.Builder) error {
 		ProxyImage:        f.ProxyImage,
 		ProxyPort:         f.ProxyPort,
 		SockPath:          path.Join(f.Home, "hl-agentd.sock"),
+		EventsSock:        eventsSock,
 		Tailscale:         f.Tailscale,
 		TailscaleHostname: tsHost,
 		SPIFFE:            f.SPIFFE,

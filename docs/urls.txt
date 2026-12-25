@@ -41,6 +41,7 @@
 /guides/set-up/
 /guides/set-up/add-to-your-own-hl/
 /guides/set-up/install-hl-agents/
+/guides/set-up/start-work-from-github-events/
 /guides/set-up/watch-runs-in-rex/
 /guides/skills/
 /guides/start-a-run-by-hand/

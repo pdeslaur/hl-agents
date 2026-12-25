@@ -269,6 +269,85 @@ func TestRenderSPIFFE(t *testing.T) {
 	}
 }
 
+func renderEvents(t *testing.T, events *Events, lsm bundle.LSM) (bundle.Bundle, error) {
+	t.Helper()
+	var bnd bundle.Bundle
+	f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Events: events}
+	h := modules.Host{Name: "mini01", Platform: bundle.Platform{Arch: "amd64", Init: bundle.Systemd, LSM: lsm}}
+	err := f.Render(h, modules.NewBuilder(&bnd, "fleet", map[string]string{}))
+	return bnd, err
+}
+
+func TestRenderEvents(t *testing.T) {
+	const (
+		folder = "/var/lib/hl-agents-events"
+		policy = "/usr/local/share/hl-agents/hl-agents-events.cil"
+		unit   = "/var/lib/hl-agents/.config/systemd/user/hl-agentd.service"
+	)
+	for name, tc := range map[string]struct {
+		events     *Events
+		lsm        bundle.LSM
+		wantFolder bool
+		wantPolicy bool
+	}{
+		"off, with SELinux":    {nil, bundle.SELinux, false, false},
+		"off, without SELinux": {nil, bundle.AppArmor, false, false},
+		"set, with SELinux":    {&Events{RelayGID: 2012}, bundle.SELinux, true, true},
+		"set, without SELinux": {&Events{RelayGID: 2012}, bundle.AppArmor, true, false},
+		"set, with no LSM":     {&Events{RelayGID: 2012}, "none", true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bnd, err := renderEvents(t, tc.events, tc.lsm)
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+
+			i := slices.IndexFunc(bnd.Dirs, func(d bundle.Dir) bool { return d.Path == folder })
+			if got := i >= 0; got != tc.wantFolder {
+				t.Errorf("has %s = %v, want %v", folder, got, tc.wantFolder)
+			} else if got && (bnd.Dirs[i].Owner != "agents:2012" || bnd.Dirs[i].Mode != 0o750) {
+				t.Errorf("event folder = %+v, want agents:2012 0750", bnd.Dirs[i])
+			}
+
+			files := make(map[string]bundle.File)
+			for _, file := range bnd.Files {
+				files[file.Path] = file
+			}
+			const env = "\nEnvironment=EVENTS_SOCK=/var/lib/hl-agents-events/events.sock\n"
+			if text := files[unit].Parts[0].Text; strings.Contains(text, env) != tc.wantFolder || strings.Contains(text, "EVENTS_SOCK") != tc.wantFolder {
+				t.Errorf("hl-agentd.service sets EVENTS_SOCK wrong, want it set to the event socket = %v:\n%s", tc.wantFolder, text)
+			}
+
+			file, ok := files[policy]
+			if ok != tc.wantPolicy {
+				t.Fatalf("has %s = %v, want %v", policy, ok, tc.wantPolicy)
+			}
+			if !ok {
+				return
+			}
+			for _, want := range []string{
+				`(filecon "/var/lib/hl-agents-events(/.*)?" any (system_u object_r container_file_t ((s0) (s0))))`,
+				"(allow container_t unconfined_t (unix_stream_socket (connectto)))",
+			} {
+				if !strings.Contains(file.Parts[0].Text, want) {
+					t.Errorf("policy has no %s:\n%s", want, file.Parts[0].Text)
+				}
+			}
+			wantTrigger := []string{"sh", "-c", "semodule -i " + policy + " && restorecon -R " + folder}
+			if !slices.Equal(file.Trigger, wantTrigger) {
+				t.Errorf("policy trigger = %q, want %q", file.Trigger, wantTrigger)
+			}
+		})
+	}
+}
+
+func TestRenderRejectsFleetUserAsRelay(t *testing.T) {
+	_, err := renderEvents(t, &Events{RelayGID: 3000}, bundle.SELinux)
+	if want := "events.relayGID 3000 is the fleet's own uid"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Render() err = %v, want %q", err, want)
+	}
+}
+
 func TestRenderRejectsInvalidPromptTemplate(t *testing.T) {
 	var bnd bundle.Bundle
 	b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
@@ -754,6 +833,27 @@ func TestSourcesCUESchema(t *testing.T) {
 			err := def.Unify(def.Context().CompileString(`{sources: ` + tc.sources + `}`)).Validate()
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Errorf("validate sources: got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestEventsCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#Fleet")
+	for name, tc := range map[string]struct {
+		events string
+		want   string
+	}{
+		"relay's group":  {`{relayGID: 2012}`, ""},
+		"no group":       {`{}`, "events.relayGID: "},
+		"system group":   {`{relayGID: 999}`, "events.relayGID: "},
+		"above any uid":  {`{relayGID: 10000}`, "events.relayGID: "},
+		"unknown option": {`{relayGID: 2012, relay: "events"}`, "events.relay: field not allowed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := def.Unify(def.Context().CompileString(`{events: ` + tc.events + `}`)).LookupPath(cue.ParsePath("events")).Validate(cue.Concrete(true))
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("validate events: got %v, want %q", err, tc.want)
 			}
 		})
 	}
