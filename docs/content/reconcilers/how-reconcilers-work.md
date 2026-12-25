@@ -38,7 +38,7 @@ agents: "issues": {
 3. **Run the agent.** `hl-agentd` starts one [run]({{< relref "/learn/how-a-run-works" >}}) in a fresh microVM and waits for it to end.
 4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/reconcilers/questions-and-answers" >}}), records an audited path, files audit findings as issues, or publishes a review as a check.
 
-**Work starts in the order it was queued.** An older issue that becomes ready later waits behind those already queued. Only an issue whose [question]({{< relref "/reconcilers/questions-and-answers" >}}) you answered goes first.
+**Work starts in the order it was queued.** An older issue that becomes ready later waits behind those already queued. An issue whose [question]({{< relref "/reconcilers/questions-and-answers" >}}) you answered goes first, then work from [events]({{< relref "/reference/http-api#post-events" >}}).
 
 **Runs start back to back.** While work is queued, the agent starts on the next item right after a run ends. To spread runs out, set [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}), such as one run per `"6h"`. A `reconciler` can't be combined with a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}).
 
