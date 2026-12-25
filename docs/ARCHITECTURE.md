@@ -14,6 +14,7 @@ flowchart TD
     W -->|no, try later| Q
     W -->|yes| T{Does the item still need work?}
     T -->|no| N[Drop it]
+    T -->|not ready yet| Q
     T -->|yes| P[Render the prompt]
     C1[hl-agentctl reconcile] --> X{Does the reconciler find a work item?}
     X -->|no| N1[Nothing to do]

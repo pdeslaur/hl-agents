@@ -104,7 +104,11 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 		if err != nil {
 			return nil, err
 		}
-		if item, err := s.workItem(ctx, repo, token, pr, skip); item != nil || err != nil {
+		item, err := s.workItem(ctx, repo, token, pr, skip)
+		if errors.Is(err, reconcile.ErrNotReady) {
+			continue
+		}
+		if item != nil || err != nil {
 			return item, err
 		}
 	}
@@ -118,8 +122,9 @@ func (s *Source) inspected() reconcile.PRSelector {
 	return selector
 }
 
-// workItem returns the review of pr, or nil when it needs none now. It publishes a skipped check when pr needs one. pr
-// has to be the full response, not one from a list.
+// workItem returns the review of pr, or nil when it needs none now. It returns reconcile.ErrNotReady while GitHub checks
+// for conflicts or CI gets time to start. It publishes a skipped check when pr needs one. pr has to be the full response,
+// not one from a list.
 func (s *Source) workItem(ctx context.Context, repo, token string, pr github.PullRequest, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
 	if !s.inspected().Selects(repo, pr) || s.unpublished != nil && s.unpublished(repo, pr.Head.SHA) {
 		return nil, nil
@@ -134,7 +139,10 @@ func (s *Source) workItem(ctx context.Context, repo, token string, pr github.Pul
 		}
 		return nil, nil
 	}
-	if !mergeable(pr) {
+	if !reconcile.MergeabilityKnown(pr) {
+		return nil, reconcile.ErrNotReady
+	}
+	if conflicted := !*pr.Mergeable || strings.EqualFold(pr.MergeableState, "dirty"); conflicted {
 		return nil, nil
 	}
 	label := runLabel(pr.Number, pr.Head.SHA)
@@ -177,8 +185,8 @@ func (s *Source) FollowUp(ctx context.Context) []string {
 	return nil
 }
 
-// Resolver returns the Resolver for the pull requests in repos. A commit that isn't ready for a review needs no work
-// yet: look it up again later. It publishes skipped checks, as Next does.
+// Resolver returns the Resolver for the pull requests in repos. A commit whose checks are still running needs no work
+// yet: look it up again after they end. It publishes skipped checks, as Next does.
 func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {
 	return reconcile.NewResolver(repos, tokenFor, s.resolve)
 }
@@ -280,14 +288,8 @@ func runLabel(number int, sha string) string {
 	return fmt.Sprintf("%s-%s", reconcile.PRRunLabel(number), sha[:min(len(sha), shortSHALen)])
 }
 
-// mergeable is false for a conflict, and while GitHub still checks for one.
-func mergeable(pr github.PullRequest) bool {
-	return pr.Mergeable != nil && *pr.Mergeable &&
-		!strings.EqualFold(pr.MergeableState, "unknown") && !strings.EqualFold(pr.MergeableState, "dirty")
-}
-
 // needsReview reports whether CI passed on pr's latest commit and no review of it is completed. A skipped
-// check isn't a review.
+// check isn't a review. It returns reconcile.ErrNotReady while CI gets time to start.
 func (s *Source) needsReview(ctx context.Context, token, repo string, pr github.PullRequest) (bool, error) {
 	checkApp := cmp.Or(s.CheckApp, DefaultCheckApp)
 
@@ -314,7 +316,7 @@ func (s *Source) needsReview(ctx context.Context, token, repo string, pr github.
 	}
 	// Suites can be older than the pull request, whose opening starts CI too.
 	if time.Since(firstSuite) < ciStartDelay || time.Since(pr.UpdatedAt) < ciStartDelay {
-		return false, nil
+		return false, reconcile.ErrNotReady
 	}
 
 	runs, err := s.Client.ListCheckRuns(ctx, token, repo, pr.Head.SHA)

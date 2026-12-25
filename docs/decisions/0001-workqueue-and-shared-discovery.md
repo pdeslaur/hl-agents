@@ -47,7 +47,7 @@ Introduce a **source-agnostic, key-based, deduplicating workqueue** (modeled aft
 Avoid adding GitHub-specific fields directly to the top level of `fleet.Fleet`. Instead, scope observer settings under a per-source block, `sources.github`:
 
 - **`sources.github.observerIdentity`** (host-only, read-only: `issues: read`, `pull_requests: read`, `contents: read`): required in every fleet with a `reconciler`, with no fallback to polling per agent. Its token never enters a microVM, and validation rejects `observerIdentity == agent.STSIdentity`. Polls never mint an agent's write-scoped `stsIdentity`.
-- **`sources.github.pollInterval`** (optional, 2 minutes by default): controls how often the shared GitHub observer polls, and how often `hl-agentd` looks for answers to questions.
+- **`sources.github.pollInterval`** (optional, 2 minutes by default): controls how often the shared GitHub observer polls.
 - Future entity sources (alerts, other trackers, etc.) add their own sibling source block with their own auth and polling/event settings, without changing the workqueue or worker loop.
 
 ### 2. Pluggable Source Observers (Discovery)
@@ -74,7 +74,7 @@ type WorkKey struct {
 ```
 
 - The workqueue treats `Key` as opaque; only the source's triggers interpret its structure (such as splitting `owner/repo` and `issue-42` for GitHub).
-- Follow-ups, such as reading the answers to questions, don't go through the Router. The dispatcher does them for idle agents once per `pollInterval`, and before routine work if the last one is older than that. Answers are read with the agent's `questionIdentity`. An answered question enqueues `WorkKey{Agent, "github", "owner/repo/issue-N"}` with elevated priority.
+- Follow-ups, such as reading the answers to questions, don't go through the Router. The dispatcher does them for idle agents every 2 minutes, or every `pollInterval` if that's shorter, and before routine work if the last one is older than that. Answers are read with the agent's `questionIdentity`. An answered question enqueues `WorkKey{Agent, "github", "owner/repo/issue-N"}` with elevated priority.
 - Manual commands don't use the queue. `hl-agentctl run` starts a run directly, and `hl-agentctl reconcile` searches GitHub itself.
 
 ### 4. Key-Based Workqueue
@@ -83,7 +83,7 @@ type WorkKey struct {
 
 - **Deduplication:** A key is queued at most once. The Router adds keys with `Queue.Add`, which leaves a key that is waiting, delayed or in flight as it is. Follow-ups use `Queue.Enqueue`, which makes the key ready now, keeps the higher priority, and gives an in-flight key another turn once its current one finishes.
 - **Priority:** Keys from follow-ups, such as newly answered questions, dequeue ahead of routine work.
-- **Pace:** Work starts as soon as the agent is free and its limits allow. `rateLimits` set its pace. Routine work is looked up at most once per `pollInterval` for each key, because lists don't show everything that makes an item need work.
+- **Pace:** Work starts as soon as the agent is free and its limits allow. `rateLimits` set its pace. Routine work is looked up at most once every 30 seconds for each key, or once per `pollInterval` if that's shorter, because lists don't show everything that makes an item need work.
 - **Delayed requeue (`RequeueAt`):** When a worker cannot run a key yet, it returns the exact time to try again instead of dropping the key: `pause.Until` when the agent is `Paused`, the next free slot at `rateLimits`, and 10 minutes later at `usageLimit`, which is checked once for all of the agent's keys, or after a failed lookup. It doesn't wait for the plan's limit to reset, because a run can be allowed before that.
 - **Persistence:** Queue state is persisted to a JSON file under `<stateDir>/workqueue.json` (matching the stores for quotas, questions, and audited paths) so queued work survives `hl-agentd` restarts and live config reloads. Delays are saved too, but `Queue.MakeReady` ends them when `hl-agentd` starts, when it loads another config, and when a run that started clears a pause, because their reasons may be gone. The time between lookups of a key, and between checks of a full `usageLimit`, still applies.
 - **Per-agent concurrency:** The worker pool enforces per-agent concurrency (1, as before, and cleanly extensible later).

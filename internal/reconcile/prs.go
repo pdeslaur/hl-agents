@@ -82,6 +82,12 @@ func containsFold(list []string, want string) bool {
 	return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, want) })
 }
 
+// MergeabilityKnown reports whether GitHub has checked pr for conflicts. pr has to be the full response, not one from a
+// list.
+func MergeabilityKnown(pr github.PullRequest) bool {
+	return pr.Mergeable != nil && !strings.EqualFold(pr.MergeableState, "unknown")
+}
+
 // PRRunLabel returns the worktree/session/attempt label for a pull request number.
 func PRRunLabel(number int) string {
 	return fmt.Sprintf("pr-%d", number)

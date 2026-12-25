@@ -22,12 +22,19 @@ const (
 	busyRetry = time.Minute
 	// failedRetry is when to try again after a failed lookup or preparation, or a full usageLimit.
 	failedRetry = 10 * time.Minute
+	// followUpInterval is the longest time between two FollowUps of an idle agent.
+	followUpInterval = 2 * time.Minute
+	// notReadyRetry is when to look up an item again that wasn't ready.
+	notReadyRetry = 2 * time.Minute
+	// lookupInterval is the shortest time between two routine lookups of one item.
+	lookupInterval = 30 * time.Second
 	// urgent is the priority of an item that goes before routine work, such as an issue that was just answered.
 	urgent = 1
 )
 
 // RunQueue finds work for the agents with a reconciler, and runs them on it until ctx ends, one at a time per agent. It
-// polls GitHub once per pollInterval, and keeps the work in q. Call it once, after RestoreRuns.
+// polls GitHub once per pollInterval, and keeps the work in q. A pollInterval that's shorter than the queue's own delays
+// between requests to GitHub shortens them too. Call it once, after RestoreRuns.
 func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval time.Duration) {
 	router := discovery.NewRouter(q)
 	s.mu.Lock()
@@ -41,7 +48,7 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 		poller := discovery.NewPoller(router, s.sharedTriggers().client, s.GitHubAuth, identity)
 		finders.Go(func() { poller.Run(ctx, pollInterval) })
 	}
-	finders.Go(func() { s.followUpAll(ctx, pollInterval) })
+	finders.Go(func() { s.followUpAll(ctx, min(followUpInterval, pollInterval)) })
 	q.Run(ctx, 1, func(ctx context.Context, key workqueue.WorkKey, priority int) error {
 		return s.runQueued(ctx, key, priority, pollInterval)
 	})
@@ -139,7 +146,7 @@ func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) (
 }
 
 // runQueued runs an agent on the item that key names, postpones the item, or returns nil to drop it. Before routine
-// work, it does a FollowUp when the last is older than pollInterval.
+// work, it does a FollowUp when the last is older than followUpInterval.
 func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority int, pollInterval time.Duration) error {
 	p, err := s.prepareQueued(ctx, key, priority < urgent, pollInterval)
 	if p == nil || err != nil {
@@ -182,15 +189,18 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 		return nil, err
 	}
 	// The agent can be busy each time followUpAll comes by.
-	if routine && s.clock().Sub(pacing.followedUp) >= pollInterval && s.followUp(ctx, key.Agent, agent) {
+	if routine && s.clock().Sub(pacing.followedUp) >= min(followUpInterval, pollInterval) && s.followUp(ctx, key.Agent, agent) {
 		return nil, postpone("urgent work goes first", s.clock())
 	}
 
-	s.pace.lookedUp(key.Agent, key.Key, s.clock(), s.clock().Add(pollInterval))
+	now := s.clock()
+	s.pace.lookedUp(key.Agent, key.Key, now, now.Add(min(lookupInterval, pollInterval)))
 	item, err := s.lookUp(ctx, key, agent)
 	switch {
 	case errors.Is(err, reconcile.ErrNotAKey), err != nil && ctx.Err() != nil:
 		return nil, err
+	case errors.Is(err, reconcile.ErrNotReady):
+		return nil, postpone(reconcile.ErrNotReady.Error(), now.Add(min(notReadyRetry, pollInterval)))
 	case err != nil:
 		return nil, postpone(err.Error(), s.clock().Add(failedRetry))
 	case item == nil:

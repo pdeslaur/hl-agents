@@ -114,7 +114,7 @@ sources: github: {
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `observerIdentity` | string, not the same as any agent's `stsIdentity` | None. *Required* when an agent has a `reconciler`. | The name of the octo-sts [trust policy]({{< relref "/guides/configure-agents/let-an-agent-push#add-a-read-only-identity-for-triggers" >}}) to poll with. The policy needs `issues: read`, `pull_requests: read` and `contents: read`. The identity and its token stay on the host. |
-| `pollInterval` | string, a Go duration above zero | `"2m"` | The time between polls, and between checks for [answers]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}) |
+| `pollInterval` | string, a Go duration above zero | `"2m"` | The time between polls. A value under 2 minutes also shortens the time between checks for [answers]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}), and between lookups of a pull request that isn't ready. A value under 30 seconds also shortens the time between other lookups of one item. |
 
 **Agents that watch the same repository share one poll.** `hl-agentd` polls the repositories of every agent with a [`reconciler`]({{< relref "/reference/reconcilers" >}}), and queues what each reconciler matches. Each agent [works on its queue]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) as soon as it's free and its limits allow.
 

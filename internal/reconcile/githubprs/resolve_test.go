@@ -1,6 +1,7 @@
 package githubprs
 
 import (
+	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -62,7 +63,6 @@ func TestResolveNothingToDo(t *testing.T) {
 		{name: "running checks", change: func(pr *githubtest.Issue) {
 			pr.CheckRuns = append(pr.CheckRuns, githubtest.CheckRun{Name: "lint", Status: "in_progress"})
 		}},
-		{name: "unknown mergeability", change: func(pr *githubtest.Issue) { pr.Mergeable, pr.MergeableState = nil, "unknown" }},
 		{name: "too many commits", change: func(pr *githubtest.Issue) { pr.Commits = append(pr.Commits, pr.Commits...) }},
 		{name: "an issue", change: func(pr *githubtest.Issue) { pr.IsPullRequest = false }},
 		{name: "another number", change: func(pr *githubtest.Issue) { pr.Number = 8 }},
@@ -83,6 +83,29 @@ func TestResolveNothingToDo(t *testing.T) {
 				t.Errorf("Resolve() = %+v, want an item: %t", item, tt.want)
 			}
 		})
+	}
+}
+
+func TestResolveUnknownMergeabilityIsNotReady(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	pr := cleanPR(7)
+	pr.Mergeable, pr.MergeableState = nil, "unknown"
+	gh.AddIssue(pr)
+	src := &Source{Filter: Filter{MaxCommits: 5, IncludeCI: true}, Client: testClient(gh)}
+	if item, err := src.Resolver([]string{"o/r"}, nil).Resolve(t.Context(), "o/r/pr-7"); item != nil || !errors.Is(err, reconcile.ErrNotReady) {
+		t.Errorf("Resolve() = %+v, %v, want ErrNotReady", item, err)
+	}
+}
+
+func TestNextPassesOverUnknownMergeability(t *testing.T) {
+	gh := githubtest.New(t, "o/r", "")
+	unknown := cleanPR(7)
+	unknown.Mergeable, unknown.MergeableState = nil, "unknown"
+	gh.AddIssue(unknown)
+	gh.AddIssue(conflictedPR(8))
+	pr, _, err := nextPR(gh, Filter{MaxCommits: 5, IncludeConflicts: true}, "")
+	if err != nil || pr == nil || pr.Number != 8 {
+		t.Errorf("Next() = %+v, %v, want #8", pr, err)
 	}
 }
 

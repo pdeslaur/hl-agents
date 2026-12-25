@@ -26,7 +26,8 @@ An agent with a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}
 
 | `reason` starts with | Why | What to do |
 |---|---|---|
-| `looked up a moment ago` | `hl-agentd` reads each item on GitHub at most once per [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}). | Wait, or start now with `hl-agentctl reconcile`. |
+| `looked up a moment ago` | `hl-agentd` reads each item on GitHub at most once every 30 seconds, or once per [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}) if that's shorter. | Wait, or start now with `hl-agentctl reconcile`. |
+| `not ready yet` | GitHub is still checking the pull request for conflicts, or CI gets [two minutes to start]({{< relref "/reference/reconcilers#which-commit-is-reviewed" >}}) before a review. | Wait. `hl-agentd` looks again after 2 minutes, or after `pollInterval` if that's shorter. |
 | `agent already running` | Another run of the agent is in progress, including one started by hand. | Wait for it to finish, or [stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}). |
 | `agent paused` | Earlier runs failed before the agent started; the rest of `reason` has the last error. | Fix the setup, then run `hl-agentctl reconcile` to clear the [pause]({{< relref "/learn/what-limits-a-run#pause" >}}). |
 | `rate limit reached` | The agent used up one of its [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}). | Wait until the time in `reason`, or raise the limit. |
@@ -70,7 +71,7 @@ These are for agents with a `schedule`, and for `hl-agentctl reconcile`:
 | `skipping work item: an interrupted run may still be working on it` | A [restart]({{< relref "/reference/agent#after-a-restart" >}}) interrupted a run on the item, and `hl-agentd` couldn't pick it up or clean up after it. | Read `err` in `clean up after run failed` or `can't tell if run is still going`. If the log says `not cleaning up interrupted runs`, fix or delete the saved run it names in `/var/lib/hl-agents/state/runs/`, then restart `hl-agentd`. |
 | `githubIssues reconciler: skipping issue with merged agent PR` | A pull request from `agent/issue-<n>` is already merged. | Close the issue or remove its label. |
 | No log entry (GitHub issues) | Filters didn't match, an open `agent/issue-<n>` pull request exists, or the issue has open blockers or sub-issues. | Check [What it skips]({{< relref "/reconcilers/github-issues#what-it-skips" >}}) on GitHub issues. |
-| No log entry (GitHub pull requests) | Filters didn't match, it is from a fork, it is assigned, it reached `maxCommits`, CI is pending, mergeability is unknown or there are no findings. | Check [What it skips]({{< relref "/reconcilers/github-pull-requests#what-it-skips" >}}) on GitHub pull requests. |
+| No log entry (GitHub pull requests) | Filters didn't match, it is from a fork, it is assigned, it reached `maxCommits`, CI is pending or there are no findings. | Check [What it skips]({{< relref "/reconcilers/github-pull-requests#what-it-skips" >}}) on GitHub pull requests. |
 | No log entry (pull request reviews) | Filters didn't match, it is from a fork, it is assigned, it has a conflict, another check failed or isn't done, or the commit already has a completed review. | Check [Which commit is reviewed]({{< relref "/reference/reconcilers#which-commit-is-reviewed" >}}). |
 | No log entry (Repository paths) | The folder hasn't changed since its last completed audit. | Check [What it skips]({{< relref "/reconcilers/repository-paths#what-it-skips" >}}) on Repository paths. |
 

@@ -104,6 +104,65 @@ func TestAnsweredIssueGoesFirstWhenAgentIsBusyAtEachPoll(t *testing.T) {
 	})
 }
 
+func TestAnswerIsReadBetweenSlowPolls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, nil)
+		f.pollInterval = 30 * time.Minute
+		answer := f.openQuestion()
+		f.start()
+		f.waitUntil(5 * time.Minute)
+		f.checkStarts()
+		answer()
+		f.waitUntil(7 * time.Minute)
+		f.checkStarts("issue-3 after 6m0s")
+	})
+}
+
+func TestPullRequestThatWasNotReadyIsLookedUpBetweenSlowPolls(t *testing.T) {
+	unknown := func(pr *githubtest.Issue) { pr.Mergeable, pr.MergeableState = nil, "unknown" }
+	setPRs := func(a *fleet.Agent) {
+		a.QuestionIdentity = ""
+		a.Reconciler = &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}
+		a.Prompt = "Fix #{{.PR.Number}}"
+	}
+	for name, tt := range map[string]struct {
+		agent  func(*fleet.Agent)
+		checks []githubtest.CheckRun
+		change func(*githubtest.Issue)
+		// known is whether GitHub finishes its check for conflicts after 3 minutes.
+		known bool
+		want  string
+	}{
+		"fix, unknown mergeability":    {setPRs, []githubtest.CheckRun{{Name: "test", Status: "completed", Conclusion: "failure"}}, unknown, true, "pr-7 after 4m0s"},
+		"review, unknown mergeability": {setReviews, nil, unknown, true, "pr-7-commit-1 after 4m0s"},
+		"review, fresh pull request": {setReviews, nil, func(pr *githubtest.Issue) { pr.UpdatedAt = time.Now() }, false,
+			"pr-7-commit-1 after 2m0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newQueueFixture(t, tt.agent)
+				f.pollInterval = 30 * time.Minute
+				f.watch()
+				pr := reviewablePR("commit-1")
+				pr.Commits, pr.CheckRuns = []githubtest.Commit{{Parents: 1}}, tt.checks
+				ready := pr
+				tt.change(&pr)
+				f.gh.AddIssue(pr)
+				f.start()
+				f.checkStarts()
+				f.checkQueued(1)
+				if tt.known {
+					f.waitUntil(3 * time.Minute)
+					f.checkStarts()
+					f.gh.AddIssue(ready)
+				}
+				f.waitUntil(5 * time.Minute)
+				f.checkStarts(tt.want)
+			})
+		})
+	}
+}
+
 func TestQueuedWorkStartsAfterRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newQueueFixture(t, func(a *fleet.Agent) { a.RateLimits = []fleet.RateLimit{{Limit: 1, Per: "1h"}} })

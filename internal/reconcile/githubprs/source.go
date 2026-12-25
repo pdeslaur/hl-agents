@@ -120,6 +120,9 @@ func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconc
 	}
 	for _, item := range listed {
 		c, err := s.choose(ctx, repo, token, item, skip)
+		if errors.Is(err, reconcile.ErrNotReady) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -167,8 +170,8 @@ func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
 	return keys, nil
 }
 
-// Resolver returns the Resolver for the pull requests in repos. A pull request whose checks are still running, or
-// whose mergeability GitHub is still computing, needs no work yet: look it up again later.
+// Resolver returns the Resolver for the pull requests in repos. A pull request whose checks are still running needs no
+// work yet: look it up again after they end.
 func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {
 	return reconcile.NewResolver(repos, tokenFor, s.resolve)
 }
