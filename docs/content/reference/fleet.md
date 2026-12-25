@@ -128,12 +128,18 @@ sources: github: {
 The settings to accept events on a socket of its own, `/var/lib/hl-agents-events/events.sock`:
 
 ```cue
-events: relayGID: 2012
+events: {
+	relayHost: "srv01"
+	relayGID:  2012
+}
 ```
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `relayHost` | string | *required* | The host that the relay runs on, which must be the fleet's own. For an `hl` service, it's the service's `host`. |
 | `relayGID` | int, 1000 to 9999, not the same as `uid` | *required* | The group ID of the relay that may send events. For an `hl` service, it's the service's `uid`. |
+
+**The relay must run on the fleet's host.** It mounts the socket's folder, which other hosts can't reach. `hl check` and `hl apply` refuse a fleet whose `relayHost` is another host. Take both fields from the relay's service, as in the [guide's example]({{< relref "/guides/set-up/start-work-from-github-events#complete-example" >}}), so that moving the relay fails the check.
 
 **The folder is the lock.** `hl` creates `/var/lib/hl-agents-events` with mode `0750`, so only the relay's group, the fleet's `user` and root can reach the socket. On a host with SELinux, `hl` also installs a [policy]({{< relref "/reference/security-limits#event-socket" >}}) that lets containers connect to it.
 

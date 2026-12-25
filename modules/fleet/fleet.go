@@ -415,7 +415,8 @@ type Sources struct {
 
 // Events mirrors #Events in fleet.cue.
 type Events struct {
-	RelayGID int `json:"relayGID"`
+	RelayHost string `json:"relayHost"`
+	RelayGID  int    `json:"relayGID"`
 }
 
 const defaultPollInterval = 2 * time.Minute

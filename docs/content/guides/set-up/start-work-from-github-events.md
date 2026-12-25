@@ -3,12 +3,12 @@ title: Start work from GitHub events
 weight: 4
 ---
 
-Queue work seconds after something changes on GitHub, instead of at the next poll. You deploy two small services beside your fleet and point a GitHub webhook at them.
+Queue work seconds after something changes on GitHub, instead of at the next poll. You deploy two small services and point a GitHub webhook at them.
 
 Each event passes through three programs:
 
 1. `github-events` gets the webhook through a Cloudflare Tunnel. It checks the signature and passes on only what changed.
-2. `events-relay` accepts that over mTLS, and forwards it to a socket that can't start runs.
+2. `events-relay` accepts that over mTLS, and forwards it to a socket that can't start runs. It must run on the fleet's host, because it mounts the socket's folder.
 3. `hl-agentd` reads what changed from GitHub and queues the work. It never faces the internet.
 
 ## Before you start
@@ -111,7 +111,10 @@ hosts: srv01: {
 			observerIdentity: "hl-agents-reader"
 			pollInterval:     "15m"
 		}
-		events: relayGID: services["events-relay"].uid
+		events: {
+			relayHost: services["events-relay"].host
+			relayGID:  services["events-relay"].uid
+		}
 		agents: "issues": {
 			clis: [{
 				image:   "ghcr.io/example/agent-claude:latest"
@@ -180,6 +183,7 @@ services: "github-events": {
 }
 ```
 
+- **`relayHost` must be the fleet's own host.** If you move `events-relay` to another one, `hl check` fails. `github-events` can run on any host.
 - **`relayGID` is the relay's `uid`**, which is also its group ID. Only that group, the fleet's user and root can enter the socket's folder.
 - **The forwarder runs as `0`, which isn't root on the host.** It's the relay's own unprivileged user there, the one that may enter the folder.
 - **`relabel: false` is required.** The relay doesn't own the folder, so Podman can't relabel it.

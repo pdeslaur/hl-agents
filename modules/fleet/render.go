@@ -51,7 +51,7 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	if _, err := f.Sources.GitHubPollInterval(); err != nil {
 		return err
 	}
-	if err := f.checkEvents(); err != nil {
+	if err := f.checkEvents(h.Name); err != nil {
 		return err
 	}
 

@@ -257,6 +257,10 @@ import "github.com/pdeslaur/hl/schema"
 
 // #Events lets hl-agentd accept events from a relay on the host.
 #Events: {
+	// Host of the relay's hl service. It must be the fleet's own host, because
+	// the relay mounts the event socket's folder.
+	relayHost: string
+
 	// Group ID of the relay that may send events, which is the uid of its hl
 	// service. It must differ from the fleet's uid.
 	relayGID: int & >=1000 & <=9999

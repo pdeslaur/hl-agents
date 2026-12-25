@@ -292,9 +292,9 @@ func TestRenderEvents(t *testing.T) {
 	}{
 		"off, with SELinux":    {nil, bundle.SELinux, false, false},
 		"off, without SELinux": {nil, bundle.AppArmor, false, false},
-		"set, with SELinux":    {&Events{RelayGID: 2012}, bundle.SELinux, true, true},
-		"set, without SELinux": {&Events{RelayGID: 2012}, bundle.AppArmor, true, false},
-		"set, with no LSM":     {&Events{RelayGID: 2012}, "none", true, false},
+		"set, with SELinux":    {&Events{RelayHost: "mini01", RelayGID: 2012}, bundle.SELinux, true, true},
+		"set, without SELinux": {&Events{RelayHost: "mini01", RelayGID: 2012}, bundle.AppArmor, true, false},
+		"set, with no LSM":     {&Events{RelayHost: "mini01", RelayGID: 2012}, "none", true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bnd, err := renderEvents(t, tc.events, tc.lsm)
@@ -342,8 +342,15 @@ func TestRenderEvents(t *testing.T) {
 }
 
 func TestRenderRejectsFleetUserAsRelay(t *testing.T) {
-	_, err := renderEvents(t, &Events{RelayGID: 3000}, bundle.SELinux)
+	_, err := renderEvents(t, &Events{RelayHost: "mini01", RelayGID: 3000}, bundle.SELinux)
 	if want := "events.relayGID 3000 is the fleet's own uid"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Render() err = %v, want %q", err, want)
+	}
+}
+
+func TestRenderRejectsRelayOnAnotherHost(t *testing.T) {
+	_, err := renderEvents(t, &Events{RelayHost: "mini02", RelayGID: 2012}, bundle.SELinux)
+	if want := `events.relayHost is "mini02", but the fleet is on "mini01"`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Render() err = %v, want %q", err, want)
 	}
 }
@@ -844,11 +851,12 @@ func TestEventsCUESchema(t *testing.T) {
 		events string
 		want   string
 	}{
-		"relay's group":  {`{relayGID: 2012}`, ""},
-		"no group":       {`{}`, "events.relayGID: "},
-		"system group":   {`{relayGID: 999}`, "events.relayGID: "},
-		"above any uid":  {`{relayGID: 10000}`, "events.relayGID: "},
-		"unknown option": {`{relayGID: 2012, relay: "events"}`, "events.relay: field not allowed"},
+		"relay's group":  {`{relayHost: "mini01", relayGID: 2012}`, ""},
+		"no group":       {`{relayHost: "mini01"}`, "events.relayGID: "},
+		"no host":        {`{relayGID: 2012}`, "events.relayHost: "},
+		"system group":   {`{relayHost: "mini01", relayGID: 999}`, "events.relayGID: "},
+		"above any uid":  {`{relayHost: "mini01", relayGID: 10000}`, "events.relayGID: "},
+		"unknown option": {`{relayHost: "mini01", relayGID: 2012, relay: "events"}`, "events.relay: field not allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := def.Unify(def.Context().CompileString(`{events: ` + tc.events + `}`)).LookupPath(cue.ParsePath("events")).Validate(cue.Concrete(true))
