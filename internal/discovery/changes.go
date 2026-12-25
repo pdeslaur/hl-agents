@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,11 +18,15 @@ const EventPriority = 1
 
 const maxWaitingChanges = 1024
 
-// Change names an issue or a pull request that may have changed.
+// Change names what may have changed in Repo: the item with Number, the open pull requests whose latest commit is
+// Commit, or the whole repository when Branch is its default branch. Set only one of these.
 type Change struct {
-	Repo        string
-	Number      int
+	Repo   string
+	Number int
+	// PullRequest says that Number is a pull request, not an issue. If it's wrong, nothing is queued.
 	PullRequest bool
+	Commit      string
+	Branch      string
 }
 
 // changes holds the Changes to read from GitHub, each once.
@@ -88,24 +91,34 @@ func (q *changes) take(interval time.Duration) (c Change, readyAt time.Time, ok 
 // Offer has RunChanges read c, unless no agent wants such items of its repository. It reports false when too many
 // others wait. It doesn't call GitHub.
 func (p *Poller) Offer(c Change) bool {
-	repos := p.router.watched()
-	i := slices.IndexFunc(repos, func(w watched) bool { return strings.EqualFold(w.repo, c.Repo) })
-	if i < 0 || c.PullRequest && !repos[i].kinds.PullRequests || !c.PullRequest && !repos[i].kinds.Issues {
+	w, ok := p.router.watch(c.Repo)
+	if !ok || !c.wantedBy(w.kinds) {
 		return true
 	}
 	// One spelling, so that equal ones merge.
-	c.Repo = repos[i].repo
+	c.Repo = w.repo
 	return p.changes.add(c)
 }
 
-// RunChanges reads what Offer accepted and queues it with EventPriority, until ctx ends. It reads one item at most once
-// per interval.
+func (c Change) wantedBy(kinds reconcile.ItemKinds) bool {
+	switch {
+	case c.Branch != "":
+		return true
+	case c.PullRequest, c.Commit != "":
+		return kinds.PullRequests
+	default:
+		return kinds.Issues
+	}
+}
+
+// RunChanges reads what Offer accepted and queues it, until ctx ends. Work goes in with EventPriority, but what it finds
+// after a push to the default branch goes in as polled work. It reads one Change at most once per interval.
 func (p *Poller) RunChanges(ctx context.Context, interval time.Duration) {
 	for ctx.Err() == nil {
 		c, readyAt, ok := p.changes.take(interval)
 		if ok {
 			if err := p.routeChange(ctx, c); err != nil && ctx.Err() == nil {
-				clog.FromContext(ctx).Warn("read changed item failed, a poll has to find it", "repo", c.Repo, "number", c.Number, "err", err)
+				clog.FromContext(ctx).Warn("read change failed, a poll has to find it", "change", c, "err", err)
 			}
 			continue
 		}
@@ -126,6 +139,9 @@ func (p *Poller) routeChange(ctx context.Context, c Change) error {
 	if err != nil {
 		return err
 	}
+	if c.Branch != "" {
+		return p.routePush(ctx, token, c)
+	}
 	items, err := p.readChange(ctx, token, c)
 	if errors.Is(err, github.ErrNotFound) {
 		return nil
@@ -137,8 +153,27 @@ func (p *Poller) routeChange(ctx context.Context, c Change) error {
 	return p.router.routeChanged(ctx, c.Repo, items)
 }
 
-// readChange returns the item that c names, or no items when it isn't open.
+// routePush polls the repository of c when its default branch is the one that c names.
+func (p *Poller) routePush(ctx context.Context, token string, c Change) error {
+	branch, err := p.client.GetDefaultBranch(ctx, token, c.Repo)
+	if err != nil {
+		p.discardRefused(token, err)
+		return err
+	}
+	w, ok := p.router.watch(c.Repo)
+	if branch != c.Branch || !ok {
+		return nil
+	}
+	return p.pollRepo(ctx, w)
+}
+
+// readChange returns the open items that c names.
 func (p *Poller) readChange(ctx context.Context, token string, c Change) (items reconcile.Items, err error) {
+	if c.Commit != "" {
+		prs, err := p.client.ListAllOpenPullRequests(ctx, token, c.Repo)
+		items.PullRequests = slices.DeleteFunc(prs, func(pr github.PullRequest) bool { return pr.Head.SHA != c.Commit })
+		return items, err
+	}
 	if c.PullRequest {
 		pr, err := p.client.GetPullRequest(ctx, token, c.Repo, c.Number)
 		if err == nil && pr.Number == c.Number && pr.ClosedAt.IsZero() {

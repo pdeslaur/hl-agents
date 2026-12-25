@@ -120,11 +120,6 @@ func TestAnswerIsReadBetweenSlowPolls(t *testing.T) {
 
 func TestPullRequestThatWasNotReadyIsLookedUpBetweenSlowPolls(t *testing.T) {
 	unknown := func(pr *githubtest.Issue) { pr.Mergeable, pr.MergeableState = nil, "unknown" }
-	setPRs := func(a *fleet.Agent) {
-		a.QuestionIdentity = ""
-		a.Reconciler = &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}
-		a.Prompt = "Fix #{{.PR.Number}}"
-	}
 	for name, tt := range map[string]struct {
 		agent  func(*fleet.Agent)
 		checks []githubtest.CheckRun

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
@@ -35,7 +36,12 @@ func checkStatus(t *testing.T, s *Server, r *http.Request, want int) {
 // send reports a change of an item, and waits until it's handled.
 func (f *queueFixture) send(eventType string, number int) {
 	f.t.Helper()
-	checkStatus(f.t, f.Server, newEvent(eventType, qRepo, fmt.Sprintf(`{"action":"edited","number":%d}`, number)), http.StatusAccepted)
+	f.sendData(eventType, fmt.Sprintf(`{"action":"edited","number":%d}`, number))
+}
+
+func (f *queueFixture) sendData(eventType, data string) {
+	f.t.Helper()
+	checkStatus(f.t, f.Server, newEvent(eventType, qRepo, data), http.StatusAccepted)
 	synctest.Wait()
 }
 
@@ -82,7 +88,7 @@ func TestEventStatus(t *testing.T) {
 		"issue":              {newEvent("github.issues", qRepo, issue), http.StatusAccepted},
 		"64 KiB":             {newEvent("github.issues", qRepo, padded(64<<10)), http.StatusAccepted},
 		"over 64 KiB":        {newEvent("github.issues", qRepo, padded(64<<10+1)), http.StatusRequestEntityTooLarge},
-		"unknown type":       {newEvent("github.push", "", "not JSON"), http.StatusAccepted},
+		"unknown type":       {newEvent("github.star", "", "not JSON"), http.StatusAccepted},
 		"no version":         {without("ce-specversion"), http.StatusBadRequest},
 		"other version":      {oldVersion, http.StatusBadRequest},
 		"no ID":              {without("ce-id"), http.StatusBadRequest},
@@ -94,6 +100,14 @@ func TestEventStatus(t *testing.T) {
 		"no number":          {newEvent("github.issues", qRepo, `{"action":"opened"}`), http.StatusBadRequest},
 		"negative number":    {newEvent("github.issues", qRepo, `{"number":-1}`), http.StatusBadRequest},
 		"number is a string": {newEvent("github.issues", qRepo, `{"number":"1"}`), http.StatusBadRequest},
+		"comment":            {newEvent("github.issue_comment", qRepo, `{"action":"created","number":1}`), http.StatusAccepted},
+		"comment, no number": {newEvent("github.issue_comment", qRepo, `{"action":"created"}`), http.StatusBadRequest},
+		"check":              {newEvent("github.check_run", qRepo, `{"action":"completed","sha":"commit-1","numbers":[]}`), http.StatusAccepted},
+		"check, no sha":      {newEvent("github.check_suite", qRepo, `{"action":"completed","numbers":[1]}`), http.StatusBadRequest},
+		"check, long sha":    {newEvent("github.check_run", qRepo, `{"action":"completed","sha":"`+strings.Repeat("a", 513)+`"}`), http.StatusBadRequest},
+		"push":               {newEvent("github.push", qRepo, `{"ref":"refs/heads/main","sha":"commit-1"}`), http.StatusAccepted},
+		"push of a tag":      {newEvent("github.push", qRepo, `{"ref":"refs/tags/v1","sha":"commit-1"}`), http.StatusAccepted},
+		"push, no ref":       {newEvent("github.push", qRepo, `{"sha":"commit-1"}`), http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -132,25 +146,46 @@ func TestControlSocketTakesNoEvents(t *testing.T) {
 	}
 }
 
+func setPRs(a *fleet.Agent) {
+	a.QuestionIdentity = ""
+	a.Reconciler = &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}
+	a.Prompt = "Fix #{{.PR.Number}}"
+}
+
+func failingPR() githubtest.Issue {
+	pr := reviewablePR("commit-1")
+	pr.Commits = []githubtest.Commit{{Parents: 1}}
+	pr.CheckRuns = []githubtest.CheckRun{{Name: "test", Status: "completed", Conclusion: "failure"}}
+	return pr
+}
+
 func TestEventStartsWorkBetweenPolls(t *testing.T) {
-	setPRs := func(a *fleet.Agent) {
-		a.QuestionIdentity = ""
-		a.Reconciler = &fleet.Reconciler{GitHubPRs: &fleet.GitHubPRsReconciler{BranchPrefix: "agent/"}}
-		a.Prompt = "Fix #{{.PR.Number}}"
-	}
-	failing := reviewablePR("commit-1")
-	failing.Commits = []githubtest.Commit{{Parents: 1}}
-	failing.CheckRuns = []githubtest.CheckRun{{Name: "test", Status: "completed", Conclusion: "failure"}}
+	failing := failingPR()
+	conflicted := failingPR()
+	conflicted.CheckRuns, conflicted.Mergeable, conflicted.MergeableState = nil, new(false), "dirty"
+	passed := reviewablePR("commit-1")
+	passed.CheckRuns = []githubtest.CheckRun{{Name: "test", Status: "completed", Conclusion: "success"}}
+	const (
+		checked = `{"action":"completed","sha":"commit-1","numbers":[]}`
+		pushed  = `{"ref":"refs/heads/main","sha":"commit-2"}`
+	)
 	for name, tt := range map[string]struct {
 		agent     func(*fleet.Agent)
 		item      githubtest.Issue
 		eventType string
+		data      string
 		want      string
 	}{
-		"issue":           {nil, githubtest.Issue{Number: 3, Title: "New", Labels: []string{"agent"}}, "github.issues", "issue-3 after 1h0m0s"},
-		"pull request":    {setPRs, failing, "github.pull_request", "pr-7 after 1h0m0s"},
-		"review":          {setPRs, failing, "github.pull_request_review", "pr-7 after 1h0m0s"},
-		"commit to check": {setReviews, reviewablePR("commit-1"), "github.pull_request", "pr-7-commit-1 after 1h0m0s"},
+		"issue": {nil, githubtest.Issue{Number: 3, Title: "New", Labels: []string{"agent"}}, "github.issues",
+			`{"action":"opened","number":3}`, "issue-3 after 1h0m0s"},
+		"pull request":    {setPRs, failing, "github.pull_request", `{"number":7}`, "pr-7 after 1h0m0s"},
+		"review":          {setPRs, failing, "github.pull_request_review", `{"number":7}`, "pr-7 after 1h0m0s"},
+		"comment":         {setPRs, failing, "github.issue_comment", `{"action":"created","number":7}`, "pr-7 after 1h0m0s"},
+		"commit to check": {setReviews, reviewablePR("commit-1"), "github.pull_request", `{"number":7}`, "pr-7-commit-1 after 1h0m0s"},
+		"failed check":    {setPRs, failing, "github.check_run", checked, "pr-7 after 1h0m0s"},
+		"failed suite":    {setPRs, failing, "github.check_suite", checked, "pr-7 after 1h0m0s"},
+		"passed suite":    {setReviews, passed, "github.check_suite", checked, "pr-7-commit-1 after 1h0m0s"},
+		"push, conflict":  {setPRs, conflicted, "github.push", pushed, "pr-7 after 1h0m0s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -158,7 +193,7 @@ func TestEventStartsWorkBetweenPolls(t *testing.T) {
 				f.start()
 				f.waitUntil(time.Hour)
 				f.gh.AddIssue(tt.item)
-				f.send(tt.eventType, tt.item.Number)
+				f.sendData(tt.eventType, tt.data)
 				f.checkStarts(tt.want)
 			})
 		})
@@ -275,5 +310,231 @@ func TestEventsAreRefusedWhenTooManyWait(t *testing.T) {
 		checkStatus(t, f.Server, event(1000), http.StatusAccepted)
 		f.waitUntil(time.Minute)
 		checkStatus(t, f.Server, event(2024), http.StatusAccepted)
+	})
+}
+
+func TestLastCheckOfCommitStartsWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, setPRs)
+		f.start()
+		f.waitUntil(time.Hour)
+		const completed = `{"action":"completed","sha":"commit-1"}`
+		pr := failingPR()
+		pr.CheckRuns = append(pr.CheckRuns, githubtest.CheckRun{Name: "lint", Status: "in_progress"})
+		f.gh.AddIssue(pr)
+		f.sendData("github.check_run", completed)
+		f.checkStarts()
+
+		f.waitUntil(time.Hour + 5*time.Second)
+		pr.CheckRuns[1].Status, pr.CheckRuns[1].Conclusion = "completed", "success"
+		f.gh.AddIssue(pr)
+		f.sendData("github.check_run", completed)
+		f.waitUntil(2 * time.Hour)
+		f.checkStarts("pr-7 after 1h0m30s")
+	})
+}
+
+func TestCheckWithoutWork(t *testing.T) {
+	for name, tt := range map[string]struct {
+		data      string
+		wantLists int
+	}{
+		"commit without a pull request": {`{"action":"completed","sha":"commit-2","numbers":[7]}`, 1},
+		"check isn't completed":         {`{"action":"created","sha":"commit-1","numbers":[7]}`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newEventFixture(t, setPRs)
+				f.start()
+				f.gh.AddIssue(failingPR())
+				before := len(f.gh.Requests())
+				f.sendData("github.check_run", tt.data)
+				f.waitUntil(time.Hour)
+				f.checkRequests(before + tt.wantLists)
+				f.checkStarts()
+			})
+		})
+	}
+}
+
+func setPaths(a *fleet.Agent) {
+	a.QuestionIdentity = ""
+	a.Reconciler = &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}
+	a.Prompt = "Audit {{.Data.Path}}"
+}
+
+func TestPushQueuesAuditsOfDefaultBranch(t *testing.T) {
+	audit := githubpaths.RunLabel("internal/a")
+	for ref, want := range map[string][]string{
+		"refs/heads/main":       {audit + " after 1h0m0s"},
+		"refs/heads/agent/main": nil,
+		"refs/tags/main":        nil,
+	} {
+		t.Run(ref, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newEventFixture(t, setPaths)
+				f.gh.Push("commit-1")
+				f.start()
+				f.waitUntil(time.Hour)
+				f.gh.Push("commit-2", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
+				f.sendData("github.push", fmt.Sprintf(`{"ref":%q,"sha":"commit-2"}`, ref))
+				f.waitUntil(2 * time.Hour)
+				f.checkStarts(want...)
+			})
+		})
+	}
+}
+
+func TestBurstOfPushesPollsOnceAndAgainAfterwards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, setPaths)
+		f.gh.Push("commit-1")
+		f.start()
+		const tree = "/repos/" + qRepo + "/git/trees/commit-1"
+		before := f.reads(tree)
+		for range 100 {
+			f.sendData("github.push", `{"ref":"refs/heads/main","sha":"commit-1"}`)
+		}
+		f.waitUntil(time.Hour)
+		if got := f.reads(tree) - before; got != 2 {
+			t.Errorf("polled the repository %d times after 100 pushes, want 2", got)
+		}
+	})
+}
+
+// followUps counts the looks for an answer to the question of openQuestion.
+func (f *queueFixture) followUps() (n int) {
+	for _, r := range f.gh.Requests() {
+		if r.Path == qIssuesPath+"3" && r.Token == "tok-asker" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAnswerGoesBeforeWorkOfOtherEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, nil)
+		answer := f.openQuestion()
+		f.start()
+		f.waitUntil(time.Hour + time.Minute)
+		f.addWork(4)
+		answer()
+		checkStatus(t, f.Server, newEvent("github.issue_comment", "Example/App", `{"action":"created","number":3}`), http.StatusAccepted)
+		f.send("github.issues", 4)
+		f.waitUntil(2 * time.Hour)
+		f.checkOrder("issue-3 after 1h1m0s", "issue-4 after 1h1m0s")
+	})
+}
+
+func TestAnswerDuringRunIsReadRightAfterIt(t *testing.T) {
+	for name, tt := range map[string]struct {
+		queued []int
+		want   []string
+	}{
+		"other work waits": {[]int{4, 5}, []string{"issue-4 after 0s", "issue-3 after 9m0s", "issue-5 after 18m0s"}},
+		"queue is empty":   {[]int{4}, []string{"issue-4 after 0s", "issue-3 after 9m0s"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newEventFixture(t, nil)
+				f.runFor = 9 * time.Minute
+				answer := f.openQuestion()
+				for _, number := range tt.queued {
+					f.addWork(number)
+				}
+				f.start()
+				f.waitUntil(8*time.Minute + 50*time.Second)
+				before := f.followUps()
+				answer()
+				f.send("github.issue_comment", 3)
+				f.waitUntil(9*time.Minute - time.Second)
+				if got := f.followUps(); got != before {
+					t.Errorf("looked for answers %d times during the run, want 0", got-before)
+				}
+				f.waitUntil(time.Hour)
+				f.checkOrder(tt.want...)
+			})
+		})
+	}
+}
+
+func TestAnswerRightAfterFollowUpGoesBeforeNextRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, nil)
+		answer := f.openQuestion()
+		f.start()
+		f.waitUntil(time.Hour + time.Minute)
+		f.send("github.issue_comment", 3)
+		f.waitUntil(time.Hour + time.Minute + 5*time.Second)
+		answer()
+		f.send("github.issue_comment", 3)
+		f.checkStarts()
+		f.addWork(4)
+		f.send("github.issues", 4)
+		f.checkOrder("issue-3 after 1h1m5s", "issue-4 after 1h1m5s")
+	})
+}
+
+func TestAnswerFoundDuringLookupGoesFirst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newQueueFixture(t, nil)
+		f.start()
+		f.waitUntil(time.Minute)
+		unlock, err := f.lookups.lock(t.Context(), "worker")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.found(1)
+		synctest.Wait()
+		f.answered(2)
+		unlock()
+		f.waitUntil(time.Hour)
+		f.checkOrder("issue-2 after 1m0s", "issue-1 after 1m0s")
+	})
+}
+
+func TestCommentsOfStrangerChangeNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, nil)
+		f.openQuestion()
+		f.start()
+		f.waitUntil(time.Hour + time.Second)
+		before := f.followUps()
+		for i := range 100 {
+			f.gh.AddComment(3, githubtest.Comment{Author: "stranger", AuthorType: "User", AuthorAssociation: "NONE",
+				Body: fmt.Sprintf("/answer --evil-%d", i), CreatedAt: time.Now()})
+			f.send("github.issue_comment", 3)
+		}
+		f.waitUntil(time.Hour + time.Minute)
+		// The last FollowUp before the burst was a second ago.
+		if got := f.followUps() - before; got != 1 {
+			t.Errorf("looked for answers %d times after 100 comments, want 1", got)
+		}
+		f.checkStarts()
+		if f.queue.HasReady("worker", 0) {
+			t.Error("work is queued, want none")
+		}
+		if _, ok := f.Questions.Get(qRepo, 3); !ok {
+			t.Error("question is gone, want it open")
+		}
+		if body := f.gh.Issue(3).Body; body != "" {
+			t.Errorf("issue body = %q, want it unchanged", body)
+		}
+	})
+}
+
+func TestCommentWithoutOpenQuestionStartsNoFollowUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, nil)
+		f.openQuestion()
+		f.start()
+		f.waitUntil(time.Hour + time.Minute)
+		before := f.followUps()
+		f.send("github.issue_comment", 1)
+		f.waitUntil(time.Hour + 90*time.Second)
+		if got := f.followUps() - before; got != 0 {
+			t.Errorf("looked for answers %d times after a comment on another issue, want 0", got)
+		}
 	})
 }

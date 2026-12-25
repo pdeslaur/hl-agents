@@ -19,7 +19,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | [`POST /runs`](#post-runs) | Start a run |
 | [`POST /interactive`](#post-interactive) | Start or resume a session to work in |
 | [`POST /reconcile`](#post-reconcile) | Look for work now, and start a run if there's some |
-| [`POST /events`](#post-events) | Report a changed issue or pull request, on a socket of its own |
+| [`POST /events`](#post-events) | Report a change on GitHub, on a socket of its own |
 
 **The socket is `<home>/hl-agentd.sock`.** With the fleet's default `home`, that's `/var/lib/hl-agents/hl-agentd.sock`. The host name in the URL doesn't matter.
 
@@ -305,7 +305,7 @@ The response is a [run record](#run-record), or empty with `204`.
 
 ## `POST /events`
 
-Report that an issue or pull request changed, so that `hl-agentd` looks at it without waiting for the next poll. The request is a [CloudEvent](https://cloudevents.io) 1.0 in HTTP binary mode: attributes in headers, data in the body.
+Report that something changed in a repository, so that `hl-agentd` looks at it without waiting for the next poll. The request is a [CloudEvent](https://cloudevents.io) 1.0 in HTTP binary mode: attributes in headers, data in the body.
 
 ```bash
 curl -i --unix-socket /var/lib/hl-agents-events/events.sock \
@@ -328,26 +328,38 @@ HTTP/1.1 202 Accepted
 | Header | Description |
 |---|---|
 | `ce-specversion` | Always `1.0` |
-| `ce-type` | `github.issues`, `github.pull_request` or `github.pull_request_review`. Other types are accepted and ignored. |
+| `ce-type` | One of the types below. Others are accepted and ignored. |
 | `ce-source` | Where the event comes from. Required, but not used. |
 | `ce-subject` | The repository, as `owner/name`. Events about one that no agent watches are ignored. |
 | `ce-id` | The ID of the event. Required, but not used. |
 
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `number` | int | *required* | The number of the issue or pull request |
-| `action` | string | None | What happened to it, such as `opened`. Not used. |
+| `ce-type` | What `hl-agentd` does | Required fields |
+|---|---|---|
+| `github.issues` | Queues the issue | `number` |
+| `github.pull_request`, `github.pull_request_review` | Queues the pull request | `number` |
+| `github.issue_comment` | Looks for an [answer]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}) if an agent has an open question on the issue. If the comment is on a pull request, queues that. | `number` |
+| `github.check_run`, `github.check_suite` | Queues the open pull requests whose latest commit is `sha`, once the check is completed | `action`, `sha` |
+| `github.push` | Polls the repository if `ref` is its default branch | `ref` |
 
-**An event is only a hint.** `hl-agentd` reads the item from GitHub with the [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}), and queues it for each agent whose `reconciler` wants it. The agents' [limits]({{< relref "/learn/what-limits-a-run" >}}) apply as to polled work.
+| Field | Type | Description |
+|---|---|---|
+| `number` | int | The number of the issue or pull request |
+| `action` | string | What happened, such as `opened`. Only used for checks: any other than `completed` is ignored. |
+| `sha` | string, up to 512 bytes | The commit that was checked. Not used for a push. |
+| `ref` | string, up to 512 bytes | The full name of what was pushed, such as `refs/heads/main` |
 
-**Events about one item are merged.** `hl-agentd` reads an item at most once per 30 seconds, or per `pollInterval` if that's shorter. A later event waits until then.
+**An event is only a hint.** `hl-agentd` reads what it names from GitHub with the [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}), and queues it for each agent whose `reconciler` wants it. It reads answers with the agent's `questionIdentity`, and [checks who wrote them]({{< relref "/reference/guest-files-and-variables#how-answers-are-read" >}}). The agents' [limits]({{< relref "/learn/what-limits-a-run" >}}) apply as to polled work.
+
+**A push doesn't change the order of the queue.** What it finds goes behind work from other events, as [polled work]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) does.
+
+**Events about the same thing are merged.** `hl-agentd` reads an item, a commit or a branch at most once per 30 seconds, or per `pollInterval` if that's shorter. A later event waits until then. While an agent is idle, the same limit applies to its checks for answers.
 
 **Accepted events aren't saved.** If `hl-agentd` stops or can't read GitHub, the next poll finds the work.
 
 | Status | Meaning |
 |---|---|
 | `202` | The event is accepted. `hl-agentd` hasn't read GitHub yet. |
-| `400` | A header or the number is missing or invalid, or the body isn't valid JSON |
+| `400` | A header or a required field is missing or invalid, or the body isn't valid JSON |
 | `413` | The body is larger than 64 KiB |
 | `503` | `hl-agentd` is starting, has no `observerIdentity`, or has too many events waiting |
 

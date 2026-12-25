@@ -147,6 +147,19 @@ func (q *Queue) MakeReady() {
 	q.wake()
 }
 
+// HasReady reports whether a key of agent with at least this priority is ready and waits for its turn.
+func (q *Queue) HasReady(agent string, priority int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := time.Now()
+	for key, t := range q.waiting {
+		if key.Agent == agent && t.Priority >= priority && !t.ReadyAt.After(now) {
+			return true
+		}
+	}
+	return false
+}
+
 type requeueError struct{ at time.Time }
 
 func (e *requeueError) Error() string { return "try again at " + e.at.UTC().Format(time.RFC3339) }

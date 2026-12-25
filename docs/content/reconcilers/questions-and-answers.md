@@ -89,7 +89,7 @@ See [How answers are read]({{< relref "/reference/guest-files-and-variables#how-
 
 **Only collaborators can answer.** The first valid answer from the repository's owner, an organization member or a collaborator counts.
 
-**Answers are read every 2 minutes**, or every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}) if that's shorter, while the agent isn't running. [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) reads them too. `hl-agentd` then:
+**Answers are read every 2 minutes**, or every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}) if that's shorter, while the agent isn't running. [`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) reads them too. With [events]({{< relref "/reference/http-api#post-events" >}}) for comments, an answer is read within seconds, or right after the agent's run. `hl-agentd` then:
 
 1. Adds the question and answer to the issue's description under `## Decisions`.
 2. Gives the issue a fresh set of [`dailyAttempts`]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}).

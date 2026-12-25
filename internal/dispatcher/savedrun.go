@@ -626,7 +626,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 
 // followPickedUp is what execute does once a run has started. clone is empty when the run has none.
 func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone string) {
-	defer s.runs.end(p.record)
+	defer s.runEnded(p.record)
 	defer s.closeTranscripts(ctx, p.label, p.record.TranscriptDir)
 	run, wait, folders := p.saved, p.saved.Wait, p.saved.Folders
 	defer s.runOver(ctx, run)
