@@ -28,25 +28,29 @@ const (
 	notReadyRetry = 2 * time.Minute
 	// lookupInterval is the shortest time between two routine lookups of one item.
 	lookupInterval = 30 * time.Second
-	// urgent is the priority of an item that goes before routine work, such as an issue that was just answered.
-	urgent = 1
+	// urgent is the priority of an item that goes before all other work, such as an issue that was just answered.
+	urgent = discovery.EventPriority + 1
 )
 
 // RunQueue finds work for the agents with a reconciler, and runs them on it until ctx ends, one at a time per agent. It
-// polls GitHub once per pollInterval, and keeps the work in q. A pollInterval that's shorter than the queue's own delays
-// between requests to GitHub shortens them too. Call it once, after RestoreRuns.
+// polls GitHub once per pollInterval, reads what EventHandler accepts, and keeps the work in q. A pollInterval that's
+// shorter than the queue's own delays between requests to GitHub shortens them too. Call it once, after RestoreRuns.
 func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval time.Duration) {
 	router := discovery.NewRouter(q)
+	var poller *discovery.Poller
+	if identity := s.observerIdentity(); identity != "" {
+		poller = discovery.NewPoller(router, s.sharedTriggers().client, s.GitHubAuth, identity)
+	}
 	s.mu.Lock()
-	s.queue, s.router = q, router
+	s.queue, s.router, s.poller = q, router, poller
 	s.updateQueueLocked(ctx)
 	s.mu.Unlock()
 
 	var finders sync.WaitGroup
 	defer finders.Wait()
-	if identity := s.observerIdentity(); identity != "" {
-		poller := discovery.NewPoller(router, s.sharedTriggers().client, s.GitHubAuth, identity)
+	if poller != nil {
 		finders.Go(func() { poller.Run(ctx, pollInterval) })
+		finders.Go(func() { poller.RunChanges(ctx, min(lookupInterval, pollInterval)) })
 	}
 	finders.Go(func() { s.followUpAll(ctx, min(followUpInterval, pollInterval)) })
 	q.Run(ctx, 1, func(ctx context.Context, key workqueue.WorkKey, priority int) error {

@@ -3,6 +3,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -63,6 +64,21 @@ func (r *Router) SetAgents(ctx context.Context, agents map[string]fleet.Agent, m
 // Route queues each of repo's items for every agent that wants it. An item that already waits for an agent, or that
 // the agent works on, stays as it is.
 func (r *Router) Route(ctx context.Context, repo string, items reconcile.Items) error {
+	return r.queue.Add(r.match(ctx, repo, items))
+}
+
+// routeChanged is Route for items that just changed: they go before those of Route, and an item that an agent works on
+// gets another turn.
+func (r *Router) routeChanged(ctx context.Context, repo string, items reconcile.Items) error {
+	var errs []error
+	for _, key := range r.match(ctx, repo, items) {
+		errs = append(errs, r.queue.Enqueue(key, EventPriority))
+	}
+	return errors.Join(errs...)
+}
+
+// match returns the keys of repo's items for every agent that wants them.
+func (r *Router) match(ctx context.Context, repo string, items reconcile.Items) []workqueue.WorkKey {
 	var keys []workqueue.WorkKey
 	for _, rt := range r.current() {
 		// Agents keep state by the repository as they spell it.
@@ -79,7 +95,7 @@ func (r *Router) Route(ctx context.Context, repo string, items reconcile.Items) 
 			keys = append(keys, workqueue.WorkKey{Agent: rt.agent, Source: Source, Key: key})
 		}
 	}
-	return r.queue.Add(keys)
+	return keys
 }
 
 func (r *Router) current() []route {

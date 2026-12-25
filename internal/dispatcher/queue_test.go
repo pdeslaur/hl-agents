@@ -142,7 +142,7 @@ func (f *queueFixture) found(numbers ...int) {
 // answered queues an issue whose question was just answered.
 func (f *queueFixture) answered(number int) {
 	f.t.Helper()
-	if err := f.queue.Enqueue(queuedIssue(number), 1); err != nil {
+	if err := f.queue.Enqueue(queuedIssue(number), urgent); err != nil {
 		f.t.Fatal(err)
 	}
 }
