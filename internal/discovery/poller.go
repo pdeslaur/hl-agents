@@ -14,18 +14,20 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 )
 
-// Poller reads the repositories of a Router's agents, and gives it what they have. Create it with NewPoller.
+// Poller reads the repositories of a Router's agents, and gives it what they have or what changed. Create it with
+// NewPoller.
 type Poller struct {
 	router   *Router
 	client   *github.Client
 	auth     *githubauth.CachedMinter
 	identity string
+	changes  *changes
 }
 
 // NewPoller returns a Poller that reads with the tokens of identity, which never leave the host. Without auth, it
 // reads public repositories without a token.
 func NewPoller(router *Router, client *github.Client, auth githubauth.Minter, identity string) *Poller {
-	p := &Poller{router: router, client: client.WithETags(), identity: identity}
+	p := &Poller{router: router, client: client.WithETags(), identity: identity, changes: newChanges()}
 	if auth != nil {
 		p.auth = &githubauth.CachedMinter{Minter: auth}
 	}
@@ -60,20 +62,33 @@ func (p *Poller) poll(ctx context.Context) {
 
 // pollRepo also routes what it could read of w when the rest failed.
 func (p *Poller) pollRepo(ctx context.Context, w watched) error {
-	var token string
-	if p.auth != nil {
-		var err error
-		if token, err = p.auth.Token(ctx, w.repo, p.identity); err != nil {
-			return fmt.Errorf("mint token: %w", err)
-		}
+	token, err := p.token(ctx, w.repo)
+	if err != nil {
+		return err
 	}
 	items, err := p.read(ctx, token, w)
+	p.discardRefused(token, err)
+	// Also after an unchanged answer: lists don't show everything that makes an item need work.
+	return errors.Join(err, p.router.Route(ctx, w.repo, items))
+}
+
+func (p *Poller) token(ctx context.Context, repo string) (string, error) {
+	if p.auth == nil {
+		return "", nil
+	}
+	token, err := p.auth.Token(ctx, repo, p.identity)
+	if err != nil {
+		return "", fmt.Errorf("mint token: %w", err)
+	}
+	return token, nil
+}
+
+// discardRefused stops reusing token when err says that GitHub refused it.
+func (p *Poller) discardRefused(token string, err error) {
 	var status *github.StatusError
 	if p.auth != nil && errors.As(err, &status) && status.StatusCode == http.StatusUnauthorized {
 		p.auth.Discard(token)
 	}
-	// Also after an unchanged answer: lists don't show everything that makes an item need work.
-	return errors.Join(err, p.router.Route(ctx, w.repo, items))
 }
 
 func (p *Poller) read(ctx context.Context, token string, w watched) (reconcile.Items, error) {

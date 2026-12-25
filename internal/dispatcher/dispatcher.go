@@ -154,6 +154,8 @@ type Server struct {
 	// queue and router are nil before RunQueue.
 	queue  *workqueue.Queue
 	router *discovery.Router
+	// poller is also nil without an observerIdentity.
+	poller *discovery.Poller
 
 	// activeTranscripts holds the transcript folders of runs still going.
 	activeTranscripts map[string]bool

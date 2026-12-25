@@ -39,6 +39,7 @@ type envConfig struct {
 	ProxyHost    string `env:"PROXY_HOST,default=hl-agents-proxy"`
 	ProxyURL     string `env:"PROXY_URL"`
 	APISock      string `env:"API_SOCK,default=/tmp/hl-agentd.sock"`
+	EventsSock   string `env:"EVENTS_SOCK"`
 	SPIFFESocket string `env:"SPIFFE_ENDPOINT_SOCKET"`
 	OctoSTSURL   string `env:"OCTO_STS_URL,default=https://octo-sts.dev"`
 }
@@ -163,13 +164,28 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
 		log.Info("starting dispatcher api", "sock", env.APISock, "agents", len(cfg.Agents))
 		if err := apiSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
+
+	if env.EventsSock != "" {
+		eventLn, err := listenEvents(env.EventsSock)
+		if err != nil {
+			log.Fatalf("%v", err)
+		}
+		eventSrv := newEventServer(srv.EventHandler())
+		defer eventSrv.Close()
+		go func() {
+			log.Info("accepting events", "sock", env.EventsSock)
+			if err := eventSrv.Serve(eventLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- err
+			}
+		}()
+	}
 
 	select {
 	case <-ctx.Done():
@@ -181,6 +197,24 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = apiSrv.Shutdown(shutCtx)
+}
+
+// listenEvents listens on a socket that any user can connect to: the folder's permissions decide who can reach it.
+func listenEvents(sock string) (net.Listener, error) {
+	_ = os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return nil, fmt.Errorf("listen for events on %s: %w", sock, err)
+	}
+	if err := os.Chmod(sock, 0o666); err != nil {
+		ln.Close()
+		return nil, fmt.Errorf("open the event socket to other users: %w", err)
+	}
+	return ln, nil
+}
+
+func newEventServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: h, ReadTimeout: 10 * time.Second}
 }
 
 // overviewCommand returns the function that builds the command to watch a group's runs, with the hl-agentctl in binDir.

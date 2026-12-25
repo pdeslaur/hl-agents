@@ -19,10 +19,13 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | [`POST /runs`](#post-runs) | Start a run |
 | [`POST /interactive`](#post-interactive) | Start or resume a session to work in |
 | [`POST /reconcile`](#post-reconcile) | Look for work now, and start a run if there's some |
+| [`POST /events`](#post-events) | Report a changed issue or pull request, on a socket of its own |
 
 **The socket is `<home>/hl-agentd.sock`.** With the fleet's default `home`, that's `/var/lib/hl-agents/hl-agentd.sock`. The host name in the URL doesn't matter.
 
-**There's no authentication.** Access depends on the socket's directory, which only the fleet user and root can open. Anyone who can open the socket can start runs.
+**Events have a socket of their own.** It only serves [`POST /events`](#post-events), which the main socket doesn't have.
+
+**There's no authentication.** Access to the main socket depends on the socket's directory, which only the fleet user and root can open. Anyone who can open the socket can start runs.
 
 **Requests and responses are JSON, except errors and `GET /healthz`.** Those are plain text. Unknown fields in a request are ignored, so check your spelling.
 
@@ -299,6 +302,54 @@ The response is a [run record](#run-record), or empty with `204`.
 | `404` | The agent doesn't exist |
 | `429` | There's work, but the agent reached one of its `rateLimits`, or every plan it can use is over its `usageLimit` |
 | `500` | `hl-agentd` couldn't fill in the `prompt` or save the agent's quota |
+
+## `POST /events`
+
+Report that an issue or pull request changed, so that `hl-agentd` looks at it without waiting for the next poll. The request is a [CloudEvent](https://cloudevents.io) 1.0 in HTTP binary mode: attributes in headers, data in the body.
+
+```bash
+curl -i --unix-socket /var/lib/hl-agents-events/events.sock \
+  http://localhost/events \
+  -H 'ce-specversion: 1.0' \
+  -H 'ce-type: github.issues' \
+  -H 'ce-source: https://github.com' \
+  -H 'ce-subject: example/app' \
+  -H 'ce-id: 0b1f6a52-6a5c-4d0e-9a55-5f3f0f0d8c11' \
+  -H 'Content-Type: application/json' \
+  -d '{"action": "opened", "number": 42}'
+```
+
+```text
+HTTP/1.1 202 Accepted
+```
+
+**The event socket is off by default.** `hl-agentd` listens on the path in its `EVENTS_SOCK` environment variable, and doesn't when it's empty. The folder has to exist. Any user who can enter the folder can send events, so its permissions are the lock.
+
+| Header | Description |
+|---|---|
+| `ce-specversion` | Always `1.0` |
+| `ce-type` | `github.issues`, `github.pull_request` or `github.pull_request_review`. Other types are accepted and ignored. |
+| `ce-source` | Where the event comes from. Required, but not used. |
+| `ce-subject` | The repository, as `owner/name`. Events about one that no agent watches are ignored. |
+| `ce-id` | The ID of the event. Required, but not used. |
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `number` | int | *required* | The number of the issue or pull request |
+| `action` | string | None | What happened to it, such as `opened`. Not used. |
+
+**An event is only a hint.** `hl-agentd` reads the item from GitHub with the [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}), and queues it for each agent whose `reconciler` wants it. The agents' [limits]({{< relref "/learn/what-limits-a-run" >}}) apply as to polled work.
+
+**Events about one item are merged.** `hl-agentd` reads an item at most once per 30 seconds, or per `pollInterval` if that's shorter. A later event waits until then.
+
+**Accepted events aren't saved.** If `hl-agentd` stops or can't read GitHub, the next poll finds the work.
+
+| Status | Meaning |
+|---|---|
+| `202` | The event is accepted. `hl-agentd` hasn't read GitHub yet. |
+| `400` | A header or the number is missing or invalid, or the body isn't valid JSON |
+| `413` | The body is larger than 64 KiB |
+| `503` | `hl-agentd` is starting, has no `observerIdentity`, or has too many events waiting |
 
 ## Errors
 
