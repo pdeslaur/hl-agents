@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Everything is built except webhooks ([#292](https://github.com/pdeslaur/hl-agents/issues/292)). [Architecture](../ARCHITECTURE.md#from-work-to-outcome) shows how the parts work together.
+Accepted. Everything is built except webhooks ([#292](https://github.com/pdeslaur/hl-agents/issues/292)), which [ADR-002](0002-cloudevent-ingestion.md) designs. [Architecture](../ARCHITECTURE.md#from-work-to-outcome) shows how the parts work together.
 
 ## Date
 
@@ -59,7 +59,7 @@ Replace the polling loops of agents with a `reconciler` with source-specific obs
 - Sends `If-None-Match` (ETags) and caches last-seen state so `304 Not Modified` responses do not consume GitHub API rate limits.
 - Gives the lists to the Router, also when they haven't changed, without hydrated prompts or CI logs.
 
-Receiving GitHub webhooks isn't built yet: see [#292](https://github.com/pdeslaur/hl-agents/issues/292).
+Receiving GitHub webhooks isn't built yet: see [ADR-002](0002-cloudevent-ingestion.md) for the design, and [#292](https://github.com/pdeslaur/hl-agents/issues/292).
 
 ### 3. Router (Downstream Filtering)
 
@@ -148,4 +148,4 @@ Each step landed independently behind passing tests. Only webhooks are left:
 | 2. **Source-scoped GitHub observer config:** `observerIdentity` and `pollInterval` in `sources.github` | Done in [#288](https://github.com/pdeslaur/hl-agents/issues/288) |
 | 3. **Single-key `reconcile.Resolver`:** looks up one item of a trigger, with its `WorkItem.Hooks` | Done in [#289](https://github.com/pdeslaur/hl-agents/issues/289) |
 | 4. **Shared GitHub Observer and Router:** feed the queue, which `dispatcher.Server` runs agents from instead of polling per agent | Done in [#290](https://github.com/pdeslaur/hl-agents/issues/290) |
-| 5. **Webhooks** | Not built yet: [#292](https://github.com/pdeslaur/hl-agents/issues/292) |
+| 5. **Webhooks** | Designed in [ADR-002](0002-cloudevent-ingestion.md). Not built yet: [#292](https://github.com/pdeslaur/hl-agents/issues/292) |
