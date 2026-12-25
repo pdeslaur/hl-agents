@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Only the event listener on `hl-agentd` is built, for issues, pull requests and reviews ([#292](https://github.com/pdeslaur/hl-agents/issues/292)). The socket and its SELinux rules haven't been tried on a host: see [What to check on a host](#what-to-check-on-a-host).
+Accepted. Only the `github-events` receiver, and the event listener on `hl-agentd` for issues, pull requests and reviews, are built ([#292](https://github.com/pdeslaur/hl-agents/issues/292)). The socket and its SELinux rules haven't been tried on a host: see [What to check on a host](#what-to-check-on-a-host).
 
 ## Date
 

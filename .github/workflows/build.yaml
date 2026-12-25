@@ -71,10 +71,18 @@ jobs:
                   go vet -tags integration ./internal/runner
                   go test -tags integration -run Integration -count=1 -v ./internal/runner
 
-    proxy:
+    images:
         if: github.event_name != 'pull_request'
         needs: test
         runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - image: proxy
+                      program: hl-agents-proxy
+                    - image: github-events
+                      program: github-events
         permissions:
             contents: read
             id-token: write # for keyless signing with cosign
@@ -97,15 +105,16 @@ jobs:
             # unchanged image isn't signed again.
             - name: Build, push and sign
               env:
-                  KO_DOCKER_REPO: ghcr.io/${{ github.repository_owner }}/hl-agents/proxy
+                  KO_DOCKER_REPO: ghcr.io/${{ github.repository_owner }}/hl-agents/${{ matrix.image }}
                   GOFLAGS: -buildvcs=false
                   IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/build.yaml@${{ github.ref }}
                   SOURCE: https://github.com/${{ github.repository }}
+                  PROGRAM: ${{ matrix.program }}
               run: |
                   image=$(ko build --bare \
                       --tags latest \
                       --image-label "org.opencontainers.image.source=${SOURCE}" \
-                      ./cmd/hl-agents-proxy)
+                      "./cmd/${PROGRAM}")
                   if cosign verify "${image}" \
                           --certificate-identity "${IDENTITY}" \
                           --certificate-oidc-issuer https://token.actions.githubusercontent.com \

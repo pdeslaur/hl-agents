@@ -7,3 +7,7 @@ builds:
     main: ./cmd/hl-agents-proxy
     ldflags:
       - -s -w
+  - id: github-events
+    main: ./cmd/github-events
+    ldflags:
+      - -s -w
