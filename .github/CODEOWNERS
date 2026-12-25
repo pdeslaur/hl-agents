@@ -20,3 +20,6 @@
 
 # What hl installs and runs on hosts.
 /modules/ @pdeslaur
+
+# Architecture decision records.
+/docs/decisions/ @pdeslaur
