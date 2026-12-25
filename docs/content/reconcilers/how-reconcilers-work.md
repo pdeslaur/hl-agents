@@ -33,7 +33,7 @@ agents: "issues": {
 }
 ```
 
-1. **Find work.** Every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}), 2 minutes by default, `hl-agentd` reads each repository once for all agents and queues what each `reconciler` matches.
+1. **Find work.** Every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}), 2 minutes by default, `hl-agentd` reads each repository once for all agents and queues what each `reconciler` matches. With [GitHub events]({{< relref "/guides/set-up/start-work-from-github-events" >}}), it also looks at what changed without waiting for the next poll.
 2. **Check limits.** As soon as the agent is free, `hl-agentd` takes the first item in its queue. It checks the agent's [limits]({{< relref "/learn/what-limits-a-run" >}}), and on GitHub that the item still needs work.
 3. **Run the agent.** `hl-agentd` starts one [run]({{< relref "/learn/how-a-run-works" >}}) in a fresh microVM and waits for it to end.
 4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/reconcilers/questions-and-answers" >}}), records an audited path, files audit findings as issues, or publishes a review as a check.

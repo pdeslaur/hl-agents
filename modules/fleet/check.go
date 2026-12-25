@@ -73,6 +73,20 @@ func (s *Sources) checkReconciler(name string, a Agent) error {
 	return fmt.Errorf("agent %q: reconciler needs the fleet's sources.github.observerIdentity, the name of a read-only trust policy: add sources: github: observerIdentity: \"hl-agents-reader\"", name)
 }
 
+// checkEvents rejects a relay that couldn't reach the event socket on host.
+func (f *Fleet) checkEvents(host string) error {
+	if f.Events == nil {
+		return nil
+	}
+	if f.Events.RelayHost != host {
+		return fmt.Errorf("events.relayHost is %q, but the fleet is on %q: run the relay on the fleet's host, because it mounts a folder there", f.Events.RelayHost, host)
+	}
+	if f.Events.RelayGID == f.UID {
+		return fmt.Errorf("events.relayGID %d is the fleet's own uid: set it to the uid of the relay's service", f.UID)
+	}
+	return nil
+}
+
 // checkLimits rejects settings of a itself that are outside the limits in fleet.cue.
 func (a Agent) checkLimits() error {
 	if a.DailyAttempts < 1 {

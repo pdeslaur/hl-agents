@@ -60,6 +60,7 @@ The settings for a host. All of them are optional, except that `sources` is requ
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) needs it. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
 | `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents. An agent with a `reconciler` needs [`github.observerIdentity`](#githubsource). |
+| `events` | [`#Events`](#events) | None | Accept [events]({{< relref "/reference/http-api#post-events" >}}) from a relay. Off when it's not set. |
 | `transcriptRetentionDays` | int, 1 or more | `90` | How many days to keep each run's [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}), counted from when the run started. |
 
 `#Fleet` also sets `module` to `"agents.fleet"`, which tells `hl` which module to use. You can't change it.
@@ -121,3 +122,25 @@ sources: github: {
 **`hl check` and `hl apply` refuse a fleet that has an agent with a `reconciler` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself. Without it, `hl-agentd` logs an error that names the agent and doesn't look for its work.
 
 **`hl check` can't compare the identities of an agent that's deployed on its own.** `hl-agentd` refuses to start its runs when its `stsIdentity` is the fleet's `observerIdentity`.
+
+## `#Events`
+
+The settings to accept events on a socket of its own, `/var/lib/hl-agents-events/events.sock`:
+
+```cue
+events: {
+	relayHost: "srv01"
+	relayGID:  2012
+}
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `relayHost` | string | *required* | The host that the relay runs on, which must be the fleet's own. For an `hl` service, it's the service's `host`. |
+| `relayGID` | int, 1000 to 9999, not the same as `uid` | *required* | The group ID of the relay that may send events. For an `hl` service, it's the service's `uid`. |
+
+**The relay must run on the fleet's host.** It mounts the socket's folder, which other hosts can't reach. `hl check` and `hl apply` refuse a fleet whose `relayHost` is another host. Take both fields from the relay's service, as in the [guide's example]({{< relref "/guides/set-up/start-work-from-github-events#complete-example" >}}), so that moving the relay fails the check.
+
+**The folder is the lock.** `hl` creates `/var/lib/hl-agents-events` with mode `0750`, so only the relay's group, the fleet's `user` and root can reach the socket. On a host with SELinux, `hl` also installs a [policy]({{< relref "/reference/security-limits#event-socket" >}}) that lets containers connect to it.
+
+[Start work from GitHub events]({{< relref "/guides/set-up/start-work-from-github-events" >}}) sets up the relay and the rest.
