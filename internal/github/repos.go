@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"fmt"
-	"net/url"
 )
 
 // GetDefaultBranch returns the name of repo's default branch.
@@ -61,8 +60,7 @@ func (c *Client) GetTree(ctx context.Context, token, repo, ref string) (Tree, er
 	if err != nil {
 		return Tree{}, fmt.Errorf("get tree of %s (%s): %w", repo, ref, err)
 	}
-	// go-github puts the name in the path as it is, and branches can have a slash.
-	got, _, err := gh.Git.GetTree(ctx, owner, name, url.PathEscape(ref), true)
+	got, _, err := gh.Git.GetTree(ctx, owner, name, ref, true)
 	if err == nil && got == nil {
 		err = errEmptyResponse
 	}

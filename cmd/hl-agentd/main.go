@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/chainguard-dev/clog"
-	"github.com/sethvargo/go-envconfig"
+	"github.com/sethvargo/go-envconfig/v2"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"

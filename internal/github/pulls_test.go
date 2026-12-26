@@ -115,12 +115,12 @@ func TestGetBranchCommit(t *testing.T) {
 
 func TestGetTreeEscapesBranch(t *testing.T) {
 	c := newTestClient("https://api.example", func(w http.ResponseWriter, r *http.Request) {
-		if want := "/repos/o/r/git/trees/release%2F1?recursive=1"; r.URL.RequestURI() != want {
+		if want := "/repos/o/r/git/trees/release/1%23a?recursive=1"; r.URL.RequestURI() != want {
 			t.Errorf("request = %s, want %s", r.URL.RequestURI(), want)
 		}
 		_, _ = w.Write([]byte(`{"sha":"root","truncated":true,"tree":[{"path":"cmd","type":"tree","sha":"s"}]}`))
 	})
-	got, err := c.GetTree(context.Background(), "tok", "o/r", "release/1")
+	got, err := c.GetTree(context.Background(), "tok", "o/r", "release/1#a")
 	want := Tree{SHA: "root", Truncated: true, Entries: []TreeEntry{{Path: "cmd", Type: "tree", SHA: "s"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("GetTree() = %+v, %v, want %+v", got, err, want)
