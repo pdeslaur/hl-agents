@@ -18,12 +18,17 @@ const noPageLimit = math.MaxInt
 
 func (c *Client) rest(token string) (*gogithub.Client, error) {
 	baseURL := c.url("/")
+	hc := c.httpClient()
 	opts := []gogithub.ClientOptionsFunc{
-		gogithub.WithHTTPClient(c.httpClient()),
+		gogithub.WithTimeout(hc.Timeout),
 		gogithub.WithURLs(&baseURL, nil),
 		gogithub.WithUserAgent(userAgent),
 		// Let GitHub answer every request, so a rate limit is always an error with GitHub's own status and message.
 		gogithub.WithDisableRateLimitCheck(),
+	}
+	// go-github rejects a nil transport.
+	if hc.Transport != nil {
+		opts = append(opts, gogithub.WithTransport(hc.Transport))
 	}
 	if token != "" {
 		opts = append(opts, gogithub.WithAuthToken(token))
