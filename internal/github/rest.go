@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	gogithub "github.com/google/go-github/v93/github"
+	gogithub "github.com/google/go-github/v94/github"
 )
 
 // perPage is how many items list calls ask for per page, GitHub's maximum.

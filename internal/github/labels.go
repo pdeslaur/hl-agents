@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	gogithub "github.com/google/go-github/v93/github"
+	gogithub "github.com/google/go-github/v94/github"
 )
 
 // EnsureLabel creates a label on repo unless it exists. An existing label keeps its color and description.
