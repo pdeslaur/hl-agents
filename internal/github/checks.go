@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/chainguard-dev/clog"
-	gogithub "github.com/google/go-github/v93/github"
+	gogithub "github.com/google/go-github/v94/github"
 )
 
 const (
@@ -86,7 +86,7 @@ func (c *Client) CreateCheckRun(ctx context.Context, token, repo, sha string, re
 	if err != nil {
 		return CheckRun{}, fmt.Errorf("create check run %q on %s@%s: %w", req.Name, repo, sha, err)
 	}
-	created, _, err := gh.Checks.CreateCheckRun(ctx, owner, name, gogithub.CreateCheckRunOptions{
+	created, _, err := gh.Checks.CreateCheckRun(ctx, owner, name, gogithub.CreateCheckRunRequest{
 		Name:        req.Name,
 		HeadSHA:     sha,
 		Status:      optional(req.Status),
@@ -115,8 +115,8 @@ func (c *Client) UpdateCheckRun(ctx context.Context, token, repo string, id int6
 	if err != nil {
 		return CheckRun{}, fmt.Errorf("update check run %d on %s: %w", id, repo, err)
 	}
-	updated, _, err := gh.Checks.UpdateCheckRun(ctx, owner, name, id, gogithub.UpdateCheckRunOptions{
-		Name:        req.Name,
+	updated, _, err := gh.Checks.UpdateCheckRun(ctx, owner, name, id, gogithub.UpdateCheckRunRequest{
+		Name:        &req.Name,
 		Status:      optional(req.Status),
 		Conclusion:  optional(req.Conclusion),
 		CompletedAt: checkTime(req.CompletedAt),

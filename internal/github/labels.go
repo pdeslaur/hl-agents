@@ -5,10 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
-	gogithub "github.com/google/go-github/v93/github"
+	gogithub "github.com/google/go-github/v94/github"
 )
 
 // EnsureLabel creates a label on repo unless it exists. An existing label keeps its color and description.
@@ -17,8 +16,7 @@ func (c *Client) EnsureLabel(ctx context.Context, token, repo, label, color, des
 	if err != nil {
 		return fmt.Errorf("check label %q on %s: %w", label, repo, err)
 	}
-	// go-github puts the name in the path as it is, and labels can have a slash.
-	_, _, err = gh.Issues.GetLabel(ctx, owner, name, url.PathEscape(label))
+	_, _, err = gh.Issues.GetLabel(ctx, owner, name, label)
 	if err == nil {
 		return nil
 	}
