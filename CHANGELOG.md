@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.7.0](https://github.com/pdeslaur/hl-agents/compare/v0.6.0...v0.7.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* an agent can't have both a `schedule` and a `reconciler`. Remove `schedule` from agents with a `reconciler`, and limit how often they run with `rateLimits`, such as `rateLimits: [{limit: 1, per: "6h"}]` instead of `schedule: "6h"`. An agent with a `reconciler` and no `schedule`, which only started by hand before, now starts on its own. Apply agents that are deployed on their own again with `hl agent apply`: those with both settings start no runs until then.
+* an agent's `trigger` is now called `reconciler`. Rename it in your spec, such as `trigger: githubIssues: label: "agent"` to `reconciler: githubIssues: label: "agent"`. In CUE, `#Trigger` is now `#Reconciler`, and `#GitHubIssuesTrigger`, `#GitHubPRsTrigger`, `#GitHubReviewsTrigger` and `#GitHubPathsTrigger` end in `Reconciler` too. Apply agents that are deployed on their own again with `hl agent apply`: they start no runs until then. In `GET /agents`, `reconciler` replaces `trigger`, and log messages say reconciler instead of trigger.
+* dailyCap is replaced by rateLimits. Convert `dailyCap: 10` to `rateLimits: [{limit: 10, per: "24h"}]`, which is also the default. Apply agents that are deployed on their own again with `hl agent apply`: they start no runs until then. In `GET /agents`, rateLimitUse replaces usedToday.
+* the import path github.com/pdeslaur/hl-agents/standard is now github.com/pdeslaur/hl-agents/modules/standard. Update the import in your own hl binary when you upgrade.
+
+### Features
+
+* accept events about issues and pull requests on a socket of their own ([#384](https://github.com/pdeslaur/hl-agents/issues/384)) ([3632ca7](https://github.com/pdeslaur/hl-agents/commit/3632ca7e7d7cf3a800874384d379932fca6a1719)), closes [#378](https://github.com/pdeslaur/hl-agents/issues/378)
+* add github-events, a receiver that checks GitHub's webhooks ([#383](https://github.com/pdeslaur/hl-agents/issues/383)) ([442c2d1](https://github.com/pdeslaur/hl-agents/commit/442c2d1d692d8145533abbf409308eeb655ac8d1)), closes [#380](https://github.com/pdeslaur/hl-agents/issues/380)
+* keep answers and lookups fast when GitHub is polled less often ([#382](https://github.com/pdeslaur/hl-agents/issues/382)) ([bca3c69](https://github.com/pdeslaur/hl-agents/commit/bca3c69ead0ea42aa76d8cd81af3ae99fdc55d24)), closes [#377](https://github.com/pdeslaur/hl-agents/issues/377)
+* let a fleet accept GitHub events, with a guide to deploy them ([#389](https://github.com/pdeslaur/hl-agents/issues/389)) ([873f924](https://github.com/pdeslaur/hl-agents/commit/873f924b933b9a03a4b86cb5233f37cdebb0246d))
+* limit an agent's runs with rateLimits instead of dailyCap ([#372](https://github.com/pdeslaur/hl-agents/issues/372)) ([5b25294](https://github.com/pdeslaur/hl-agents/commit/5b2529481d40c63b59a6c886507d176e90c8553b)), closes [#369](https://github.com/pdeslaur/hl-agents/issues/369)
+* react to failed CI, pushes and answers as soon as their events arrive ([#387](https://github.com/pdeslaur/hl-agents/issues/387)) ([b862cfb](https://github.com/pdeslaur/hl-agents/commit/b862cfbbac51ba1e924e6589c6ce50d4f5cbc20a)), closes [#379](https://github.com/pdeslaur/hl-agents/issues/379)
+* rename an agent's trigger to reconciler ([#374](https://github.com/pdeslaur/hl-agents/issues/374)) ([a9d7c44](https://github.com/pdeslaur/hl-agents/commit/a9d7c44da5396aee1eb312c67dc49fc66b05d182)), closes [#370](https://github.com/pdeslaur/hl-agents/issues/370)
+* start agents with a reconciler as soon as work is queued ([#375](https://github.com/pdeslaur/hl-agents/issues/375)) ([bf1c48a](https://github.com/pdeslaur/hl-agents/commit/bf1c48ada4d3b63e96d600baf8957e4b5ab88fbe)), closes [#371](https://github.com/pdeslaur/hl-agents/issues/371)
+
+
+### Code Refactoring
+
+* move the standard package to modules/standard ([#365](https://github.com/pdeslaur/hl-agents/issues/365)) ([274369f](https://github.com/pdeslaur/hl-agents/commit/274369f71f24d46381a9ee2fcb45e4b6a508d0a3)), closes [#362](https://github.com/pdeslaur/hl-agents/issues/362)
+
 ## [0.6.0](https://github.com/pdeslaur/hl-agents/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
