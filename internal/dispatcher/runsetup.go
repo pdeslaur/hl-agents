@@ -26,8 +26,10 @@ type runSetup struct {
 	command     []string
 	env         map[string]string
 	transcripts *runner.Mount
-	finishDir   string
-	mounts      []runner.Mount
+	// conversations is nil when the CLI needs no folder but the transcripts' to resume.
+	conversations *runner.Mount
+	finishDir     string
+	mounts        []runner.Mount
 	// folders are the temporary folders, saved so that a restart can delete them.
 	folders  []string
 	cleanups []func()
@@ -45,6 +47,8 @@ func (r *runSetup) steps(ctx context.Context) error {
 	for _, step := range []func(context.Context) error{
 		// First, so even a run that fails before it boots has the folder its record names.
 		r.openTranscripts,
+		// Before the interactive session is saved, since it names the folder.
+		r.openConversations,
 		// Before the run has any file, so a crash never leaves one that can't be found.
 		r.save,
 		r.mintToken,
@@ -90,6 +94,16 @@ func (r *runSetup) openTranscripts(ctx context.Context) error {
 		return err
 	}
 	r.transcripts = mount
+	r.onCleanUp(done)
+	return nil
+}
+
+func (r *runSetup) openConversations(ctx context.Context) error {
+	mount, done, err := r.s.openConversations(ctx, r.p, r.transcripts)
+	if err != nil {
+		return err
+	}
+	r.conversations = mount
 	r.onCleanUp(done)
 	return nil
 }
@@ -286,6 +300,9 @@ func (r *runSetup) mountTranscripts(context.Context) error {
 	if r.transcripts != nil {
 		r.mounts = append(r.mounts, *r.transcripts)
 	}
+	if r.conversations != nil {
+		r.mounts = append(r.mounts, *r.conversations)
+	}
 	return nil
 }
 
@@ -304,8 +321,10 @@ func (r *runSetup) openSkills(ctx context.Context) error {
 func (r *runSetup) buildCommand(context.Context) error {
 	p := r.p
 	base := p.command
-	if p.resumes && hasConversation(p.interactive.TranscriptDir) {
-		base = append(slices.Clone(base), "--continue")
+	if p.resumes {
+		if _, pattern := p.cli.Conversations(); hasConversation(p.interactive.conversationDir(), pattern) {
+			base = append(slices.Clone(base), "--continue")
+		}
 	}
 	var err error
 	r.command, err = p.cli.Command(base, p.prompt, r.opts)

@@ -37,7 +37,7 @@ By default, the agent works on `agent/<label>`, a new **branch** from the reposi
 
 Each run executes in its own KVM **microVM**, with its own kernel. Rootless Podman starts it from the agent's [`image`]({{< relref "/reference/agent#cli" >}}) with `crun-krun`.
 
-**Changes inside the microVM last for one run.** Anything written outside `/work` or the transcript folder is lost, including an interactive sign-in. Unattended agents need credentials mounted from the host with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
+**Changes inside the microVM last for one run.** Anything written outside `/work`, the transcript folder or the [conversations folder]({{< relref "/reference/http-api#post-interactive" >}}) of an interactive `agy` run is lost, including an interactive sign-in. Unattended agents need credentials mounted from the host with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
 
 ## Session
 

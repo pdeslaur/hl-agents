@@ -38,6 +38,12 @@ func Root(stateDir string) string {
 	return filepath.Join(stateDir, "transcripts")
 }
 
+// ConversationsRoot returns the host folder holding the conversations of interactive sessions whose CLI doesn't resume
+// from its transcripts. It has the layout and protection of [Root].
+func ConversationsRoot(stateDir string) string {
+	return filepath.Join(stateDir, "conversations")
+}
+
 // NewRun names a run of agent on label that starts at start. It doesn't create the folder: [Create] does.
 func NewRun(root, agent, label string, start time.Time) Run {
 	id := fmt.Sprintf("%s_%s-%04x", safeName(label), start.UTC().Format(timeLayout), rand.Uint32N(1<<16))

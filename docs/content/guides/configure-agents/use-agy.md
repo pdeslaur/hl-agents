@@ -72,7 +72,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
    sudo -u agents /var/lib/hl-agents/bin/hl-agentctl reconcile readme-check
    ```
 
-   Use `reconcile`, because [`hl-agentctl run` can't start an `agy` agent]({{< relref "/guides/give-agents-work/start-a-run-by-hand#before-you-start" >}}).
+   Use `reconcile`, because [`hl-agentctl run` can't start an `agy` agent with `-p`]({{< relref "/guides/give-agents-work/start-a-run-by-hand#before-you-start" >}}).
 
 5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/set-up/watch-runs-in-rex#open-a-session" >}}) within 2 minutes to see what `agy` printed, or set a longer [`keepOpen`]({{< relref "/reference/agent#agent" >}}).
 
@@ -89,7 +89,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
 
 ## Watch `agy` work, or take over
 
-**Without `-p`, `agy` opens its interface in the run's Rex tab.** It starts on the prompt by itself, and you can type into the tab as with Claude Code. The run ends once `agy` has been [finished for `keepOpen`]({{< relref "/reference/agent#when-a-tab-closes" >}}), or when you exit it.
+**Without `-p`, `agy` opens its interface in the run's Rex tab.** It starts on the prompt by itself, and you can type into the tab as with Claude Code. The run ends once `agy` has been [finished for `keepOpen`]({{< relref "/reference/agent#when-a-tab-closes" >}}), or when you exit it. To start a session of your own without a prompt, use [`hl agent run`]({{< relref "/guides/give-agents-work/interactive-runs" >}}).
 
 **If `agy` asks you something, the run waits for your answer.** Without one, it fails at its [`ttl`]({{< relref "/reference/agent#when-a-run-reaches-its-ttl" >}}).
 

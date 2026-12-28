@@ -110,8 +110,8 @@ func (f *Fleet) addFolders(b *modules.Builder) {
 	}
 	add(0o700, f.Home)
 	add(0o750, f.binDir(), f.stateDir(), f.workDir())
-	// Transcripts can hold private code and any secret an agent printed.
-	add(0o700, path.Join(f.stateDir(), "transcripts"))
+	// Transcripts and conversations can hold private code and any secret an agent printed.
+	add(0o700, path.Join(f.stateDir(), "transcripts"), path.Join(f.stateDir(), "conversations"))
 	// hl-agents-proxy mounts config/ read-only and reads the per-agent allowHosts from it.
 	add(0o755,
 		f.configDir(),

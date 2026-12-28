@@ -21,7 +21,7 @@ const (
 func agyToolName(server, tool string) string { return "mcp(" + server + "/" + tool + ")" }
 
 // agy runs once with the prompt and exits when command ends with -p, which the prompt must directly follow.
-// Otherwise it opens its interface, starts on the prompt and stays open.
+// Otherwise it opens its interface, starts on the prompt if there is one, and stays open.
 type agy struct{}
 
 func agyHeadless(command []string) bool {
@@ -29,6 +29,10 @@ func agyHeadless(command []string) bool {
 }
 
 func (agy) TranscriptPath() string { return "/root/.gemini/antigravity-cli/brain" }
+
+func (agy) Conversations() (dir, pattern string) {
+	return "/root/.gemini/antigravity-cli/conversations", "*.db"
+}
 
 // SkillsPath is the folder of skills only the CLI reads, ahead of any other.
 func (agy) SkillsPath() string { return "/root/.gemini/antigravity-cli/skills" }
@@ -89,17 +93,20 @@ func (a agy) Command(command []string, prompt string, o Options) ([]string, erro
 	if err := a.Check(command, o); err != nil {
 		return nil, err
 	}
-	if prompt == "" {
-		return nil, errors.New(`cli "agy" needs a prompt`)
-	}
-	if text := instructions(o.MCPServers); text != "" {
-		prompt += "\n\n" + text
+	headless := agyHeadless(command)
+	if headless && prompt == "" {
+		return nil, errors.New(`cli "agy" needs a prompt with -p`)
 	}
 	out := slices.Clone(command)
-	if !agyHeadless(command) {
-		out = append(out, "-i")
+	if prompt != "" {
+		if text := instructions(o.MCPServers); text != "" {
+			prompt += "\n\n" + text
+		}
+		if !headless {
+			out = append(out, "-i")
+		}
+		out = append(out, prompt)
 	}
-	out = append(out, prompt)
 	// Nobody can answer permission prompts, and the microVM is the isolation boundary.
 	// The flag would override a --mode in command.
 	if !hasFlag(command, "--mode") && !hasFlag(command, "--dangerously-skip-permissions") {

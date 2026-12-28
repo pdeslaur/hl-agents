@@ -620,6 +620,9 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 	s.runs.start(p.record)
 	s.saveGroupRun(ctx, p)
 	s.holdTranscripts(p.record.TranscriptDir)
+	if is != nil && is.ConversationDir != "" {
+		s.holdTranscripts(is.ConversationDir)
+	}
 	clog.FromContext(ctx).Info("picked up run after a restart", run.logAttrs("session", run.SessionID, "startedAt", run.StartedAt.Format(time.RFC3339), "cli", p.record.CLI)...)
 	return func() { s.followPickedUp(ctx, p, clone) }, nil
 }
@@ -628,6 +631,9 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 func (s *Server) followPickedUp(ctx context.Context, p *preparedRun, clone string) {
 	defer s.runEnded(p.record)
 	defer s.closeTranscripts(ctx, p.label, p.record.TranscriptDir)
+	if is := p.interactive; is != nil && is.ConversationDir != "" {
+		defer s.closeTranscripts(ctx, p.label, is.ConversationDir)
+	}
 	run, wait, folders := p.saved, p.saved.Wait, p.saved.Folders
 	defer s.runOver(ctx, run)
 	if clone != "" {

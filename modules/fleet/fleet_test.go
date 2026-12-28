@@ -93,17 +93,19 @@ func TestRender(t *testing.T) {
 		}
 	}
 
-	var foundTranscripts bool
-	for _, d := range bnd.Dirs {
-		if d.Path == "/var/lib/hl-agents/state/transcripts" {
-			foundTranscripts = true
-			if d.Mode != 0o700 || d.Owner != "agents:agents" {
-				t.Errorf("transcripts dir = %+v, want agents:agents 0700", d)
+	for _, name := range []string{"transcripts", "conversations"} {
+		var found bool
+		for _, d := range bnd.Dirs {
+			if d.Path == "/var/lib/hl-agents/state/"+name {
+				found = true
+				if d.Mode != 0o700 || d.Owner != "agents:agents" {
+					t.Errorf("%s dir = %+v, want agents:agents 0700", name, d)
+				}
 			}
 		}
-	}
-	if !foundTranscripts {
-		t.Errorf("no transcripts dir in %+v", bnd.Dirs)
+		if !found {
+			t.Errorf("no %s dir in %+v", name, bnd.Dirs)
+		}
 	}
 
 	var foundCfg, foundNet, foundProxy bool

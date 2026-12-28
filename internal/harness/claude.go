@@ -16,6 +16,8 @@ type claudeCode struct{}
 
 func (claudeCode) TranscriptPath() string { return "/root/.claude/projects" }
 
+func (c claudeCode) Conversations() (dir, pattern string) { return c.TranscriptPath(), "*/*.jsonl" }
+
 func (claudeCode) SkillsPath() string { return "/root/.claude/skills" }
 
 func (claudeCode) GuestFiles([]string, Options) (map[string][]byte, error) { return nil, nil }
