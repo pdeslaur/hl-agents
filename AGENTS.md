@@ -62,6 +62,7 @@ Use Go's standard library only: no assertion library, and no scripts in other la
 - When a change makes an existing page wrong, correct that sentence, table row or example.
 - Add an entry to the reference for a new option, command or endpoint.
 - Leave new pages, guides and longer explanations to issues that ask for them.
+- Keep the status of a decision record in `docs/decisions/` to one word, such as `Proposed` or `Accepted`. What's built, what's missing and what wasn't tested go in its other sections.
 - Follow [`docs/STYLE.md`](docs/STYLE.md).
 
 ## Commits
