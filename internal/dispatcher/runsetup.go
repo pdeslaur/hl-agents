@@ -248,13 +248,13 @@ func (r *runSetup) askTrigger(ctx context.Context) error {
 	}
 	if len(extras.Tools) > 0 {
 		r.opts.MCPServers = []harness.MCPServer{tool.Server(extras.Tools...)}
-		// Not relabeled: it's hl-agentd's own binary, and other runs mount it at the same time.
+		// Shared, not private: other runs mount hl-agentd's own binary at the same time.
 		r.mounts = append(r.mounts, runner.Mount{
 			Name:      "MCP tools",
 			HostPath:  r.s.ToolBinary,
 			GuestPath: tool.Binary,
 			ReadOnly:  true,
-			Relabel:   runner.RelabelNone,
+			Relabel:   runner.RelabelShared,
 		})
 	}
 	return nil
