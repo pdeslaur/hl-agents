@@ -20,7 +20,7 @@ type runFiles struct {
 
 // openGuestFiles writes the files p's CLI asks for to a folder of their own, or returns nil when it asks for none.
 func (s *Server) openGuestFiles(p *preparedRun, opts harness.Options) (*runFiles, error) {
-	files, err := p.cli.GuestFiles(opts)
+	files, err := p.cli.GuestFiles(p.command, opts)
 	if err != nil {
 		return nil, err
 	}

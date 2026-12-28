@@ -63,7 +63,7 @@ func TestClaudeCommand(t *testing.T) {
 	if got := cli.SkillsPath(); got != "/root/.claude/skills" {
 		t.Errorf("SkillsPath() = %q", got)
 	}
-	if files, err := cli.GuestFiles(Options{MCPServers: askServers}); err != nil || len(files) != 0 {
+	if files, err := cli.GuestFiles([]string{"claude"}, Options{MCPServers: askServers}); err != nil || len(files) != 0 {
 		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
 
@@ -414,7 +414,7 @@ func TestClaudeTwoServers(t *testing.T) {
 func TestAgyTwoServers(t *testing.T) {
 	cli, _ := Lookup(Agy)
 	o := Options{MCPServers: twoServers}
-	files, err := cli.GuestFiles(o)
+	files, err := cli.GuestFiles([]string{"agy", "-p"}, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,10 +437,10 @@ func TestAgyCommand(t *testing.T) {
 	if got := cli.SkillsPath(); got != "/root/.gemini/antigravity-cli/skills" {
 		t.Errorf("SkillsPath() = %q", got)
 	}
-	if files, err := cli.GuestFiles(Options{}); err != nil || len(files) != 0 {
+	if files, err := cli.GuestFiles([]string{"agy", "-p"}, Options{}); err != nil || len(files) != 0 {
 		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
-	files, err := cli.GuestFiles(Options{MCPServers: askServers})
+	files, err := cli.GuestFiles([]string{"agy", "-p"}, Options{MCPServers: askServers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,12 +466,16 @@ func TestAgyCommand(t *testing.T) {
 		o       Options
 		want    []string
 	}{
-		"no model":  {base, Options{}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions"}},
-		"model":     {base, Options{Model: "gemini-3-pro"}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions", "--model", "gemini-3-pro"}},
-		"finishing": {base, Options{FinishFile: "/run/hl-agents/finish/finished"}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions"}},
-		"own mode":  {[]string{"agy", "--mode", "plan", "-p"}, Options{}, []string{"agy", "--mode", "plan", "-p", "Fix #7"}},
-		"own mode=": {[]string{"agy", "--mode=plan", "-p"}, Options{}, []string{"agy", "--mode=plan", "-p", "Fix #7"}},
-		"own skip":  {[]string{"agy", "--dangerously-skip-permissions", "-p"}, Options{}, []string{"agy", "--dangerously-skip-permissions", "-p", "Fix #7"}},
+		"no model":           {base, Options{}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions"}},
+		"model":              {base, Options{Model: "gemini-3-pro"}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions", "--model", "gemini-3-pro"}},
+		"finishing":          {base, Options{FinishFile: "/run/hl-agents/finish/finished"}, []string{"agy", "-p", "Fix #7", "--dangerously-skip-permissions"}},
+		"own mode":           {[]string{"agy", "--mode", "plan", "-p"}, Options{}, []string{"agy", "--mode", "plan", "-p", "Fix #7"}},
+		"own mode=":          {[]string{"agy", "--mode=plan", "-p"}, Options{}, []string{"agy", "--mode=plan", "-p", "Fix #7"}},
+		"flags only":         {[]string{"-p"}, Options{}, []string{"-p", "Fix #7", "--dangerously-skip-permissions"}},
+		"interactive":        {[]string{"agy"}, Options{}, []string{"agy", "-i", "Fix #7", "--dangerously-skip-permissions"}},
+		"empty command":      {nil, Options{Model: "gemini-3-pro"}, []string{"-i", "Fix #7", "--dangerously-skip-permissions", "--model", "gemini-3-pro"}},
+		"interactive + mode": {[]string{"--mode", "plan"}, Options{}, []string{"--mode", "plan", "-i", "Fix #7"}},
+		"own skip":           {[]string{"agy", "--dangerously-skip-permissions", "-p"}, Options{}, []string{"agy", "--dangerously-skip-permissions", "-p", "Fix #7"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := cli.Command(tc.command, "Fix #7", tc.o)
@@ -535,9 +539,16 @@ func TestAgyCheck(t *testing.T) {
 		"nothing":                   {[]string{"agy", "-p"}, Options{}, ""},
 		"model":                     {[]string{"agy", "-p"}, Options{Model: "gemini-3-pro"}, ""},
 		"finishing":                 {[]string{"agy", "-p"}, Options{FinishFile: "/run/hl-agents/finish/finished"}, ""},
-		"no command":                {nil, Options{}, "ends with -p"},
-		"no -p":                     {[]string{"agy"}, Options{}, "ends with -p"},
-		"-p not last":               {[]string{"agy", "-p", "--mode", "auto"}, Options{}, "ends with -p"},
+		"no command":                {nil, Options{}, ""},
+		"interactive":               {[]string{"agy", "--mode", "auto"}, Options{}, ""},
+		"interactive, questions":    {[]string{"agy"}, Options{MCPServers: askServers}, ""},
+		"-p not last":               {[]string{"agy", "-p", "--mode", "auto"}, Options{}, "-p at the end"},
+		"-p twice":                  {[]string{"agy", "-p", "-p"}, Options{}, "-p at the end"},
+		"--print":                   {[]string{"agy", "--print"}, Options{}, "-p at the end"},
+		"--prompt=":                 {[]string{"agy", "--prompt=hi"}, Options{}, "-p at the end"},
+		"-i":                        {[]string{"agy", "-i"}, Options{}, "must not pass -i"},
+		"-i and -p":                 {[]string{"agy", "-i", "-p"}, Options{}, "must not pass -i"},
+		"--prompt-interactive=":     {[]string{"agy", "--prompt-interactive=hi"}, Options{}, "must not pass --prompt-interactive"},
 		"model and --model":         {[]string{"agy", "--model", "x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
 		"model and --model=":        {[]string{"agy", "--model=x", "-p"}, Options{Model: "y"}, "must not choose one with --model"},
 		"flag as model":             {[]string{"agy", "-p"}, Options{Model: "--dangerously-skip-permissions"}, "must not start with -"},
@@ -556,5 +567,92 @@ func TestAgyCheck(t *testing.T) {
 				t.Errorf("Command() = %v, but Check() = %v", cerr, err)
 			}
 		})
+	}
+}
+
+func TestAgyFinishHooks(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	const hooksPath = "/root/.gemini/config/hooks.json"
+	dir := t.TempDir()
+	file := filepath.Join(dir, "finished")
+	cli, _ := Lookup(Agy)
+	for name, tc := range map[string]struct {
+		command []string
+		o       Options
+	}{
+		"headless":       {[]string{"agy", "-p"}, Options{FinishFile: file}},
+		"no finish file": {[]string{"agy"}, Options{}},
+	} {
+		if files, err := cli.GuestFiles(tc.command, tc.o); err != nil || len(files) != 0 {
+			t.Errorf("GuestFiles() of %s = %v, %v, want none", name, files, err)
+		}
+	}
+	files, err := cli.GuestFiles(nil, Options{FinishFile: file, MCPServers: askServers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 || len(files["/root/.gemini/config/mcp_config.json"]) == 0 {
+		t.Errorf("GuestFiles() = %v, want the hooks and the MCP config", files)
+	}
+
+	type hook struct{ Type, Command string }
+	var config map[string]struct {
+		Stop, PreInvocation []hook
+		PreToolUse          []struct {
+			Matcher string
+			Hooks   []hook
+		}
+	}
+	if err := json.Unmarshal(files[hooksPath], &config); err != nil {
+		t.Fatal(err)
+	}
+	hooks := config["hl-agents"]
+	if len(config) != 1 || len(hooks.PreToolUse) != 1 || hooks.PreToolUse[0].Matcher != "*" {
+		t.Fatalf("hooks = %s", files[hooksPath])
+	}
+	run := func(hooks []hook, input string) {
+		t.Helper()
+		if len(hooks) != 1 || hooks[0].Type != "command" {
+			t.Fatalf("hooks = %+v, want one command", hooks)
+		}
+		cmd := exec.Command(sh, "-c", hooks[0].Command)
+		cmd.Stdin = strings.NewReader(input)
+		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "{}" {
+			t.Fatalf("hook = %q, %v, want {}", out, err)
+		}
+	}
+	finished := func() bool {
+		_, err := os.Stat(file)
+		return err == nil
+	}
+
+	for name, input := range map[string]string{
+		"a subagent at work": `{"conversationId":"a","rootConversationId":"a","fullyIdle":false,"terminationReason":"NO_TOOL_CALL"}`,
+		"a subagent's end":   `{"conversationId":"b","rootConversationId":"a","fullyIdle":true,"terminationReason":"NO_TOOL_CALL"}`,
+		"an error":           `{"conversationId":"a","rootConversationId":"a","fullyIdle":true,"terminationReason":"ERROR"}`,
+		"no conversation":    `{"fullyIdle":true}`,
+		"fields in a prompt": `{"conversationId":"a","rootConversationId":"a","lastUserInput":"\"fullyIdle\":true"}`,
+	} {
+		run(hooks.Stop, input)
+		if finished() {
+			t.Fatalf("Stop with %s reported finished", name)
+		}
+	}
+	const done = `{"lastUserInput":"\"terminationReason\":\"ERROR\"","conversationId":"a","rootConversationId":"a","fullyIdle":true}`
+	for name, resume := range map[string][]hook{"PreInvocation": hooks.PreInvocation, "PreToolUse": hooks.PreToolUse[0].Hooks} {
+		run(hooks.Stop, done)
+		if !finished() {
+			t.Fatal("Stop with nothing left didn't report finished")
+		}
+		run(resume, `{"conversationId":"a"}`)
+		if finished() {
+			t.Fatalf("%s didn't clear finished", name)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("hooks left %d files behind", len(entries))
 	}
 }

@@ -193,7 +193,7 @@ func TestCheckDocsExamples(t *testing.T) {
 		"wrong type":                      {code: "agents: a: {\n\t" + cli + "\n\tdailyAttempts: \"4\"\n}", want: "page.md:6: "},
 		"missing option":                  {code: `agents: a: clis: [{model: "claude-opus"}]`, want: "page.md:"},
 		"broken prompt template":          {code: `prompt: "Fix {{.Issue.Number"`, want: "page.md:3: "},
-		"agy without -p":                  {code: `agents: a: clis: [{image: "ghcr.io/example/agent:latest", cli: "agy", command: ["agy"]}]`, want: "page.md:3: "},
+		"agy with -i":                     {code: `agents: a: clis: [{image: "ghcr.io/example/agent:latest", cli: "agy", command: ["agy", "-i"]}]`, want: "page.md:3: "},
 		"broken workload":                 {code: `workloads: a: agent.#Agent & {host: "srv01", ` + cli + `, prompt: "{{"}`, want: "page.md:3: "},
 	}
 	for name, tc := range tests {

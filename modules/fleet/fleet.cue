@@ -135,8 +135,8 @@ import "github.com/pdeslaur/hl/schema"
 	// Program the image runs. It sets how hl-agentd passes the prompt, model,
 	// usage report and tool instructions, and where transcripts go by
 	// default: "claude" for Claude Code, "agy" for the Antigravity CLI. agy
-	// needs a command that ends with "-p" and runs once with the prompt, and
-	// its usageLimit must use plan "google".
+	// runs once with the prompt when command ends with "-p", and opens its
+	// interface otherwise. Its usageLimit must use plan "google".
 	cli: *"claude" | "claude" | "agy"
 	// Optional model for every run with this CLI. For Claude Code, a family name such as
 	// "claude-opus" or an alias such as "opus" follows the latest model of its

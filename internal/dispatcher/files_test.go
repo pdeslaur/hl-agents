@@ -17,7 +17,7 @@ type fakeFilesCLI struct {
 	files func(harness.Options) (map[string][]byte, error)
 }
 
-func (f fakeFilesCLI) GuestFiles(o harness.Options) (map[string][]byte, error) {
+func (f fakeFilesCLI) GuestFiles(_ []string, o harness.Options) (map[string][]byte, error) {
 	if f.files == nil {
 		return nil, nil
 	}
@@ -121,5 +121,30 @@ func TestDispatchGuestFiles(t *testing.T) {
 	}
 	if files := mountsNamed(fr.lastReq, "file"); len(files) != 0 {
 		t.Errorf("Files for standard CLI = %v, want none", files)
+	}
+}
+
+func TestAgyHooksOnlyWithoutPrint(t *testing.T) {
+	for name, tc := range map[string]struct {
+		command []string
+		want    bool
+	}{
+		"headless":  {[]string{"-p"}, false},
+		"interface": {nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent := testAgent()
+			agent.CLIs[0].CLI = harness.Agy
+			agent.CLIs[0].Command = tc.command
+			srv := newTestServer(t, t.TempDir(), "worker", agent)
+			fr := &fakeRunner{}
+			srv.Runner = fr
+			if _, err := srv.Dispatch(t.Context(), DispatchRequest{Agent: "worker", prompt: "Fix it"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, got := mountAt(fr.lastReq, "/root/.gemini/config/hooks.json"); got != tc.want {
+				t.Errorf("hooks file mounted = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

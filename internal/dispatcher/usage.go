@@ -96,14 +96,11 @@ const usageCheckTimeout = 2 * time.Minute
 const usageCheckLabel = "usage"
 
 // checkGoogle starts a microVM that only runs agy models when models is set, and agy usage --json when report is, with
-// command's program as agy. It gets no workspace, prompt or GitHub token. The caller removes the returned folder, which
+// command's program as agy, or agy itself when command names none. It gets no workspace, prompt or GitHub token. The caller removes the returned folder, which
 // can hold output even when the check fails, and is empty when there's no folder.
 func (s *Server) checkGoogle(ctx context.Context, name string, c fleet.CLI, command []string, models, report bool) (string, error) {
 	if s.Config.StateDir == "" {
 		return "", errors.New("the fleet has no state directory to check usage or models in")
-	}
-	if len(command) == 0 {
-		return "", errors.New("the agent has no command to check usage or models with")
 	}
 	root := usage.Dir(s.Config.StateDir, usage.PlanGoogle)
 	if err := os.MkdirAll(root, 0o750); err != nil {
@@ -126,7 +123,7 @@ func (s *Server) checkGoogle(ctx context.Context, name string, c fleet.CLI, comm
 	}
 
 	program := harness.Agy
-	if !strings.HasPrefix(command[0], "-") {
+	if len(command) > 0 && !strings.HasPrefix(command[0], "-") {
 		program = command[0]
 	}
 

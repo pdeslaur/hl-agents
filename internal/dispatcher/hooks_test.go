@@ -227,7 +227,9 @@ func (c failingCLI) Command(base []string, prompt string, o harness.Options) ([]
 	return c.CLI.Command(base, prompt, o)
 }
 
-func (c failingCLI) GuestFiles(harness.Options) (map[string][]byte, error) { return nil, c.files }
+func (c failingCLI) GuestFiles([]string, harness.Options) (map[string][]byte, error) {
+	return nil, c.files
+}
 
 func TestSetupFailsAfterBefore(t *testing.T) {
 	for name, cli := range map[string]failingCLI{
