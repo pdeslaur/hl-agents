@@ -46,7 +46,7 @@ If `hl-agentd` can't find its own binary, it logs a warning when it starts. Issu
 
 | `cli` | MCP server config | Permission | Prompt instructions |
 |---|---|---|---|
-| `"claude"` | `--mcp-config=…` | `--settings` allows `mcp__hl-agents__<tool>` without `--dangerously-skip-permissions` | `--append-system-prompt` |
+| `"claude"` | `--mcp-config=…` | `--settings` allows `mcp__hl-agents__<tool>`, for a `command` with its own [`--permission-mode`]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}) | `--append-system-prompt` |
 | `"agy"` | Mounted read-only at `/root/.gemini/config/mcp_config.json` | `--settings` allows `mcp(hl-agents/<tool>)`; `command` must not pass `--settings` when `questionIdentity`, `issuesIdentity` or `checksIdentity` is set | Appended to the prompt |
 
 ## `ask_question`

@@ -262,7 +262,7 @@ func TestReconcileWithReconciler(t *testing.T) {
 	agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{Label: "agent"}}
 	agent.Prompt = "Fix #{{.Issue.Number}} ({{.Issue.Title}}) in {{.Repo}} on {{.Branch}} and open a PR with Closes #{{.Issue.Number}}."
 	srv := newTestServer(t, t.TempDir(), "worker", agent)
-	srv.Config.StateDir = "" // the command has no settings without it
+	srv.Config.StateDir = "" // without it, the only setting is skipWarning
 	srv.Runner = fr
 	srv.GitHubAuth = &fakeMinter{token: "ghs_reconcile"}
 	srv.SourceFor = func(tr *fleet.Reconciler) (reconcile.Source, error) {
@@ -304,7 +304,8 @@ func TestReconcileWithReconciler(t *testing.T) {
 	if fr.lastReq.Label != "issue-42" {
 		t.Errorf("label = %q, want issue-42", fr.lastReq.Label)
 	}
-	if len(fr.lastReq.Command) != 1 || !strings.Contains(fr.lastReq.Command[0], "Closes #42") {
+	if len(fr.lastReq.Command) != 4 || !strings.Contains(fr.lastReq.Command[0], "Closes #42") ||
+		!slices.Equal(fr.lastReq.Command[1:], []string{"--dangerously-skip-permissions", "--settings", skipWarning}) {
 		t.Errorf("unexpected command: %v", fr.lastReq.Command)
 	}
 	if fr.lastReq.ExtraEnv["GIT_AUTHOR_NAME"] != "hl-agents[bot]" {
@@ -325,6 +326,9 @@ func TestReconcileWithReconciler(t *testing.T) {
 	}
 }
 
+// skipWarning is the --settings of a Claude Code run that skips permissions and needs nothing else.
+const skipWarning = `{"skipDangerousModePermissionPrompt":true}`
+
 func TestDispatchModel(t *testing.T) {
 	fr := &fakeRunner{}
 	worker := testAgent()
@@ -336,7 +340,7 @@ func TestDispatchModel(t *testing.T) {
 	noModel := testAgent()
 	noModel.CLIs[0].Model = ""
 	srv.Config.Agents["default"] = noModel
-	srv.Config.StateDir = "" // the command has no settings without it
+	srv.Config.StateDir = "" // without it, the only setting is skipWarning
 	srv.Runner = fr
 	srv.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) {
 		iss := &reconcile.Issue{Number: 7}
@@ -349,7 +353,7 @@ func TestDispatchModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reconcile() = %v", err)
 	}
-	if want := []string{"claude", "Fix #7", "--model", "opus"}; !slices.Equal(fr.lastReq.Command, want) {
+	if want := []string{"claude", "Fix #7", "--dangerously-skip-permissions", "--model", "opus", "--settings", skipWarning}; !slices.Equal(fr.lastReq.Command, want) {
 		t.Errorf("scheduled command = %q, want %q", fr.lastReq.Command, want)
 	}
 	if rec.Model != "opus" {
@@ -361,7 +365,7 @@ func TestDispatchModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Dispatch() = %v", err)
 	}
-	if want := []string{"claude", "-p", "hi", "--model", "opus"}; !slices.Equal(fr.lastReq.Command, want) {
+	if want := []string{"claude", "-p", "hi", "--dangerously-skip-permissions", "--model", "opus", "--settings", skipWarning}; !slices.Equal(fr.lastReq.Command, want) {
 		t.Errorf("manual command = %q, want %q", fr.lastReq.Command, want)
 	}
 	if rec2.Model != "opus" {
@@ -372,12 +376,12 @@ func TestDispatchModel(t *testing.T) {
 		t.Errorf("Dispatch() with --model = %v, want errInvalidRequest", err)
 	}
 
-	// Without a model, the command is left as it is.
+	// Without a model, the command keeps its own.
 	rec3, err := srv.Dispatch(ctx, DispatchRequest{Agent: "default", Command: []string{"claude", "--model", "haiku"}})
 	if err != nil {
 		t.Fatalf("Dispatch() without a model = %v", err)
 	}
-	if want := []string{"claude", "--model", "haiku"}; !slices.Equal(fr.lastReq.Command, want) {
+	if want := []string{"claude", "--model", "haiku", "--dangerously-skip-permissions", "--settings", skipWarning}; !slices.Equal(fr.lastReq.Command, want) {
 		t.Errorf("command without a model = %q, want %q", fr.lastReq.Command, want)
 	}
 	if rec3.Model != "" {

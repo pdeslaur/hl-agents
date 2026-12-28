@@ -37,6 +37,8 @@ Select it in the Rex app.
 
 **The agent has to run Claude Code without `-p`.** Other agents don't have a session to type in.
 
+**By default, Claude Code doesn't ask you for approval here either.** To get its prompts, [set `--permission-mode`]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}) in the agent's `command`.
+
 ## Stop and resume
 
 **Type `/exit` to stop.** The microVM is deleted. The clone and the conversation are kept, including changes you didn't commit.

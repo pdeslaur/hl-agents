@@ -69,7 +69,7 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
    }
    ```
 
-   `--dangerously-skip-permissions` lets Claude Code work without approval prompts.
+   Claude Code works without approval prompts [by default]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}), even without `--dangerously-skip-permissions`.
 
 3. Apply the host:
 

@@ -41,6 +41,9 @@ var twoServers = []MCPServer{
 
 const twoServersConfig = `{"mcpServers":{"one":{"args":["serve"],"command":"/bin/one"},"two":{"args":[],"command":"/bin/two"}}}`
 
+// skipWarning is the --settings of a Claude Code run that skips permissions and needs nothing else.
+const skipWarning = `{"skipDangerousModePermissionPrompt":true}`
+
 func TestLookup(t *testing.T) {
 	for _, name := range []string{"", Claude, Agy} {
 		if _, err := Lookup(name); err != nil {
@@ -66,11 +69,11 @@ func TestClaudeCommand(t *testing.T) {
 
 	base := []string{"claude", "-p"}
 	got, err := cli.Command(base, "Fix #7", Options{})
-	if err != nil || !slices.Equal(got, []string{"claude", "-p", "Fix #7"}) {
+	if err != nil || !slices.Equal(got, []string{"claude", "-p", "Fix #7", "--dangerously-skip-permissions", "--settings", skipWarning}) {
 		t.Errorf("Command() = %q, %v", got, err)
 	}
 	got, err = cli.Command(base, "", Options{})
-	if err != nil || !slices.Equal(got, base) {
+	if err != nil || !slices.Equal(got, []string{"claude", "-p", "--dangerously-skip-permissions", "--settings", skipWarning}) {
 		t.Errorf("Command() without a prompt = %q, %v", got, err)
 	}
 
@@ -78,10 +81,10 @@ func TestClaudeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 7 || !slices.Equal(got[:5], []string{"claude", "-p", "Fix #7", "--model", "opus"}) || got[5] != "--settings" {
+	if len(got) != 8 || !slices.Equal(got[:7], []string{"claude", "-p", "Fix #7", "--dangerously-skip-permissions", "--model", "opus", "--settings"}) {
 		t.Fatalf("Command() = %q", got)
 	}
-	settings := claudeSettings(t, got[6])
+	settings := claudeSettings(t, got[7])
 	if settings.StatusLine.Type != "command" || settings.StatusLine.Command != usage.StatusLineCommand || len(settings.Permissions.Allow) != 0 {
 		t.Errorf("settings = %+v", settings)
 	}
@@ -90,17 +93,17 @@ func TestClaudeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 8 || !slices.Equal(got[:4], []string{"claude", "-p", "Fix #7", "--settings"}) ||
-		got[6] != "--append-system-prompt" || got[7] != askServers[0].Instructions {
+	if len(got) != 9 || !slices.Equal(got[:5], []string{"claude", "-p", "Fix #7", "--dangerously-skip-permissions", "--settings"}) ||
+		got[7] != "--append-system-prompt" || got[8] != askServers[0].Instructions {
 		t.Fatalf("Command() = %q", got)
 	}
-	settings = claudeSettings(t, got[4])
+	settings = claudeSettings(t, got[5])
 	if settings.StatusLine.Command != "" || !slices.Equal(settings.Permissions.Allow, []string{"mcp__hl-agents__ask_question"}) {
 		t.Errorf("settings = %+v", settings)
 	}
-	mcp, ok := strings.CutPrefix(got[5], "--mcp-config=")
+	mcp, ok := strings.CutPrefix(got[6], "--mcp-config=")
 	if !ok {
-		t.Fatalf("no --mcp-config=: %q", got[5])
+		t.Fatalf("no --mcp-config=: %q", got[6])
 	}
 	var config struct {
 		MCPServers map[string]struct {
@@ -119,10 +122,10 @@ func TestClaudeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 8 || got[3] != "--settings" {
+	if len(got) != 9 || got[4] != "--settings" {
 		t.Fatalf("Command() = %q", got)
 	}
-	settings = claudeSettings(t, got[4])
+	settings = claudeSettings(t, got[5])
 	if settings.StatusLine.Command != usage.StatusLineCommand || len(settings.Permissions.Allow) != 1 {
 		t.Errorf("settings = %+v", settings)
 	}
@@ -131,9 +134,50 @@ func TestClaudeCommand(t *testing.T) {
 	}
 }
 
+func TestClaudePermissions(t *testing.T) {
+	cli, _ := Lookup(Claude)
+	const skip = "--dangerously-skip-permissions"
+	for name, tc := range map[string]struct {
+		command []string
+		want    []string
+		skips   bool
+	}{
+		"default":         {[]string{"claude"}, []string{"claude", "Fix #7", skip}, true},
+		"empty command":   {nil, []string{"Fix #7", skip}, true},
+		"own skip":        {[]string{"claude", skip}, []string{"claude", skip, "Fix #7"}, true},
+		"own mode":        {[]string{"claude", "--permission-mode", "plan"}, []string{"claude", "--permission-mode", "plan", "Fix #7"}, false},
+		"own mode=":       {[]string{"claude", "--permission-mode=plan"}, []string{"claude", "--permission-mode=plan", "Fix #7"}, false},
+		"own mode + skip": {[]string{"claude", "--permission-mode=plan", skip}, []string{"claude", "--permission-mode=plan", skip, "Fix #7"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := cli.Command(tc.command, "Fix #7", Options{MCPServers: askServers})
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.Index(got, "--settings")
+			if i < 0 || !slices.Equal(got[:i], tc.want) {
+				t.Fatalf("Command() = %q, want %q before --settings", got, tc.want)
+			}
+			settings := claudeSettings(t, got[i+1])
+			if settings.SkipDangerousModePermissionPrompt != tc.skips {
+				t.Errorf("skipDangerousModePermissionPrompt = %v, want %v", settings.SkipDangerousModePermissionPrompt, tc.skips)
+			}
+			if want := []string{"mcp__hl-agents__ask_question"}; !slices.Equal(settings.Permissions.Allow, want) {
+				t.Errorf("allowed tools = %q, want %q", settings.Permissions.Allow, want)
+			}
+		})
+	}
+
+	got, err := cli.Command([]string{"claude", "--permission-mode", "plan"}, "Fix #7", Options{})
+	if want := []string{"claude", "--permission-mode", "plan", "Fix #7"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("Command() without tools = %q, %v, want %q", got, err, want)
+	}
+}
+
 type claudeSettingsJSON struct {
-	StatusLine  struct{ Type, Command string }
-	Permissions struct{ Allow []string }
+	SkipDangerousModePermissionPrompt bool
+	StatusLine                        struct{ Type, Command string }
+	Permissions                       struct{ Allow []string }
 }
 
 func claudeSettings(t *testing.T, raw string) claudeSettingsJSON {
@@ -166,7 +210,7 @@ func TestClaudeModel(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Command() = %v", err)
 			}
-			want := []string{"claude", "-p", "Fix #7", "--model", tc.want}
+			want := []string{"claude", "-p", "Fix #7", "--dangerously-skip-permissions", "--model", tc.want, "--settings", skipWarning}
 			if !slices.Equal(got, want) {
 				t.Errorf("Command() = %q, want %q", got, want)
 			}
@@ -223,7 +267,7 @@ func TestClaudeFinishHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[1] != "--settings" {
+	if len(got) != 4 || got[2] != "--settings" {
 		t.Fatalf("Command() = %q", got)
 	}
 	var settings struct {
@@ -233,7 +277,7 @@ func TestClaudeFinishHooks(t *testing.T) {
 			Hooks   []struct{ Type, Command string }
 		}
 	}
-	if err := json.Unmarshal([]byte(got[2]), &settings); err != nil {
+	if err := json.Unmarshal([]byte(got[3]), &settings); err != nil {
 		t.Fatal(err)
 	}
 	if settings.StatusLine != nil {
@@ -295,7 +339,7 @@ func TestClaudeQuestionHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 8 || got[3] != "--settings" || slices.Contains(got[4:], "--settings") {
+	if len(got) != 9 || got[4] != "--settings" || slices.Contains(got[5:], "--settings") {
 		t.Fatalf("Command() = %q", got)
 	}
 	var settings struct {
@@ -305,7 +349,7 @@ func TestClaudeQuestionHook(t *testing.T) {
 		}
 		Permissions struct{ Allow []string }
 	}
-	if err := json.Unmarshal([]byte(got[4]), &settings); err != nil {
+	if err := json.Unmarshal([]byte(got[5]), &settings); err != nil {
 		t.Fatal(err)
 	}
 	for _, event := range []string{"Stop", "UserPromptSubmit", "PreToolUse", "PostToolUse"} {
@@ -338,8 +382,8 @@ func TestClaudeQuestionHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(got[2], "PostToolUse") {
-		t.Errorf("PostToolUse hook without questions: %s", got[2])
+	if strings.Contains(got[3], "PostToolUse") {
+		t.Errorf("PostToolUse hook without questions: %s", got[3])
 	}
 }
 
@@ -349,14 +393,14 @@ func TestClaudeTwoServers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 8 || !slices.Equal(got[5:], []string{"--mcp-config=" + twoServersConfig, "--append-system-prompt", "Use a or b.\n\nUse c."}) {
+	if len(got) != 9 || !slices.Equal(got[6:], []string{"--mcp-config=" + twoServersConfig, "--append-system-prompt", "Use a or b.\n\nUse c."}) {
 		t.Fatalf("Command() = %q, want both servers and their instructions", got)
 	}
 	var settings struct {
 		Hooks       struct{ PostToolUse []struct{ Matcher string } }
 		Permissions struct{ Allow []string }
 	}
-	if err := json.Unmarshal([]byte(got[4]), &settings); err != nil {
+	if err := json.Unmarshal([]byte(got[5]), &settings); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"mcp__one__a", "mcp__one__b", "mcp__two__c"}; !slices.Equal(settings.Permissions.Allow, want) {

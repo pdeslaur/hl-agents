@@ -65,6 +65,13 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 	if prompt != "" {
 		out = append(out, prompt)
 	}
+	// Nobody can answer permission prompts, and the microVM is the isolation boundary.
+	// The flag would override a --permission-mode in command.
+	skipPermissions := hasFlag(command, "--dangerously-skip-permissions")
+	if !skipPermissions && !hasFlag(command, "--permission-mode") {
+		out = append(out, "--dangerously-skip-permissions")
+		skipPermissions = true
+	}
 	if o.Model != "" {
 		model, err := claudeModel(o.Model)
 		if err != nil {
@@ -73,6 +80,10 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 		out = append(out, "--model", model)
 	}
 	settings := map[string]any{}
+	if skipPermissions {
+		// Without it, an interactive run waits for someone to accept a warning about the flag.
+		settings["skipDangerousModePermissionPrompt"] = true
+	}
 	if o.UsagePlan != "" {
 		settings["statusLine"] = map[string]string{"type": "command", "command": usage.StatusLineCommand}
 	}
@@ -87,7 +98,7 @@ func (c claudeCode) Command(command []string, prompt string, o Options) ([]strin
 		settings["hooks"] = hooks
 	}
 	if allow := toolNames(o.MCPServers, claudeToolName); len(allow) > 0 {
-		// Lets the tools run without --dangerously-skip-permissions. --allowedTools would take every argument after it.
+		// Lets the tools run when command has its own --permission-mode. --allowedTools would take every argument after it.
 		settings["permissions"] = map[string][]string{"allow": allow}
 	}
 	if len(settings) > 0 {
