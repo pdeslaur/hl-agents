@@ -215,6 +215,10 @@ A CLI that an agent can run, and the settings that depend on it. Only `image` is
 - `command` must not pass `--settings` when `questionIdentity`, `issuesIdentity` or `checksIdentity` is set.
 - `usageLimit` must use plan `"google"`.
 
+**By default, Claude Code works without approval prompts.** `hl-agentd` adds `--dangerously-skip-permissions` to every Claude Code run, including those you start by hand, because the microVM is the isolation boundary. It also skips the warning that Claude Code shows for this flag, even when the flag is in `command`. This overrides a default permission mode saved in the image.
+
+**To choose a permission mode, set `--permission-mode` in `command`.** For example, `["claude", "--permission-mode", "plan"]` keeps `plan`. `hl-agentd` still allows the `hl-agents` MCP tools.
+
 ### Models
 
 `hl-agentd` passes `model` to the agent's CLI, after the prompt: `--model <model>` for both Claude Code and `agy`. It applies to every run with that CLI, scheduled or started with `hl-agentctl run`, even one with its own command.

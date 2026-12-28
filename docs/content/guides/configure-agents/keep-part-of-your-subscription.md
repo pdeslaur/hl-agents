@@ -14,7 +14,7 @@ This guide assumes [Usage limit]({{< relref "/learn/what-limits-a-run#usage-limi
 
 - **A host with a fleet.** See [Run your first agent]({{< relref "/quick-start/run-your-first-agent" >}}).
 - **Your Claude sign-in file on the host.** The agent mounts it with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}).
-- **An image where Claude Code starts without questions.** In interactive mode, it can ask you to trust `/work` and to confirm `--dangerously-skip-permissions`. Save those answers in the image, or the run waits for you until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
+- **An image where Claude Code starts without questions.** In interactive mode, it can ask you to trust `/work`. Save that answer in the image, or the run waits for you until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).
 
 ## Steps
 

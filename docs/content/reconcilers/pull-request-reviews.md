@@ -61,7 +61,7 @@ agents: {
 }
 ```
 
-`--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
+Claude Code works without approval prompts [by default]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}), even without `--dangerously-skip-permissions`, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
 
 **Each identity is a separate trust policy.** `reviewer` only reads, so the reviewing agent can't push. `reviewer-checks` writes the check, and its token stays on the host. See [Permissions for reviews]({{< relref "/reference/reconcilers#permissions-for-reviews" >}}). `agents` can [push]({{< relref "/guides/configure-agents/let-an-agent-push" >}}), and also needs `checks: read`.
 

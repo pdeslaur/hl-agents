@@ -39,7 +39,7 @@ agents: "code-audit": {
 }
 ```
 
-`--dangerously-skip-permissions` lets Claude Code work without approval prompts, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
+Claude Code works without approval prompts [by default]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}), even without `--dangerously-skip-permissions`, so read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) first. [How the loop runs]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) covers the GitHub token and model credentials.
 
 **Without a tighter `rateLimits`, audits run back to back.** The agent would go through up to 10 changed folders in a row, because the [default]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) is 10 runs in any 24 hours.
 

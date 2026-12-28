@@ -46,7 +46,7 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
      -- claude --dangerously-skip-permissions -p "Run the tests and explain any failure."
    ```
 
-   The command after `--` replaces the whole [`command`]({{< relref "/reference/agent#cli" >}}) of the agent's first CLI. `--dangerously-skip-permissions` lets Claude Code run the tests without approval. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
+   The command after `--` replaces the whole [`command`]({{< relref "/reference/agent#cli" >}}) of the agent's first CLI. Claude Code runs the tests without approval [by default]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}), even without `--dangerously-skip-permissions`. Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) for the risk.
 
    With `-async`, the command returns once the run is accepted. See [`run`]({{< relref "/reference/hl-agentctl#run" >}}) for every option.
 
