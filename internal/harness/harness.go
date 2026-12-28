@@ -43,6 +43,9 @@ type CLI interface {
 	Command(command []string, prompt string, o Options) ([]string, error)
 	// TranscriptPath is where the CLI writes its transcripts in the guest by default.
 	TranscriptPath() string
+	// Conversations returns the guest folder that the CLI resumes from, and the glob pattern of a conversation in it.
+	// When the folder is TranscriptPath, whatever is mounted for the transcripts holds the conversations too.
+	Conversations() (dir, pattern string)
 	// SkillsPath is the guest folder with one folder per skill, empty when the CLI can't be given skills.
 	SkillsPath() string
 	// GuestFiles returns the read-only files that a run of command with o needs, by absolute guest path.

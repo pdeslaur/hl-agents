@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,6 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -32,11 +32,17 @@ type interactiveSession struct {
 	// CLI is the only program that can read the conversation, empty for a session saved before hl-agentd saved it.
 	CLI           string `json:"cli,omitempty"`
 	TranscriptDir string `json:"transcriptDir"`
+	// ConversationDir is what the CLI resumes from, empty when that's TranscriptDir.
+	ConversationDir string `json:"conversationDir,omitempty"`
 	// SessionID and BlockID are the Rex session of its last run, which can outlive hl-agentd.
 	SessionID string `json:"sessionId,omitempty"`
 	BlockID   string `json:"blockId,omitempty"`
 	// UsedAt is when its last run started or ended.
 	UsedAt time.Time `json:"usedAt"`
+}
+
+func (is *interactiveSession) conversationDir() string {
+	return cmp.Or(is.ConversationDir, is.TranscriptDir)
 }
 
 // interactiveName matches the agent names and labels that can name a file.
@@ -186,11 +192,11 @@ func (s *Server) DispatchInteractive(ctx context.Context, req InteractiveRequest
 
 // checkInteractive reports why a person can't work with c in a terminal.
 func checkInteractive(name string, c fleet.CLI) error {
-	if c.CLI != "" && c.CLI != harness.Claude {
-		return fmt.Errorf("agent %q runs %s, and only %s can be interactive", name, c.CLI, harness.Claude)
-	}
-	if slices.Contains(c.Command, "-p") || slices.Contains(c.Command, "--print") {
-		return fmt.Errorf("agent %q isn't interactive: its command runs one prompt and exits", name)
+	for _, arg := range c.Command {
+		flag, _, _ := strings.Cut(arg, "=")
+		if slices.Contains([]string{"-p", "--print", "--prompt"}, flag) {
+			return fmt.Errorf("agent %q isn't interactive: its command has %s, so it runs one prompt and exits", name, flag)
+		}
 	}
 	return nil
 }
@@ -329,20 +335,20 @@ func (s *Server) tabOpened(ctx context.Context, p *preparedRun, tab runner.Tab) 
 	}
 }
 
-// hasConversation reports whether Claude Code saved a conversation in dir, its projects folder. The guest owns dir, so
-// it's only read through an [os.Root].
-func hasConversation(dir string) bool {
+// hasConversation reports whether dir has a conversation, which pattern matches. The guest owns dir, so it's only read
+// through an [os.Root].
+func hasConversation(dir, pattern string) bool {
 	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return false
 	}
 	defer r.Close()
-	files, err := fs.Glob(r.FS(), "*/*.jsonl")
+	files, err := fs.Glob(r.FS(), pattern)
 	return err == nil && len(files) > 0
 }
 
 // PruneInteractive deletes the sessions, and their clones, that nobody used for interactiveRetention, except those
-// still running. Their transcripts have a retention of their own.
+// still running. PruneTranscripts deletes their transcripts and conversations.
 func (s *Server) PruneInteractive(ctx context.Context) {
 	if s.Worktrees == nil {
 		return

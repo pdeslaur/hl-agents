@@ -98,6 +98,15 @@ func newInteractiveServer(t *testing.T, r *terminalRunner) *Server {
 	agy.CLIs[0].Command = []string{"agy", "-p"}
 	agy.CLIs[0].CLI = "agy"
 	s := newTestServer(t, filepath.Join(dir, "state"), "claude", claude)
+	agyTerminal := testAgent()
+	agyTerminal.CLIs[0].Command = []string{"agy"}
+	agyTerminal.CLIs[0].CLI = "agy"
+	agyTerminal.CLIs[0].TranscriptPath = ""
+	agyPrompt := testAgent()
+	agyPrompt.CLIs[0].Command = []string{"agy", "--prompt"}
+	agyPrompt.CLIs[0].CLI = "agy"
+	s.Config.Agents["agy-terminal"] = agyTerminal
+	s.Config.Agents["agy-prompt"] = agyPrompt
 	s.Config.Agents["print"] = printing
 	s.Config.Agents["agy"] = agy
 	s.Runner = r
@@ -185,6 +194,119 @@ func TestInteractiveResume(t *testing.T) {
 	})
 }
 
+const (
+	agyBrain         = "/root/.gemini/antigravity-cli/brain"
+	agyConversations = "/root/.gemini/antigravity-cli/conversations"
+)
+
+func TestInteractiveResumeAgy(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// firstPath and nextPath are the agent's transcriptPath in each run.
+		firstPath, nextPath string
+		// writes is the guest folder that the first run leaves a file in.
+		writes    string
+		continues bool
+	}{
+		{name: "conversation", writes: agyConversations, continues: true},
+		{name: "only brain", writes: agyBrain},
+		{name: "transcriptPath is the folder", firstPath: agyConversations + "/", nextPath: agyConversations + "/", writes: agyConversations, continues: true},
+		{name: "transcriptPath becomes the folder", nextPath: agyConversations, writes: agyConversations, continues: true},
+		{name: "transcriptPath was the folder", firstPath: agyConversations, writes: agyConversations, continues: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &terminalRunner{}
+				s := newInteractiveServer(t, r)
+				// at finds the only mount at guest, however the path is written.
+				at := func(req runner.RunRequest, guest string) runner.Mount {
+					t.Helper()
+					var found []runner.Mount
+					for _, m := range req.Mounts {
+						if filepath.Clean(m.GuestPath) == guest {
+							found = append(found, m)
+						}
+					}
+					if len(found) != 1 || found[0].ReadOnly || found[0].Relabel != runner.RelabelPrivate {
+						t.Fatalf("mounts at %s = %+v, want one private and writable", guest, found)
+					}
+					return found[0]
+				}
+				s.Config.Agents["agy-terminal"].CLIs[0].TranscriptPath = tc.firstPath
+				if _, err := s.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "agy-terminal", Label: "fix"}); err != nil {
+					t.Fatal(err)
+				}
+				first := r.last()
+				if want := []string{"agy", "--dangerously-skip-permissions"}; !slices.Equal(first.Command, want) {
+					t.Errorf("first command = %q, want %q", first.Command, want)
+				}
+				conversations := at(first, agyConversations).HostPath
+				if err := os.WriteFile(filepath.Join(at(first, tc.writes).HostPath, "1.db"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				// The guest can change its folder's mode.
+				if err := os.Chmod(conversations, 0o777); err != nil {
+					t.Fatal(err)
+				}
+				r.exit("session:1")
+				waitEnded(t, s, "agy-terminal")
+				if st, err := os.Stat(conversations); err != nil || st.Mode().Perm() != 0o700 {
+					t.Errorf("conversations folder after the run = %v, %v, want mode 0700", st, err)
+				}
+
+				s.Config.Agents["agy-terminal"].CLIs[0].TranscriptPath = tc.nextPath
+				if _, err := s.DispatchInteractive(t.Context(), InteractiveRequest{Agent: "agy-terminal", Resume: "fix"}); err != nil {
+					t.Fatal(err)
+				}
+				second := r.last()
+				if got := at(second, agyConversations).HostPath; got != conversations {
+					t.Errorf("resumed with conversations in %s, want %s", got, conversations)
+				}
+				if got := slices.Contains(second.Command, "--continue"); got != tc.continues {
+					t.Errorf("resumed with %q, want --continue: %v", second.Command, tc.continues)
+				}
+				r.exit("session:2")
+				waitEnded(t, s, "agy-terminal")
+			})
+		})
+	}
+}
+
+func TestPruneConversations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &terminalRunner{}
+		s := newInteractiveServer(t, r)
+		ctx := t.Context()
+		if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "agy-terminal", Label: "fix"}); err != nil {
+			t.Fatal(err)
+		}
+		m, ok := mountAt(r.last(), agyConversations)
+		if !ok {
+			t.Fatalf("no conversations mount in %+v", r.last().Mounts)
+		}
+		prune := func() (kept bool) {
+			s.PruneInteractive(ctx)
+			s.PruneTranscripts(ctx, time.Now())
+			_, err := os.Stat(m.HostPath)
+			return err == nil
+		}
+		time.Sleep(2 * interactiveRetention)
+		if !prune() {
+			t.Error("conversations deleted while the session is open")
+		}
+		r.exit("session:1")
+		waitEnded(t, s, "agy-terminal")
+		time.Sleep(interactiveRetention)
+		if !prune() {
+			t.Error("conversations deleted while the session can be resumed")
+		}
+		time.Sleep(time.Second)
+		if prune() {
+			t.Error("conversations kept after the session was deleted")
+		}
+	})
+}
+
 func TestInteractiveResumeAfterRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &terminalRunner{}
@@ -238,7 +360,8 @@ func TestInteractiveRefused(t *testing.T) {
 		{`{"agent":"claude","resume":"nope"}`, 400, "it has old"},
 		{`{"agent":"claude","resume":"old","repo":"app"}`, 400, "keeps the session's repo"},
 		{`{"agent":"print"}`, 400, "isn't interactive"},
-		{`{"agent":"agy"}`, 400, "runs agy"},
+		{`{"agent":"agy"}`, 400, "its command has -p"},
+		{`{"agent":"agy-prompt"}`, 400, "can only have --prompt"},
 		{`{"agent":"nope"}`, 404, "nope"},
 	} {
 		w := httptest.NewRecorder()

@@ -437,6 +437,9 @@ func TestAgyCommand(t *testing.T) {
 	if got := cli.SkillsPath(); got != "/root/.gemini/antigravity-cli/skills" {
 		t.Errorf("SkillsPath() = %q", got)
 	}
+	if dir, pattern := cli.Conversations(); dir != "/root/.gemini/antigravity-cli/conversations" || pattern != "*.db" {
+		t.Errorf("Conversations() = %q, %q", dir, pattern)
+	}
 	if files, err := cli.GuestFiles([]string{"agy", "-p"}, Options{}); err != nil || len(files) != 0 {
 		t.Errorf("GuestFiles() = %v, %v, want none", files, err)
 	}
@@ -526,6 +529,20 @@ func TestAgyCommand(t *testing.T) {
 	}
 	if _, err := cli.Command(base, "", Options{MCPServers: askServers}); err == nil || !strings.Contains(err.Error(), "needs a prompt") {
 		t.Errorf("Command(Questions) without a prompt = %v", err)
+	}
+}
+
+func TestAgyWithoutPrompt(t *testing.T) {
+	cli, _ := Lookup(Agy)
+	for _, tc := range []struct{ command, want []string }{
+		{[]string{"agy"}, []string{"agy", "--dangerously-skip-permissions"}},
+		{nil, []string{"--dangerously-skip-permissions"}},
+		{[]string{"agy", "--mode", "plan", "--continue"}, []string{"agy", "--mode", "plan", "--continue"}},
+	} {
+		got, err := cli.Command(tc.command, "", Options{})
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("Command(%q) without a prompt = %q, %v, want %q", tc.command, got, err, tc.want)
+		}
 	}
 }
 

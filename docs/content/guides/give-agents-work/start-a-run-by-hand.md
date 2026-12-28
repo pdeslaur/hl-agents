@@ -34,7 +34,9 @@ hosts: srv01: modules: "fleet": fleet.#Fleet & {
 }
 ```
 
-**You can't start an `agy` agent this way.** It needs a prompt, and `hl-agentctl run` doesn't pass one, even with a command after `--`. The run fails, counts toward the agent's [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [pauses the agent]({{< relref "/learn/what-limits-a-run#pause" >}}). Set the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) and use [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead. With a `reconciler`, it only starts a run if there's work.
+**You can't start an `agy` agent with `-p` this way.** It needs a prompt, and `hl-agentctl run` doesn't pass one, even with a command after `--`. The run fails, counts toward the agent's [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}) and [pauses the agent]({{< relref "/learn/what-limits-a-run#pause" >}}). Set the agent's [`prompt`]({{< relref "/reference/agent#agent" >}}) and use [`hl-agentctl reconcile`]({{< relref "/reference/hl-agentctl#reconcile" >}}) instead. With a `reconciler`, it only starts a run if there's work.
+
+**Without `-p`, `agy` opens and waits for someone to type.** To work in it yourself, use [`hl agent run`]({{< relref "/guides/give-agents-work/interactive-runs" >}}) instead, so that you can resume the session.
 
 ## Steps
 

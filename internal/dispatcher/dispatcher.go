@@ -159,7 +159,7 @@ type Server struct {
 	// followUpWake tells followUpAll that a FollowUp is due, or that a run ended. It's nil before RunQueue.
 	followUpWake chan struct{}
 
-	// activeTranscripts holds the transcript folders of runs still going.
+	// activeTranscripts holds the transcript and conversations folders of runs still going.
 	activeTranscripts map[string]bool
 
 	// savedRuns holds the runs saved on disk, by container name: those going, and those whose microVM is still there.

@@ -35,9 +35,9 @@ Select it in the Rex app.
 | `--label` | The name of the session and its branch, `agent/<label>` |
 | `--resume` | Go back to the session with this label |
 
-**The agent has to run Claude Code without `-p`.** Other agents don't have a session to type in.
+**The agent has to run Claude Code or `agy` without `-p`.** With `-p`, there's no session to type in. For `agy`, the image also needs the [files that skip the first-run setup]({{< relref "/guides/configure-agents/use-agy#files-that-skip-the-first-run-setup" >}}).
 
-**By default, Claude Code doesn't ask you for approval here either.** To get its prompts, [set `--permission-mode`]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}) in the agent's `command`.
+**By default, the agent doesn't ask you for approval here either.** To get its prompts, set [`--permission-mode`]({{< relref "/reference/agent#settings-that-depend-on-cli" >}}) for Claude Code, or [`--mode`]({{< relref "/guides/configure-agents/use-agy#choose-what-agy-can-do-without-asking" >}}) for `agy`, in the agent's `command`.
 
 ## Stop and resume
 

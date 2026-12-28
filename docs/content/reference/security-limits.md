@@ -12,7 +12,8 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | The clone at `/work` | Read and write. Fresh copy, deleted after the run, except interactive runs keep it for 7 days after last use and runs with no repository keep their `/work` folder. See [Clone]({{< relref "/learn/how-a-run-works#clone" >}}). |
 | The file mounted with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}) | Read only |
 | Its own [transcript]({{< relref "/guides/fix-problems/read-a-past-run" >}}) folder | Read and write. Kept after the run. Includes earlier runs of an interactive session when resumed. |
-| Other runs' transcripts | Not mounted |
+| Its own conversations folder, on an [interactive]({{< relref "/reference/http-api#post-interactive" >}}) `agy` run | Read and write. Kept until the session is deleted. |
+| Other runs' transcripts and conversations | Not mounted |
 | The usage folder, with [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}) on the `claude` plan | Read and write. Shared by every agent on that plan. |
 | Its own question folder, with [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}) on an issue run | Read and write. What it writes there can be posted on its issue. Deleted after the run. |
 | The `questionIdentity` token | Not given. `hl-agentd` keeps it on the host. |
@@ -95,7 +96,7 @@ This applies to a fleet with [`events`]({{< relref "/reference/fleet#events" >}}
 
 **The `claude` usage folder is shared.** With [`usageLimit`]({{< relref "/reference/agent#usagelimit" >}}) on the `claude` plan, the usage folder is mounted read and write for every agent on that plan, so one agent can change the report that decides whether the others may run.
 
-**Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/fix-problems/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. Only the fleet user can read them.
+**Transcripts keep what the agent saw.** A run's transcript can hold private code and any secret the agent printed, for as long as [`transcriptRetentionDays`]({{< relref "/guides/fix-problems/read-a-past-run#how-long-transcripts-are-kept" >}}) says, or while an interactive session can be resumed. The conversations folder of an interactive `agy` session holds the same, until [the session is deleted]({{< relref "/reference/http-api#post-interactive" >}}). Only the fleet user can read them.
 
 **Questions, findings and reviews are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}), an audit agent's findings are filed as GitHub issues. With [`checksIdentity`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}), a review's summary and findings are shown in a check on the commit. `hl-agentd` neutralizes mentions and HTML comments and refuses a question, findings or a review that contains the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
 

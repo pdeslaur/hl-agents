@@ -248,7 +248,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `agent` | string | *required* | The agent's name. It has to run Claude Code without `-p`. |
+| `agent` | string | *required* | The agent's name. It has to run Claude Code or `agy`, without `-p`. |
 | `repo` | string | The agent's repository if it has exactly one | The repository to clone, with or without its owner. Required if the agent has several. |
 | `label` | string | `<agent>-<Unix timestamp>` | The name of the session and its branch, `agent/<label>`. It can only have letters, digits, `.`, `_` and `-`. |
 | `resume` | string | None | The label of the session to resume, instead of `repo` and `label`. It goes on with the `cli` it started with. |
@@ -258,6 +258,8 @@ The response is a [run record](#run-record), once the Rex session is open.
 **The clone is kept when the run ends.** Resuming starts a new microVM with the same files and conversation, and a new GitHub token. If the session is still open, the response is its record and nothing starts.
 
 **A session is deleted 7 days after you last used it**, with its clone. Its [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept as long as any other run's.
+
+**`agy` resumes from a folder of its own.** `hl-agentd` keeps `/root/.gemini/antigravity-cli/conversations` in `/var/lib/hl-agents/state/conversations/`, and deletes it with the session. Claude Code resumes from its transcripts.
 
 **`keepOpen` doesn't apply.** An interactive run still ends at the agent's `ttl`, and counts towards its `rateLimits` each time it starts.
 

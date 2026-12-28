@@ -1478,6 +1478,36 @@ func TestPickUpInteractive(t *testing.T) {
 	}
 }
 
+func TestPickUpSealsConversations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRestartFixture(t)
+		f.change = func(a *fleet.Agent) {
+			a.CLIs[0].CLI, a.CLIs[0].Command = "agy", []string{"agy"}
+		}
+		s, ctx, stop := f.start()
+		if _, err := s.DispatchInteractive(ctx, InteractiveRequest{Agent: "claude", Label: "fix"}); err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		waitEnded(t, s, "claude")
+		is, err := s.loadInteractive("claude", "fix")
+		if err != nil || is == nil || is.ConversationDir == "" {
+			t.Fatalf("saved session = %+v, %v, want its conversations folder", is, err)
+		}
+
+		s, ctx, _ = f.start()
+		if err := os.Chmod(is.ConversationDir, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		s.checkRuns(ctx)
+		waitEnded(t, s, "claude")
+		if st, err := os.Stat(is.ConversationDir); err != nil || st.Mode().Perm() != 0o700 {
+			t.Errorf("conversations folder after the session = %v, %v, want mode 0700", st, err)
+		}
+	})
+}
+
 func TestPickUpUnknownAgent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newRestartFixture(t)

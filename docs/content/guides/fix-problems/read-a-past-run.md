@@ -37,7 +37,7 @@ sudo -u agents ls /var/lib/hl-agents/state/transcripts/issue-worker/issue-18_202
 
 **`hl-agentd` keeps run records in memory.** After a restart, `GET /runs` no longer lists runs that had ended, but their transcript folders stay on disk; find them by agent, label and start time. The runs of an issue stay in [`GET /groups/{key}`]({{< relref "/reference/http-api#get-groupskey" >}}) until its session [closes by itself]({{< relref "/reference/agent#when-a-shared-session-closes" >}}).
 
-**Only what the agent writes to `transcriptPath` is kept.** By default, `hl-agentd` mounts `/root/.claude/projects` for Claude Code and `/root/.gemini/antigravity-cli/brain` for `agy`; change it with [`transcriptPath`]({{< relref "/reference/agent#cli" >}}). The clone at `/work` and the rest of the microVM are deleted when the run ends.
+**Only what the agent writes to `transcriptPath` is kept.** By default, `hl-agentd` mounts `/root/.claude/projects` for Claude Code and `/root/.gemini/antigravity-cli/brain` for `agy`; change it with [`transcriptPath`]({{< relref "/reference/agent#cli" >}}). The clone at `/work` and the rest of the microVM are deleted when the run ends, except for what it takes to resume an [interactive run]({{< relref "/reference/http-api#post-interactive" >}}).
 
 ## Find a run's terminal logs
 
