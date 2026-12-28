@@ -70,7 +70,7 @@ Repeat step 1 for every agent on the plan. One without a `usageLimit` keeps star
 
 ## Limit a Google AI plan
 
-Set up the agent as in [Use agy]({{< relref "/guides/configure-agents/use-agy" >}}), then add a limit with plan `"google"` to its CLI:
+Set up the agent as in [Use agy]({{< relref "/guides/configure-agents/use-agy" >}}), then add a limit with plan `"google"` to its CLI. Keep the [`command` for your image]({{< relref "/guides/configure-agents/use-agy#choose-the-command" >}}):
 
 ```cue {partial=true}
 agents: "readme-check": clis: [{
@@ -81,7 +81,7 @@ agents: "readme-check": clis: [{
 }]
 ```
 
-Here `-p` is required, because `hl-agentd` checks the plan itself [before each run]({{< relref "/reference/agent#how-usage-is-measured" >}}).
+Here `command` can end with `-p`, because `hl-agentd` checks the plan itself [before each run]({{< relref "/reference/agent#how-usage-is-measured" >}}).
 
 ## What the limit can miss
 

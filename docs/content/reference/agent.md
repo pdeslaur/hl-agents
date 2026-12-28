@@ -125,10 +125,13 @@ By default, a run's tab [closes]({{< relref "/learn/how-a-run-works#closing-fini
 
 | Agent | Finishes when | The run ends |
 |---|---|---|
-| Claude Code with `-p`, and `agy` | It exits | When it exits, so the agent can start its next run while you can still read the output |
+| Claude Code or `agy` with `-p` | It exits | When it exits, so the agent can start its next run while you can still read the output |
 | Claude Code without `-p` | It ends its turn with no background or scheduled tasks, or exits | When `hl-agentd` closes the tab, or when it exits. The agent's next run waits until then. |
+| `agy` without `-p` | It ends its turn without an error and with no subagent or background task at work, or exits | The same |
 
 **A run whose tab `hl-agentd` closes this way is marked `succeeded`.** For an agent that exits, `hl-agentd` records the result and removes the microVM and clone right away.
+
+**An `agy` turn that ends in an error doesn't count as finished.** The tab stays open so you can take over. If nobody does, the run is marked `failed` at its `ttl`.
 
 **Activity restarts the wait; being attached does not.** Sending a prompt or running a tool keeps the tab open, but the Rex app attaches to every session, so `hl-agentd` can't tell if you're looking. Unsent input is lost when the tab closes.
 
@@ -136,7 +139,7 @@ By default, a run's tab [closes]({{< relref "/learn/how-a-run-works#closing-fini
 
 **The microVM is removed even if the tab stays open.** Podman removes it when the agent exits, and `hl-agentd` removes it when the tab closes during a run or the run reaches its `ttl`.
 
-**Claude Code reports when it finishes, for `keepOpen`.** `hl-agentd` mounts a folder at `/run/hl-agents/finish` and adds hooks to `--settings`. If a Claude Code build doesn't report background tasks to its `Stop` hook, its tab isn't closed until it exits. It isn't a security boundary: an agent can report that it finished early or never, but can only end its own run.
+**The CLI reports when it finishes, for `keepOpen`.** `hl-agentd` mounts a folder at `/run/hl-agents/finish` and adds hooks: to `--settings` for Claude Code, and in a read-only `/root/.gemini/config/hooks.json` for `agy` without `-p`. If a Claude Code build doesn't report background tasks to its `Stop` hook, its tab isn't closed until it exits. It isn't a security boundary: an agent can report that it finished early or never, but can only end its own run.
 
 ### When a shared session closes
 
@@ -211,7 +214,8 @@ A CLI that an agent can run, and the settings that depend on it. Only `image` is
 
 `cli` sets the default `transcriptPath`, and how `hl-agentd` passes the prompt, `model`, the usage report and the instructions for MCP tools. `hl check` fails if you set something that the program can't do. With `"agy"`:
 
-- `command` must end with `-p`.
+- `command` ends with `-p` for a run that exits when it's done. Without `-p`, or when it's empty, `agy` opens its interface. See [which `command` your image needs]({{< relref "/guides/configure-agents/use-agy#choose-the-command" >}}).
+- `command` must not pass `--print`, `--prompt`, `-i` or `--prompt-interactive`, or have `-p` anywhere but at the end.
 - `command` must not pass `--settings` when `questionIdentity`, `issuesIdentity` or `checksIdentity` is set.
 - `usageLimit` must use plan `"google"`.
 
@@ -342,7 +346,7 @@ What you keep (`100 - maxPercent`) shrinks evenly across each of the plan's wind
 
 **A Claude agent must run without `-p`.** `hl-agentd` sets the status line with a `--settings` argument at the end of the command, and Claude Code doesn't run it with `-p`. `hl check` doesn't report this.
 
-**The Google check runs `agy usage --json`.** It happens before each run that gets to this entry of `clis`. Its microVM gets the agent's `image`, its `oauth` file and the proxy, but no clone, prompt or GitHub token. It needs `sh` in the image, and runs the first word of `command` as `agy`.
+**The Google check runs `agy usage --json`.** It happens before each run that gets to this entry of `clis`. Its microVM gets the agent's `image`, its `oauth` file and the proxy, but no clone, prompt or GitHub token. It needs `sh` in the image, and runs the first word of `command` as `agy`, or `agy` itself if `command` is empty or starts with a flag.
 
 **Each `agy` agent is checked against its model's quota group.** One group is for Gemini models and one is for Claude and GPT models, so a full Gemini group doesn't hold back a Claude model on `agy`. Without `model`, every group applies and the fullest one decides.
 

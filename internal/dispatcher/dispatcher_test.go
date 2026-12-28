@@ -478,7 +478,7 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 		"unused clis entry": {
 			edit: func(a *fleet.Agent) {
 				a.CLIs[0].UsageLimit = &fleet.UsageLimit{Plan: usage.PlanClaude, MaxPercent: 60}
-				a.CLIs = append(a.CLIs, fleet.CLI{Image: "ghcr.io/example/agy", CLI: "agy", Command: []string{"agy"}})
+				a.CLIs = append(a.CLIs, fleet.CLI{Image: "ghcr.io/example/agy", CLI: "agy", Command: []string{"agy", "-i"}})
 			},
 			want: "clis[1]: ",
 		},

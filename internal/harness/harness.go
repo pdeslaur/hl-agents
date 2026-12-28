@@ -45,8 +45,8 @@ type CLI interface {
 	TranscriptPath() string
 	// SkillsPath is the guest folder with one folder per skill, empty when the CLI can't be given skills.
 	SkillsPath() string
-	// GuestFiles returns the read-only files that a run with o needs, by absolute guest path.
-	GuestFiles(o Options) (map[string][]byte, error)
+	// GuestFiles returns the read-only files that a run of command with o needs, by absolute guest path.
+	GuestFiles(command []string, o Options) (map[string][]byte, error)
 }
 
 // Lookup returns the CLI named name, Claude Code when it's empty.

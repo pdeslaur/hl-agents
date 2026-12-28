@@ -13,34 +13,60 @@ import (
 // Agy is the Antigravity CLI, which runs on a Google AI plan.
 const Agy = "agy"
 
-const agyMCPConfigPath = "/root/.gemini/config/mcp_config.json"
+const (
+	agyMCPConfigPath = "/root/.gemini/config/mcp_config.json"
+	agyHooksPath     = "/root/.gemini/config/hooks.json"
+)
 
 func agyToolName(server, tool string) string { return "mcp(" + server + "/" + tool + ")" }
 
-// agy runs once with the prompt, which must directly follow -p, and exits when it's done.
+// agy runs once with the prompt and exits when command ends with -p, which the prompt must directly follow.
+// Otherwise it opens its interface, starts on the prompt and stays open.
 type agy struct{}
+
+func agyHeadless(command []string) bool {
+	return len(command) > 0 && command[len(command)-1] == "-p"
+}
 
 func (agy) TranscriptPath() string { return "/root/.gemini/antigravity-cli/brain" }
 
 // SkillsPath is the folder of skills only the CLI reads, ahead of any other.
 func (agy) SkillsPath() string { return "/root/.gemini/antigravity-cli/skills" }
 
-func (agy) GuestFiles(o Options) (map[string][]byte, error) {
-	if len(o.MCPServers) == 0 {
-		return nil, nil
+func (agy) GuestFiles(command []string, o Options) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	if len(o.MCPServers) > 0 {
+		raw, err := mcpConfig(o.MCPServers)
+		if err != nil {
+			return nil, err
+		}
+		files[agyMCPConfigPath] = raw
 	}
-	raw, err := mcpConfig(o.MCPServers)
-	if err != nil {
-		return nil, err
+	if o.FinishFile != "" && !agyHeadless(command) {
+		raw, err := json.Marshal(map[string]any{"hl-agents": agyFinishHooks(o.FinishFile)})
+		if err != nil {
+			return nil, err
+		}
+		files[agyHooksPath] = raw
 	}
-	return map[string][]byte{agyMCPConfigPath: raw}, nil
+	return files, nil
 }
 
-// Check asks nothing of the run for the Google plan's usage, which hl-agentd checks itself, or for
-// FinishFile, because agy -p exits once it's done.
+// Check asks nothing of the run for the Google plan's usage, which hl-agentd checks itself.
 func (agy) Check(command []string, o Options) error {
-	if len(command) == 0 || command[len(command)-1] != "-p" {
-		return fmt.Errorf("cli %q needs a command that ends with -p, such as [\"agy\", \"-p\"], so the prompt follows it", Agy)
+	options := command
+	if agyHeadless(command) {
+		options = command[:len(command)-1]
+	}
+	for _, flag := range []string{"-p", "--print", "--prompt"} {
+		if hasFlag(options, flag) {
+			return fmt.Errorf("cli %q can only have %s as -p at the end of the command, so the prompt follows it", Agy, flag)
+		}
+	}
+	for _, flag := range []string{"-i", "--prompt-interactive"} {
+		if hasFlag(options, flag) {
+			return fmt.Errorf("the command must not pass %s, which hl-agentd adds before the prompt when it doesn't end with -p", flag)
+		}
 	}
 	if o.Model != "" {
 		if strings.HasPrefix(o.Model, "-") {
@@ -69,7 +95,11 @@ func (a agy) Command(command []string, prompt string, o Options) ([]string, erro
 	if text := instructions(o.MCPServers); text != "" {
 		prompt += "\n\n" + text
 	}
-	out := append(slices.Clone(command), prompt)
+	out := slices.Clone(command)
+	if !agyHeadless(command) {
+		out = append(out, "-i")
+	}
+	out = append(out, prompt)
 	// Nobody can answer permission prompts, and the microVM is the isolation boundary.
 	// The flag would override a --mode in command.
 	if !hasFlag(command, "--mode") && !hasFlag(command, "--dangerously-skip-permissions") {
@@ -89,4 +119,20 @@ func (a agy) Command(command []string, prompt string, o Options) ([]string, erro
 		out = append(out, "--settings", string(raw))
 	}
 	return out, nil
+}
+
+// agyFinishHooks create file when the main agent ends its turn without an error and nothing is left running, and
+// remove it on every model and tool call. A subagent's Stop says that everything is idle while others still work, so
+// it doesn't count. The input holds text from the prompt with its quotes escaped, so only whole "key":value pairs match.
+func agyFinishHooks(file string) map[string]any {
+	stop := `i=$(cat); c=${i#*'"conversationId":"'}; c=${c%%'"'*}; ` +
+		`case "$i" in *'"terminationReason":"ERROR"'*) ;; *'"fullyIdle":true'*) ` +
+		`case "$i" in *'"rootConversationId":"'"$c"'"'*) ` + writeFinishFile(file) + `;; esac;; esac; echo '{}'`
+	// agy fails a hook that doesn't print JSON.
+	resume := []map[string]string{{"type": "command", "command": "rm -f " + file + "; echo '{}'"}}
+	return map[string]any{
+		"Stop":          []map[string]string{{"type": "command", "command": stop}},
+		"PreInvocation": resume,
+		"PreToolUse":    []map[string]any{{"matcher": "*", "hooks": resume}},
+	}
 }

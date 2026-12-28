@@ -12,7 +12,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
 ## Before you start
 
 - **A host with a fleet.** See [Run your first agent]({{< relref "/quick-start/run-your-first-agent" >}}).
-- **An image with `agy`.** It also needs an empty `/root/.gemini/antigravity-cli/antigravity-oauth-token-unified-session` file.
+- **An image with `agy`.** It also needs an empty `/root/.gemini/antigravity-cli/antigravity-oauth-token-unified-session` file. To [watch `agy` work](#watch-agy-work-or-take-over), it needs [two more files](#files-that-skip-the-first-run-setup).
 - **A machine where you're signed in to `agy`.** The agent uses a copy of its sign-in token.
 
 ## Steps
@@ -30,7 +30,7 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
    rm agy.json
    ```
 
-2. **Add the agent to your spec.** Set [`cli`]({{< relref "/reference/agent#cli" >}}) to `"agy"`, end `command` with `-p`, and mount the token with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}):
+2. **Add the agent to your spec.** Set [`cli`]({{< relref "/reference/agent#cli" >}}) to `"agy"`, end `command` with `-p` so that `agy` exits when it's done, and mount the token with [`oauth`]({{< relref "/reference/agent#oauthmount" >}}):
 
    ```cue
    package lab
@@ -55,6 +55,8 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
    }
    ```
 
+   If the image's entrypoint is already `agy`, [leave `"agy"` out of `command`](#choose-the-command).
+
    For a Claude model on the same plan, set `model` to a name such as `"claude-opus"`. See [Models]({{< relref "/reference/agent#models" >}}) for the names you can use.
 
 3. **Check the spec and apply the host.**
@@ -74,9 +76,37 @@ This guide assumes [How a run works]({{< relref "/learn/how-a-run-works" >}}) an
 
 5. **Read the answer.** When the command returns, the run's record has `"status": "succeeded"`. [Open its session in Rex]({{< relref "/guides/set-up/watch-runs-in-rex#open-a-session" >}}) within 2 minutes to see what `agy` printed, or set a longer [`keepOpen`]({{< relref "/reference/agent#agent" >}}).
 
+## Choose the command
+
+`command` depends on the image's entrypoint, and on whether you want to see `agy`'s interface:
+
+| Image's entrypoint | Exits when it's done | Opens its interface |
+|---|---|---|
+| None | `["agy", "-p"]` | `["agy"]` |
+| `agy` | `["-p"]` | `[]` |
+
+**With an `agy` entrypoint, `command` holds only flags.** Otherwise the run fails with `Error: unexpected argument "agy"`.
+
+## Watch `agy` work, or take over
+
+**Without `-p`, `agy` opens its interface in the run's Rex tab.** It starts on the prompt by itself, and you can type into the tab as with Claude Code. The run ends once `agy` has been [finished for `keepOpen`]({{< relref "/reference/agent#when-a-tab-closes" >}}), or when you exit it.
+
+**If `agy` asks you something, the run waits for your answer.** Without one, it fails at its [`ttl`]({{< relref "/reference/agent#when-a-run-reaches-its-ttl" >}}).
+
+### Files that skip the first-run setup
+
+Without `-p`, the image must skip `agy`'s first-run setup, or `agy` stops at its first screen and never reads the prompt. Add these files:
+
+| File in `/root/.gemini/antigravity-cli/` | Content |
+|---|---|
+| `settings.json` | `{"trustedWorkspaces":["/work"]}` |
+| `cache/onboarding.json` | `{"consumerOnboardingComplete":true,"enterpriseOnboardingComplete":false,"onboardingComplete":true}` |
+
+**`onboarding.json` accepts Google's terms for whoever runs the image.** Read the terms and data use that `agy` shows on its first start before you add it.
+
 ## Choose what `agy` can do without asking
 
-**By default, `agy` approves its own actions.** `hl-agentd` adds `--dangerously-skip-permissions`, because nobody is there to answer. To choose a mode instead, put `--mode` before `-p` in `command`.
+**By default, `agy` approves its own actions.** `hl-agentd` adds `--dangerously-skip-permissions`, because nobody is there to answer. To choose a mode instead, put `--mode` in `command`, before `-p` if it has one.
 
 ## Next steps
 

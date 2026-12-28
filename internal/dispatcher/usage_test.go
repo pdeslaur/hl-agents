@@ -211,30 +211,36 @@ func TestDispatchGoogleUsageLimit(t *testing.T) {
 		t.Errorf("runs = %d, want 5", len(runs))
 	}
 
-	// With an agy entrypoint, a command of only flags (["-p"]) still runs agy in the usage check, not "-p".
-	srv.Config.Agents["gemini-entrypoint"] = fleet.Agent{
-		CLIs: []fleet.CLI{{
-			Image:      "ghcr.io/example/agent-agy:latest",
-			CLI:        "agy",
-			Model:      "gemini-3-pro",
-			Command:    []string{"-p"},
-			OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
-			UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
-		}},
-		RateLimits:    []fleet.RateLimit{{Limit: 10, Per: "24h"}},
-		DailyAttempts: 2,
-		Prompt:        "Fix it",
-	}
-	report, code = googleReport(0.8, 0.01), 0
-	if err := dispatch("gemini-entrypoint"); err != nil {
-		t.Fatalf("Dispatch() with flag-only command: %v", err)
-	}
-	epCheck := checks[len(checks)-1]
-	if !epCheck.ClearEntrypoint {
-		t.Errorf("flag-only check ClearEntrypoint = false, want true")
-	}
-	if got := epCheck.Command[len(epCheck.Command)-1]; got != "agy" {
-		t.Errorf("flag-only check program = %q, want %q (cmd: %v)", got, "agy", epCheck.Command)
+	// With an agy entrypoint, a command without a program (["-p"] or []) still runs agy in the usage check.
+	for _, command := range [][]string{{"-p"}, {}} {
+		srv.Config.Agents["gemini-entrypoint"] = fleet.Agent{
+			CLIs: []fleet.CLI{{
+				Image:      "ghcr.io/example/agent-agy:latest",
+				CLI:        "agy",
+				Model:      "gemini-3-pro",
+				Command:    command,
+				OAuth:      &fleet.OAuthMount{HostPath: "/var/lib/hl-agents/oauth/agy.json", GuestPath: "/root/.gemini/token"},
+				UsageLimit: &fleet.UsageLimit{Plan: "google", MaxPercent: 60},
+			}},
+			RateLimits:    []fleet.RateLimit{{Limit: 10, Per: "24h"}},
+			DailyAttempts: 2,
+			Prompt:        "Fix it",
+		}
+		before := len(checks)
+		report, code = googleReport(0.8, 0.01), 0
+		if err := dispatch("gemini-entrypoint"); err != nil {
+			t.Fatalf("Dispatch() with command %q: %v", command, err)
+		}
+		if len(checks) != before+1 {
+			t.Fatalf("checks with command %q = %d, want 1", command, len(checks)-before)
+		}
+		epCheck := checks[len(checks)-1]
+		if !epCheck.ClearEntrypoint {
+			t.Errorf("check with command %q: ClearEntrypoint = false, want true", command)
+		}
+		if got := epCheck.Command[len(epCheck.Command)-1]; got != "agy" {
+			t.Errorf("check program with command %q = %q, want %q (cmd: %v)", command, got, "agy", epCheck.Command)
+		}
 	}
 
 	// Each model checks its own quota group, also when a Gemini model's name doesn't start with "gemini".

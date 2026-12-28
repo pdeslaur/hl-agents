@@ -18,7 +18,7 @@ func (claudeCode) TranscriptPath() string { return "/root/.claude/projects" }
 
 func (claudeCode) SkillsPath() string { return "/root/.claude/skills" }
 
-func (claudeCode) GuestFiles(Options) (map[string][]byte, error) { return nil, nil }
+func (claudeCode) GuestFiles([]string, Options) (map[string][]byte, error) { return nil, nil }
 
 // claudeFamilies are the model families Claude Code accepts as aliases for their latest version.
 var claudeFamilies = []string{"opus", "sonnet", "haiku", "fable"}
@@ -144,9 +144,8 @@ func stopHooks(servers []MCPServer) []map[string]any {
 // and remove it on every prompt and tool call. Stop leaves file alone when its input doesn't list background
 // tasks, so a version that doesn't report them is never closed.
 func finishHooks(file string) map[string]any {
-	dir := path.Dir(file)
 	stop := `i=$(cat); case "$i" in *'"session_crons":[{'*) exit 0;; esac; ` +
-		`case "$i" in *'"background_tasks":[]'*) t=` + dir + `/.$$; date +%s > "$t" && mv "$t" ` + file + `;; esac`
+		`case "$i" in *'"background_tasks":[]'*) ` + writeFinishFile(file) + `;; esac`
 	resume := "rm -f " + file
 	hook := func(command string) []map[string]any {
 		return []map[string]any{{"hooks": []map[string]string{{"type": "command", "command": command}}}}
@@ -156,6 +155,11 @@ func finishHooks(file string) map[string]any {
 		"UserPromptSubmit": hook(resume),
 		"PreToolUse":       hook(resume),
 	}
+}
+
+// writeFinishFile is a shell command that replaces file in one step.
+func writeFinishFile(file string) string {
+	return `t=` + path.Dir(file) + `/.$$; date +%s > "$t" && mv "$t" ` + file
 }
 
 func hasFlag(args []string, flag string) bool {
