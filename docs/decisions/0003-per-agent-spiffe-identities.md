@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Nothing is built, and [`hl`](https://github.com/pdeslaur/hl) has to change first: see [What `hl` Has to Change First](#what-hl-has-to-change-first). What this record says about SPIRE comes from its documentation and source, and wasn't tried on a host: see [What to Check on a Host](#what-to-check-on-a-host).
+Accepted
 
 ## Date
 
@@ -165,6 +165,8 @@ In the version that `go.mod` pins, `hl` has none of this:
 - **The reconciler that applies the entries,** `spire-entries`, has to accept the new selector type. It lives outside this repository, and we didn't check it.
 
 ## What to Check on a Host
+
+What this record says about SPIRE comes from its documentation and source, and wasn't tried on a host. Check:
 
 - That `hl-agentd` can connect to the admin socket, also after a reboot and a restart of the SPIRE agent, and another user can't
 - That the socket gets the fleet user's group from its folder
