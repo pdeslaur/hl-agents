@@ -221,7 +221,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 		t.Fatal("no question folder mounted")
 	}
 	// The binary serves the tool to ask with, and the system prompt, not the prompt, says when to ask.
-	if bin, ok := mountAt(req, tool.Binary); !ok || bin.HostPath != "/opt/hl-agents/bin/hl-agentd" || !bin.ReadOnly || bin.Relabel != runner.RelabelNone {
+	if bin, ok := mountAt(req, tool.Binary); !ok || bin.HostPath != "/opt/hl-agents/bin/hl-agentd" || !bin.ReadOnly || bin.Relabel != runner.RelabelShared {
 		t.Errorf("tool binary mount = %+v (ok=%v)", bin, ok)
 	}
 	if n := len(req.Command); n < 3 || !strings.HasPrefix(req.Command[n-3], "--mcp-config=") ||

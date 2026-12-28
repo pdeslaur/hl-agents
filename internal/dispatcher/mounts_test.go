@@ -162,7 +162,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 		":" + usage.GuestDir + ":z",
 		":" + askquestion.GuestDir + ":Z",
 		":" + reportfindings.GuestDir + ":Z",
-		"/opt/hl-agents/bin/hl-agentd:" + tool.Binary + ":ro",
+		"/opt/hl-agents/bin/hl-agentd:" + tool.Binary + ":ro,z",
 		":" + runner.FinishGuestDir + ":Z",
 		":/root/.claude/projects:Z",
 		":/root/.claude/skills/issue:ro,Z",

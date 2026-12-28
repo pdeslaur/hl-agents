@@ -74,7 +74,7 @@ func TestRexKrunRunner(t *testing.T) {
 				HostPath:  "/var/lib/hl-agents/bin/hl-agentd",
 				GuestPath: "/run/hl-agents/bin/hl-agentd",
 				ReadOnly:  true,
-				Relabel:   RelabelNone,
+				Relabel:   RelabelShared,
 			},
 		},
 		ExtraEnv: map[string]string{
@@ -108,8 +108,8 @@ func TestRexKrunRunner(t *testing.T) {
 		"/var/lib/hl-agents/state/usage/claude:/run/hl-agents/usage:z",
 		"/var/lib/hl-agents/state/questions/runs/issue-1-123:/run/hl-agents/question:Z",
 		"/var/lib/hl-agents/state/findings/path-internal-123:/run/hl-agents/findings:Z",
-		// Read-only and not relabeled, since every run shares the binary.
-		"/var/lib/hl-agents/bin/hl-agentd:/run/hl-agents/bin/hl-agentd:ro",
+		// Read-only, with a shared label, since every run mounts the binary.
+		"/var/lib/hl-agents/bin/hl-agentd:/run/hl-agents/bin/hl-agentd:ro,z",
 		"ghcr.io/pdeslaur/agent-claude:latest",
 		"claude",
 	} {
