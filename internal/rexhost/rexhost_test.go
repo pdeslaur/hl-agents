@@ -1,7 +1,9 @@
 package rexhost
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -46,15 +48,116 @@ func fakeRex(t *testing.T, script string) (h Host, calls func() []string) {
 
 const newSession = `*" new hl agent "*) echo '{"session_id":"session:1"}' ;;`
 
-func TestForward(t *testing.T) {
-	h, calls := fakeRex(t, newSession+`
+// newForward links the local socket to the remote one until it's interrupted, which can happen twice when ctx is canceled.
+const newForward = `
 *" forward "*)
 	for last; do :; done
 	sock="${last%%:*}"
-	trap 'echo interrupted >> "$log"; rm "$sock"; kill $!; exit 0' INT
+	trap 'trap "" INT; echo interrupted >> "$log"; rm "$sock"; kill $!; exit 0' INT
 	sleep 60 >/dev/null 2>&1 &
-	touch "$sock"
-	wait ;;`)
+	ln -s "${last#*:}" "$sock"
+	wait ;;`
+
+// serveUnix serves handler on a Unix socket and returns its path.
+func serveUnix(t *testing.T, handler http.HandlerFunc) string {
+	t.Helper()
+	// Not t.TempDir, whose path can be too long for a socket.
+	dir, err := os.MkdirTemp("", "rh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: handler}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return sock
+}
+
+// checkCleanedUp checks that the run's forward was interrupted, its session killed and its local folder removed.
+func checkCleanedUp(t *testing.T, h Host, calls []string) {
+	t.Helper()
+	if len(calls) < 2 {
+		t.Fatalf("calls = %q, want a session and a forward", calls)
+	}
+	forward := calls[1]
+	want := []string{
+		"-S hl-agents new hl agent --shell=none --json -- /usr/bin/sleep 900",
+		forward,
+		"interrupted",
+		"-S hl-agents kill session:1",
+	}
+	if !slices.Equal(calls, want) {
+		t.Errorf("calls = %q, want %q", calls, want)
+	}
+	sock, hasPrefix := strings.CutPrefix(forward, "-S hl-agents forward new -s session:1 -L ")
+	sock, hasSuffix := strings.CutSuffix(sock, ":"+h.Socket)
+	if !hasPrefix || !hasSuffix {
+		t.Fatalf("second call = %q, want a forward to %s", forward, h.Socket)
+	}
+	if _, err := os.Stat(filepath.Dir(sock)); !os.IsNotExist(err) {
+		t.Errorf("stat the socket's folder = %v, want it removed", err)
+	}
+}
+
+func TestStartInteractive(t *testing.T) {
+	h, calls := fakeRex(t, newSession+newForward)
+	h.Socket = serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"label":"fix","sessionId":"session:2"}`))
+	})
+	want := dispatcher.RunRecord{Label: "fix", SessionID: "session:2"}
+	if rec, err := h.StartInteractive(t.Context(), dispatcher.InteractiveRequest{Agent: "claude"}); err != nil || rec != want {
+		t.Errorf("StartInteractive = %+v, %v, want %+v", rec, err, want)
+	}
+	checkCleanedUp(t, h, calls())
+}
+
+func TestStartInteractiveRequestFails(t *testing.T) {
+	h, calls := fakeRex(t, newSession+newForward)
+	h.Socket = serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "choose a repo", http.StatusBadRequest)
+	})
+	if _, err := h.StartInteractive(t.Context(), dispatcher.InteractiveRequest{}); err == nil || err.Error() != "choose a repo" {
+		t.Errorf("StartInteractive = %v, want %q", err, "choose a repo")
+	}
+	checkCleanedUp(t, h, calls())
+}
+
+func TestStartInteractiveCanceled(t *testing.T) {
+	h, calls := fakeRex(t, newSession+newForward)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h.Socket = serveUnix(t, func(_ http.ResponseWriter, r *http.Request) {
+		// The server notices that the client left only once the body is read.
+		_, _ = io.Copy(io.Discard, r.Body)
+		cancel()
+		<-r.Context().Done()
+	})
+	if _, err := h.StartInteractive(ctx, dispatcher.InteractiveRequest{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("StartInteractive = %v, want %v", err, context.Canceled)
+	}
+	checkCleanedUp(t, h, calls())
+}
+
+func TestStartInteractiveCleanupFails(t *testing.T) {
+	h, calls := fakeRex(t, newSession+newForward+`
+*" kill "*) echo "session is stuck" >&2; exit 1 ;;`)
+	h.Socket = serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	})
+	if _, err := h.StartInteractive(t.Context(), dispatcher.InteractiveRequest{}); err == nil || !strings.Contains(err.Error(), "session is stuck") {
+		t.Errorf("StartInteractive = %v, want the error from rex kill", err)
+	}
+	checkCleanedUp(t, h, calls())
+}
+
+func TestForward(t *testing.T) {
+	h, calls := fakeRex(t, newSession+newForward)
+	h.Socket = serveUnix(t, nil)
 	sock, closeForward, err := h.forward(t.Context())
 	if err != nil {
 		t.Fatalf("forward: %v", err)
@@ -64,7 +167,7 @@ func TestForward(t *testing.T) {
 	}
 	want := []string{
 		"-S hl-agents new hl agent --shell=none --json -- /usr/bin/sleep 900",
-		"-S hl-agents forward new -s session:1 -L " + sock + ":/run/hl-agentd.sock",
+		"-S hl-agents forward new -s session:1 -L " + sock + ":" + h.Socket,
 		"interrupted",
 		"-S hl-agents kill session:1",
 	}
@@ -133,24 +236,11 @@ func TestShowRemoteControlOff(t *testing.T) {
 }
 
 func TestPostInteractive(t *testing.T) {
-	// Not t.TempDir, whose path can be too long for a socket.
-	dir, err := os.MkdirTemp("", "rh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	sock := filepath.Join(dir, "sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
 	status, body := http.StatusOK, `{"label":"fix","sessionId":"session:1"}`
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	sock := serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
-	})}
-	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
+	})
 
 	rec, err := postInteractive(t.Context(), sock, dispatcher.InteractiveRequest{Agent: "claude"})
 	if err != nil || rec.SessionID != "session:1" {
