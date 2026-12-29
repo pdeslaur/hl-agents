@@ -49,7 +49,7 @@
 - **One microVM per run**: agents run in rootless Podman with the `crun-krun` runtime, so each has its own kernel. The VM is removed when the agent exits.
 - **No route to your LAN**: microVMs sit on an internal network whose way out is a proxy that refuses private, loopback, link-local, multicast and Tailscale addresses.
 - **Fresh clone every time**: each run gets a self-contained clone on its own `agent/<label>` branch.
-- **Short-lived GitHub tokens**: optionally exchange the host's SPIRE identity at [octo-sts](https://github.com/octo-sts/app) for a token per run, with no personal access token to store.
+- **Short-lived GitHub tokens**: optionally exchange a SPIRE identity, the host's or the agent's own, at [octo-sts](https://github.com/octo-sts/app) for a token per run, with no personal access token to store.
 - **Quotas and schedules**: cap each agent's runs per hour, day or any other period, and run agents at an interval without overlapping themselves.
 - **Sessions you can watch**: runs live in named Rex sessions, with a tab per run on the same issue, and can stay open after the agent exits.
 

@@ -447,6 +447,7 @@ type Fleet struct {
 	Tailscale         bool             `json:"tailscale"`
 	TailscaleHostname string           `json:"tailscaleHostname,omitempty"`
 	SPIFFE            bool             `json:"spiffe"`
+	AgentIdentities   bool             `json:"agentIdentities"`
 	Rex               bundle.Artifact  `json:"rex"`
 	Sources           *Sources         `json:"sources,omitempty"`
 	Events            *Events          `json:"events,omitempty"`
@@ -455,8 +456,14 @@ type Fleet struct {
 	TranscriptRetentionDays int `json:"transcriptRetentionDays"`
 }
 
-// Needs asks for the host's SPIRE agent when SPIFFE is enabled.
-func (f *Fleet) Needs() modules.Needs { return modules.Needs{SPIFFE: f.SPIFFE} }
+// Needs asks for the host's SPIRE agent when SPIFFE is enabled, and for its admin socket when AgentIdentities is.
+func (f *Fleet) Needs() modules.Needs {
+	n := modules.Needs{SPIFFE: f.SPIFFE}
+	if f.AgentIdentities {
+		n.SPIFFEDelegates = []modules.SPIFFEDelegate{{Workload: f.User, GID: f.UID}}
+	}
+	return n
+}
 
 // Config is the policy in <home>/config/fleet.json, which hl-agentd and hl-agents-proxy read.
 type Config struct {

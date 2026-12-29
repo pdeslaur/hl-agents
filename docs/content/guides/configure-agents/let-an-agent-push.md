@@ -38,7 +38,7 @@ Read [What an agent can reach]({{< relref "/learn/what-an-agent-can-reach" >}}) 
    | Field | Value |
    |---|---|
    | `issuer` | Your `jwtIssuer` |
-   | `subject` | `spiffe://<trust domain>/host/<host>/<user>`, where the user is the fleet's, `agents` by default |
+   | `subject` | `spiffe://<trust domain>/host/<host>/<user>`, where the user is the fleet's, `agents` by default. With [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), `spiffe://<trust domain>/agent/<agent>`, such as `spiffe://lab.example.com/agent/claude` |
    | `permissions` | What the token can do |
    | `repositories` | The repositories it covers, without the owner |
 
@@ -136,7 +136,7 @@ The run fails before the microVM starts, and [pauses the agent]({{< relref "/lea
 | Error | What to check |
 |---|---|
 | `SPIRE GitHub auth is not configured` | `spiffe` isn't `true` on the fleet. `hl check` doesn't report this. |
-| `fetch SPIRE JWT-SVID` | The host's SPIRE agent isn't running, or doesn't know the fleet user |
+| `fetch SPIRE JWT-SVID` | The host's SPIRE agent isn't running, or doesn't know the fleet user. With [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), it may not know the agent: apply the SPIRE server's service, then the host. |
 | `octo-sts exchange` | The policy's name, `issuer`, `subject` or `repositories`, or the app's access |
 
 With a `reconciler`, a failure while looking for work doesn't start a run; see [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) for how `hl-agentctl reconcile` reports repository errors.
