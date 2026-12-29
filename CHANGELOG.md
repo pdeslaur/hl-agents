@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.8.0](https://github.com/pdeslaur/hl-agents/compare/v0.7.0...v0.8.0) (2026-12-29)
+
+
+### Features
+
+* **agy:** open agy's interface when command has no -p ([#402](https://github.com/pdeslaur/hl-agents/issues/402)) ([ab990b5](https://github.com/pdeslaur/hl-agents/commit/ab990b56889667f5d94411d856fc9c82495c7b46)), refs [#394](https://github.com/pdeslaur/hl-agents/issues/394)
+* **agy:** support hl agent run and resume ([#403](https://github.com/pdeslaur/hl-agents/issues/403)) ([427bd1a](https://github.com/pdeslaur/hl-agents/commit/427bd1acc7ee5d5b300c81412fef4bbbdc7bb290))
+* **claude:** skip permission prompts by default ([#397](https://github.com/pdeslaur/hl-agents/issues/397)) ([bb44d96](https://github.com/pdeslaur/hl-agents/commit/bb44d96b5f2f09208625d9960f76215595802389)), refs [#396](https://github.com/pdeslaur/hl-agents/issues/396)
+* **dispatcher:** close shared sessions by their tabs alone ([#489](https://github.com/pdeslaur/hl-agents/issues/489)) ([c3d5d43](https://github.com/pdeslaur/hl-agents/commit/c3d5d439163d2e3d9262329ad0cd178bbcfcddc2))
+* **dispatcher:** open one Rex session per repository ([#488](https://github.com/pdeslaur/hl-agents/issues/488)) ([c57686b](https://github.com/pdeslaur/hl-agents/commit/c57686b45c3a87f9705d63977ed5cbce4d8cea3b))
+* **dispatcher:** show what each run worked on ([#487](https://github.com/pdeslaur/hl-agents/issues/487)) ([eab0475](https://github.com/pdeslaur/hl-agents/commit/eab04757f8fde92948ec553221ebb4c9ba6f9978))
+* **fleet:** add agentIdentities, a SPIFFE identity for each agent ([#433](https://github.com/pdeslaur/hl-agents/issues/433)) ([26bb52d](https://github.com/pdeslaur/hl-agents/commit/26bb52d74a07ae255de18975fbf998665c48dfeb)), refs [#417](https://github.com/pdeslaur/hl-agents/issues/417)
+* **githubauth:** get one agent's JWT-SVID from SPIRE ([#423](https://github.com/pdeslaur/hl-agents/issues/423)) ([c416d0b](https://github.com/pdeslaur/hl-agents/commit/c416d0b98f0aed634a41c33af62515d0e23dda45))
+* **githubauth:** name the agent in each request for its GitHub token ([#422](https://github.com/pdeslaur/hl-agents/issues/422)) ([2210cdf](https://github.com/pdeslaur/hl-agents/commit/2210cdf0093d460dbc9477eeabfb59d7a47a1650))
+
+
+### Bug Fixes
+
+* **dispatcher:** let agents run the MCP tools on SELinux hosts ([#401](https://github.com/pdeslaur/hl-agents/issues/401)) ([e6a704a](https://github.com/pdeslaur/hl-agents/commit/e6a704a3b0e8b30c326dc09ba184438110131745))
+* **fleet:** refuse an stsIdentity that another agent keeps on the host ([#414](https://github.com/pdeslaur/hl-agents/issues/414)) ([ee568e3](https://github.com/pdeslaur/hl-agents/commit/ee568e37e12249e0eec87c781f56bac3aee81d30)), refs [#408](https://github.com/pdeslaur/hl-agents/issues/408)
+* **runner:** run rex through the Rex client's own code ([#420](https://github.com/pdeslaur/hl-agents/issues/420)) ([0ef6d78](https://github.com/pdeslaur/hl-agents/commit/0ef6d78b805e8a130e740439f40078022e2974b9))
+* **usage:** refuse oversized usage reports and model lists ([#459](https://github.com/pdeslaur/hl-agents/issues/459)) ([124bd02](https://github.com/pdeslaur/hl-agents/commit/124bd02aca3b528f2293c50d488415c7a7ba3b70))
+
 ## [0.7.0](https://github.com/pdeslaur/hl-agents/compare/v0.6.0...v0.7.0) (2026-12-25)
 
 
