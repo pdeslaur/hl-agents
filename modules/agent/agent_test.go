@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"cuelang.org/go/cue"
 	"github.com/pdeslaur/hl"
 	agents "github.com/pdeslaur/hl-agents"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -131,8 +132,9 @@ func TestRenderChecksSettings(t *testing.T) {
 	}
 }
 
-// TestSchemaChecksCLIs validates and decodes agents like hl check does.
-func TestSchemaChecksCLIs(t *testing.T) {
+// schemaModule returns a CUE module with an agent of a fleet and one applied on its own.
+func schemaModule(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	pkg := filepath.Join(dir, "cue.mod", "pkg", "github.com", "pdeslaur")
 	if err := os.CopyFS(filepath.Join(pkg, "hl"), hl.CUE); err != nil {
@@ -160,6 +162,23 @@ import (
 			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+func TestSchemaExportsIdentity(t *testing.T) {
+	def := moduletest.Definition(t, schemaModule(t), "#Alone")
+	raw, err := def.LookupPath(cue.ParsePath("#exports.spiffe")).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(raw), `{"delegated":{"agent":{"worker":{}}}}`; got != want {
+		t.Errorf("#exports.spiffe = %s, want %s", got, want)
+	}
+}
+
+// TestSchemaChecksCLIs validates and decodes agents like hl check does.
+func TestSchemaChecksCLIs(t *testing.T) {
+	dir := schemaModule(t)
 
 	const entry = `{image: "ghcr.io/example/agent:latest"}`
 	for _, kind := range []struct {

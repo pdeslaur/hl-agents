@@ -11,8 +11,11 @@ import (
 	schema.#Workload
 	fleet.#Agent
 	module: "agents.agent"
+	name:   string
 	// Fleet user owning the agent config file and hl-agentd user unit.
 	user: *"agents" | string
 	// Fleet home directory containing config/agents/.
 	home: *"/var/lib/hl-agents" | (string & =~"^/")
+	// Always exported, because an agent can't see the fleet's agentIdentities.
+	#exports: spiffe: delegated: agent: (name): {}
 }

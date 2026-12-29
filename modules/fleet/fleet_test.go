@@ -271,6 +271,91 @@ func TestRenderSPIFFE(t *testing.T) {
 	}
 }
 
+func TestRenderAgentIdentities(t *testing.T) {
+	const adminSocket = "Environment=SPIRE_ADMIN_SOCKET=unix:///run/spire/admin/api.sock\n"
+	render := func(on bool) (modules.Needs, map[string]string) {
+		var bnd bundle.Bundle
+		f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", SPIFFE: true, AgentIdentities: on}
+		h := modules.Host{Name: "mini01", Platform: bundle.Platform{Arch: "amd64", Init: bundle.Systemd}}
+		if err := f.Render(h, modules.NewBuilder(&bnd, "fleet", map[string]string{})); err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		files := map[string]string{}
+		for _, file := range bnd.Files {
+			for _, part := range file.Parts {
+				files[file.Path] += part.Text
+			}
+		}
+		return f.Needs(), files
+	}
+
+	offNeeds, off := render(false)
+	if want := (modules.Needs{SPIFFE: true}); !reflect.DeepEqual(offNeeds, want) {
+		t.Errorf("Needs() with the option off = %+v, want %+v", offNeeds, want)
+	}
+	onNeeds, on := render(true)
+	if want := (modules.Needs{SPIFFE: true, SPIFFEDelegates: []modules.SPIFFEDelegate{{Workload: "agents", GID: 3000}}}); !reflect.DeepEqual(onNeeds, want) {
+		t.Errorf("Needs() with the option on = %+v, want %+v", onNeeds, want)
+	}
+
+	const unit = "/var/lib/hl-agents/.config/systemd/user/hl-agentd.service"
+	if !strings.Contains(on[unit], adminSocket) {
+		t.Errorf("hl-agentd.service with the option on has no %q:\n%s", adminSocket, on[unit])
+	}
+	on[unit] = strings.Replace(on[unit], adminSocket, "", 1)
+	if !reflect.DeepEqual(on, off) {
+		t.Errorf("the option changed more than the admin socket: got %v, want %v", on, off)
+	}
+}
+
+func TestAgentIdentitiesCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#Fleet")
+	const agents = `agents: {claude: clis: [{image: "ghcr.io/example/agent:latest"}], codex: clis: [{image: "ghcr.io/example/agent:latest"}]}`
+	const host = `"workloads":{"agents":"user@3000.service"}`
+	for name, tc := range map[string]struct {
+		options string
+		exports string
+		wantErr string
+	}{
+		"default":         {options: ``, exports: ``},
+		"off":             {options: `spiffe: true`, exports: `{` + host + `}`},
+		"on":              {options: `spiffe: true, agentIdentities: true`, exports: `{` + host + `,"delegated":{"agent":{"claude":{},"codex":{}}}}`},
+		"turns spiffe on": {options: `agentIdentities: true`, exports: `{` + host + `,"delegated":{"agent":{"claude":{},"codex":{}}}}`},
+		"without spiffe":  {options: `spiffe: false, agentIdentities: true`, wantErr: "spiffe: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := def.Unify(def.Context().CompileString("{" + agents + "\n" + tc.options + "}"))
+			err := v.Validate()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("validate: got %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("validate: got %v, want no error", err)
+			}
+			exports := v.LookupPath(cue.ParsePath("#exports.spiffe"))
+			if tc.exports == "" {
+				if exports.Exists() {
+					t.Errorf("#exports.spiffe = %v, want none", exports)
+				}
+				return
+			}
+			var got, want any
+			raw, err := exports.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			decodeJSON(t, string(raw), &got)
+			decodeJSON(t, tc.exports, &want)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("#exports.spiffe = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func renderEvents(t *testing.T, events *Events, lsm bundle.LSM) (bundle.Bundle, error) {
 	t.Helper()
 	var bnd bundle.Bundle

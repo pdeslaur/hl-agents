@@ -44,8 +44,8 @@ flowchart LR
 - **Entries follow the config, not runs.** A run adds nothing to the SPIRE server, so a microVM that disappears leaves nothing behind.
 - **The selector's type, `hl-agents`, belongs to no SPIRE attestor.** No process can therefore get an agent's SVID from the public Workload API socket. With a selector such as `unix:uid:3000`, every process of that user could.
 - **`hl-agentd` sends that one selector.** SPIRE returns the SVID of every entry whose selectors are all in the request, so extra selectors could match other entries.
-- **The name must be valid in a SPIFFE ID:** letters, digits, `.`, `_` and `-`, and not `.` or `..`. `#Agent` names have no such rule today, so `hl check` has to refuse others when the option is on.
-- **Agents applied on their own need an entry too.** `hl agent apply` doesn't apply the SPIRE server. The entry has to be there before the agent's first run.
+- **The name must be valid in a SPIFFE ID:** letters, digits, `.`, `_` and `-`, and not `.` or `..`. `hl check` refuses others when the option is on, and always for agents applied on their own.
+- **Agents applied on their own need an entry too.** `hl agent apply` doesn't apply the SPIRE server. The entry has to be there before the agent's first run with the option on. Such an agent can't see the option, so it always gets an entry.
 
 **Agents of the same name on two hosts share an ID.** There's one entry per host, both with the same SPIFFE ID, so an agent can move or run on both without a change to its policies. The cost is that either host can act as that agent. Give agents different names when a policy must tell them apart. We don't put the host in the ID, because a policy is about what the agent may do, not where it runs.
 
@@ -154,14 +154,18 @@ The subject in the policy of each `stsIdentity` changes. For each agent:
 
 The policies of host-only identities don't change. octo-sts caches policies for some minutes, so wait between the steps. To go back, repeat step 2 and turn the option off.
 
-## What `hl` Has to Change First
+## What `hl` Provides
 
-In the version that `go.mod` pins, `hl` has none of this:
+A module exports its agents as delegated identities, and the fleet asks for the admin socket. `hl` does the rest:
 
-- **The SPIRE agent's config:** `admin_socket_path` and `authorized_delegates`, only on hosts whose fleet asks for it, and a way for a host module to ask.
-- **SPIRE's version:** the lab chooses it, so `hl check` has to refuse one before 1.15.2 when a fleet uses a delegate.
+- **The SPIRE agent's config:** `admin_socket_path` and `authorized_delegates`, only on hosts whose fleet asks for it.
+- **SPIRE's version:** the lab chooses it, and `hl check` refuses one before 1.15.2 when a fleet uses a delegate.
 - **The admin folder:** the `tmpfiles.d` entry, with the group by number, and `ReadWritePaths` in the SPIRE agent's unit.
-- **Entries for agents:** `#Entries` knows services, their units and host units. It needs the path `/agent/<name>`, a selector that isn't `systemd:id`, and agents from both the fleet and the lab's `workloads`. Before delivery to a microVM, it also needs a lifetime per entry.
+- **Entries for agents:** `#Entries` has them from both the fleet and the lab's `workloads`.
+
+Two things are open:
+
+- **A lifetime per entry,** which delivery to a microVM needs.
 - **The reconciler that applies the entries,** `spire-entries`, has to accept the new selector type. It lives outside this repository, and we didn't check it.
 
 ## What to Check on a Host
@@ -223,5 +227,5 @@ The SPIRE agent also has the newer [SPIFFE Broker API](https://github.com/spiffe
 - **A compromised `hl-agentd` gains every identity on its host.** Hosts that use the option should only run agents.
 - **More policies to maintain:** at least one subject per agent, and a careful move for existing fleets.
 - **One more way for a run to fail:** a missing entry or a closed admin socket stops the agents with an `stsIdentity`.
-- **`hl` has to change first,** and both repositories have to agree on the ID and the selector.
+- **It depends on `hl`:** both repositories have to agree on the ID and the selector.
 - **Two hosts with an agent of the same name share its identity.**

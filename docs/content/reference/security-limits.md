@@ -27,7 +27,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 | The public internet | Open by default, through `hl-agents-proxy` |
 | Private, loopback, link-local, multicast, Tailscale and unspecified addresses | Blocked by the proxy |
 | The rest of the host's files | Not mounted |
-| The SPIRE socket | Not mounted |
+| The SPIRE sockets | Not mounted |
 | The `hl-agentd` and Rex sockets | Not mounted |
 | Other microVMs that are running | Not blocked. They share one network. |
 
@@ -70,13 +70,13 @@ The proxy always refuses these addresses, for every agent:
 
 ## GitHub tokens
 
-**The SPIRE socket stays on the host.** Only `hl-agentd` uses it. The microVM receives only the resulting GitHub token, not the identity it was minted with.
+**The SPIRE socket stays on the host.** Only `hl-agentd` uses it. The microVM receives only the resulting GitHub token, not the identity it was minted with. The same goes for the SPIRE admin socket, which `hl-agentd` uses with [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}).
 
 **The trust policy sets the token's access, not the run.** `hl-agentd` asks [octo-sts](https://github.com/octo-sts/app) for a token scoped to the repository's owner, so each token covers every repository in the policy, not only the one the run works on. The agent's `repos` don't limit it.
 
 **Always list `repositories`.** Without it, the token covers every repository of that owner that the octo-sts app can access.
 
-**All agents on a host share one identity.** A policy can't tell them apart. Use a separate policy and [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each set of permissions, but don't rely on the policy to check which agent is asking.
+**By default, all agents on a host share one identity.** A policy can't tell them apart unless the fleet sets [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}). Without it, use a separate policy and [`stsIdentity`]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each set of permissions, but don't rely on the policy to check which agent is asking.
 
 **The token isn't renewed.** GitHub makes these tokens expire after one hour. If an agent works longer than that, it can't push any more, whatever its `ttl`.
 
@@ -100,7 +100,7 @@ This applies to a fleet with [`events`]({{< relref "/reference/fleet#events" >}}
 
 **Questions, findings and reviews are published.** With [`questionIdentity`]({{< relref "/reconcilers/questions-and-answers" >}}), an agent's question is posted on its issue, which anyone can read on a public repository. With [`issuesIdentity`]({{< relref "/reconcilers/repository-paths#after-the-run" >}}), an audit agent's findings are filed as GitHub issues. With [`checksIdentity`]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}), a review's summary and findings are shown in a check on the commit. `hl-agentd` neutralizes mentions and HTML comments and refuses a question, findings or a review that contains the run's GitHub token, but it doesn't look for other secrets and can't tell whether the text holds private details.
 
-**The fleet user holds everything.** Anyone who can act as `agents` (the fleet user) on the host can start runs, read the mounted credentials, read the GitHub tokens of active runs and use the host's SPIRE identity for the fleet. Code that escapes a microVM would have that user's access.
+**The fleet user holds everything.** Anyone who can act as `agents` (the fleet user) on the host can start runs, read the mounted credentials, read the GitHub tokens of active runs and use the host's SPIRE identity for the fleet. With [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), they can also act as every other SPIRE workload on the host, except admin and downstream ones. Code that escapes a microVM would have that user's access.
 
 **Issues and repositories can carry instructions.** An agent acts on what it reads. With a [`reconciler`]({{< relref "/reconcilers/github-issues" >}}), an issue's author can edit its title and body after you label it. Files in the repository and web pages can steer an agent too, and isolation doesn't prevent that.
 

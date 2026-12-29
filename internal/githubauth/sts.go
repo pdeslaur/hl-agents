@@ -47,11 +47,14 @@ type SPIREMinter struct {
 	STSURL     string
 	Audience   string
 	HTTPClient *http.Client
+	// AgentSVIDs gets the identity of the agent that a request names. When it's nil, every request uses the host's.
+	AgentSVIDs *AgentSVIDs
 	// FetchJWT overrides the SPIRE Workload API call when set (used in tests).
 	FetchJWT func(ctx context.Context, audience string) (string, error)
 }
 
-// Token mints a GitHub token scoped to the owner of req's repository. It uses the host's JWT-SVID, whatever the agent.
+// Token mints a GitHub token scoped to the owner of req's repository. With AgentSVIDs, a request that names an agent
+// uses that agent's JWT-SVID, and never falls back to the host's.
 func (m *SPIREMinter) Token(ctx context.Context, req TokenRequest) (string, error) {
 	owner, err := repoOwner(req.Repo)
 	if err != nil {
@@ -65,7 +68,7 @@ func (m *SPIREMinter) Token(ctx context.Context, req TokenRequest) (string, erro
 	if aud == "" {
 		aud = DefaultAudience
 	}
-	jwtToken, err := m.fetchJWT(ctx, aud)
+	jwtToken, err := m.jwtFor(ctx, req.Agent, aud)
 	if err != nil {
 		return "", fmt.Errorf("fetch SPIRE JWT-SVID: %w", err)
 	}
@@ -79,6 +82,19 @@ func repoOwner(repo string) (string, error) {
 		return "", fmt.Errorf("invalid repo %q (expected owner/name)", repo)
 	}
 	return owner, nil
+}
+
+func (m *SPIREMinter) jwtFor(ctx context.Context, agent, audience string) (string, error) {
+	hostJWT, err := m.fetchJWT(ctx, audience)
+	if err != nil || agent == "" || m.AgentSVIDs == nil {
+		return hostJWT, err
+	}
+	// hl-agentd isn't told the trust domain, so take it from its own SVID.
+	host, err := jwtsvid.ParseInsecure(hostJWT, []string{audience})
+	if err != nil {
+		return "", fmt.Errorf("read the trust domain from the host's JWT-SVID: %w", err)
+	}
+	return m.AgentSVIDs.FetchJWT(ctx, host.ID.TrustDomain(), agent, audience)
 }
 
 func (m *SPIREMinter) fetchJWT(ctx context.Context, audience string) (string, error) {

@@ -196,6 +196,12 @@ It takes every field of `#Agent`, and these:
 | `user` | string | `"agents"` | The fleet's `user`. The two must match. |
 | `home` | string, an absolute path | `"/var/lib/hl-agents"` | The fleet's `home`. The two must match. |
 
+**SPIRE always gets an entry for it.** The agent can't see the fleet's [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), so in a lab with an `identity`, the SPIRE server registers `spiffe://<trust domain>/agent/<name>` even when the option is off. Nothing uses the entry until the option is on. `hl agent apply` doesn't apply the SPIRE server, so apply its service too before the agent's first run with the option on.
+
+#### Names in SPIFFE IDs
+
+An agent's name can have letters, digits, `.`, `_` and `-`, and can't be `.` or `..`. `hl check` refuses other names, such as `a b`, for an agent applied on its own, even in a lab without SPIRE. For the fleet's `agents`, it only does so with `agentIdentities`.
+
 ## `#CLI`
 
 A CLI that an agent can run, and the settings that depend on it. Only `image` is always required.
