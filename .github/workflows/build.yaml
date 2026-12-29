@@ -4,8 +4,6 @@ on:
     push:
         branches:
             - main
-        tags:
-            - "v*"
     pull_request:
     schedule:
         # Daily rebuild to pick up base image fixes.
@@ -72,7 +70,7 @@ jobs:
                   go test -tags integration -run Integration -count=1 -v ./internal/runner
 
     images:
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main'
         needs: test
         runs-on: ubuntu-latest
         strategy:
