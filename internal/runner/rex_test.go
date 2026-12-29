@@ -478,7 +478,7 @@ func (f *fakeRex) exec(ctx context.Context, name string, args ...string) ([]byte
 	case "wait":
 		select {
 		case <-f.killed:
-			return nil, 1, errors.New("exit status 1")
+			return []byte(`{"exit_code":143}`), 143, errors.New("exit status 143")
 		case <-f.exit:
 			return []byte(`{"exit_code":0}`), 0, nil
 		case <-ctx.Done():
@@ -529,8 +529,8 @@ func TestRexKrunRunnerClosesFinishedSession(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run: %v", err)
 		}
-		if !res.Closed {
-			t.Errorf("result = %+v, want closed", res)
+		if !res.Closed || res.Exited || res.TimedOut {
+			t.Errorf("result = %+v, want only closed", res)
 		}
 		if n := f.count("kill"); n != 1 {
 			t.Errorf("kills = %d, want 1", n)
@@ -819,8 +819,11 @@ func TestWaitResult(t *testing.T) {
 			return nil, 0, nil
 		}}
 		res, err := r.Wait(t.Context(), Tab{SessionID: "session:a", BlockID: "block:a"}, RunRequest{TTL: time.Hour})
-		if res.ExitCode != tt.code || errors.Is(err, errResultUnknown) != tt.unknown {
-			t.Errorf("%s: Wait = %+v, %v, want exit code %d, unknown %t", tt.name, res, err, tt.code, tt.unknown)
+		if res.ExitCode != tt.code || res.Exited == tt.unknown {
+			t.Errorf("%s: Wait = %+v, want exit code %d, exited %t", tt.name, res, tt.code, !tt.unknown)
+		}
+		if (err != nil) != tt.unknown || errors.Is(err, errResultUnknown) != tt.unknown {
+			t.Errorf("%s: Wait error = %v, want result unknown %t", tt.name, err, tt.unknown)
 		}
 	}
 }
@@ -860,6 +863,8 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 		// out is what rex wait prints, and took how long it waits.
 		out  string
 		took time.Duration
+		// exited and timedOut are how the result says the run ended.
+		exited, timedOut bool
 		// kill and want are whether the session is closed and the container removed.
 		kill, want bool
 	}{
@@ -867,10 +872,10 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 		{name: "session closed by a person", keepOpen: time.Minute, sessions: gone, want: true},
 		{name: "session kept open", keepOpen: time.Minute, sessions: open},
 		{name: "sessions can't be listed", keepOpen: time.Minute, lsErr: errors.New("no server")},
-		{name: "agent exited", keepOpen: time.Minute, sessions: open, out: `{"exit_code":1}`, want: true},
-		{name: "agent exited as time ran out", keepOpen: time.Minute, sessions: open, out: `{"exit_code":1}`, took: time.Hour, want: true},
-		{name: "ttl reached", keepOpen: time.Minute, sessions: open, took: time.Hour, kill: true, want: true},
-		{name: "context expired", ctx: expired, keepOpen: time.Minute, sessions: open, kill: true, want: true},
+		{name: "agent exited", keepOpen: time.Minute, sessions: open, out: `{"exit_code":1}`, exited: true, want: true},
+		{name: "agent exited as time ran out", keepOpen: time.Minute, sessions: open, out: `{"exit_code":1}`, took: time.Hour, exited: true, want: true},
+		{name: "ttl reached", keepOpen: time.Minute, sessions: open, took: time.Hour, timedOut: true, kill: true, want: true},
+		{name: "context expired", ctx: expired, keepOpen: time.Minute, sessions: open, timedOut: true, kill: true, want: true},
 		{name: "hl-agentd stops", ctx: canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -896,8 +901,12 @@ func TestRexKrunRunnerRemovesContainer(t *testing.T) {
 					ended = append(ended, strings.Join(append([]string{name}, args...), " "))
 					return nil, 0, nil
 				}}
-				if _, err := r.Run(ctx, RunRequest{Label: "x", Image: "img", TTL: time.Hour, KeepOpen: tc.keepOpen, ContainerName: "hl-agents_x"}); err != nil {
+				res, err := r.Run(ctx, RunRequest{Label: "x", Image: "img", TTL: time.Hour, KeepOpen: tc.keepOpen, ContainerName: "hl-agents_x"})
+				if err != nil {
 					t.Fatalf("Run: %v", err)
+				}
+				if res.Exited != tc.exited || res.TimedOut != tc.timedOut {
+					t.Errorf("result = %+v, want exited %t, timed out %t", res, tc.exited, tc.timedOut)
 				}
 				var want []string
 				if tc.kill {
