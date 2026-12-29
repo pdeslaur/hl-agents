@@ -416,6 +416,26 @@ func TestRexKrunRunnerRejectsBadMountPaths(t *testing.T) {
 	}
 }
 
+func TestRexKrunRunnerRejectsBadExtraEnv(t *testing.T) {
+	for _, env := range []map[string]string{
+		{"": "value"},
+		{"A=B": "value"},
+		{"A\nB": "value"},
+		{"A\rB": "value"},
+		{"A": "value\nB=injected"},
+		{"A": "value\rB=injected"},
+	} {
+		r := &RexKrunRunner{Exec: func(context.Context, string, ...string) ([]byte, int, error) {
+			t.Fatalf("ran with ExtraEnv %q", env)
+			return nil, 0, nil
+		}}
+		_, err := r.Run(context.Background(), RunRequest{Label: "x", Image: "img", ExtraEnv: env})
+		if !errors.Is(err, ErrNotStarted) {
+			t.Errorf("Run(ExtraEnv=%q) = %v, want ErrNotStarted", env, err)
+		}
+	}
+}
+
 func TestRexKrunRunnerWorkDirValidation(t *testing.T) {
 	// A trailing slash is cleaned rather than rejected.
 	var newCall []string
