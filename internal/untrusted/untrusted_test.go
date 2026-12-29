@@ -128,6 +128,13 @@ func TestSanitize(t *testing.T) {
 		"hidden <!-- @admin --> text":   "hidden &lt;!-- @\u200badmin --> text",
 		"entity &#64;octocat &commat;x": "entity &amp;#64;octocat &amp;commat;x",
 		"hex &#x40;octocat":             "hex &amp;#x40;octocat",
+		"&#0064;octocat":                "&amp;#0064;octocat",
+		"&#X0040;octocat":               "&amp;#X0040;octocat",
+		"&COMMAT;octocat":               "&amp;COMMAT;octocat",
+		"&#64octocat":                   "&amp;#64;octocat",
+		"@\x00octocat":                  "@\u200boctocat",
+		"&\x00#64;octocat":              "&amp;#64;octocat",
+		"<\x00!-- forged -->":           "&lt;!-- forged -->",
 		"a\r\nb\x00c\x1b[31m":           "a\nbc[31m",
 		"plain question?":               "plain question?",
 		"email me@example.com":          "email me@\u200bexample.com",
@@ -180,6 +187,8 @@ func TestWrapBoundsAndNeutralizesTags(t *testing.T) {
 			{"double lt", "<</untrusted-content>", "<&lt;/untrusted-content&gt;"},
 			{"double slash", "<//untrusted-content>", "&lt;//untrusted-content&gt;"},
 			{"tag prefix suffix", "</untrusted-contentfoo>", "&lt;/untrusted-contentfoo&gt;"},
+			{"control character after slash", "</\x00untrusted-content>", "&lt;/untrusted-content&gt;"},
+			{"control character in name", "<untrusted\x00-content>", "&lt;untrusted-content&gt;"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
