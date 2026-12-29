@@ -358,7 +358,7 @@ func (s *Server) lookUp(ctx context.Context, key workqueue.WorkKey, agent fleet.
 	if !ok {
 		return nil, fmt.Errorf("the reconciler of agent %q can't look up queued work", key.Agent)
 	}
-	return r.Resolver(agent.Repos, s.tokenFor(agent)).Resolve(ctx, key.Key)
+	return r.Resolver(agent.Repos, s.tokenFor(key.Agent, agent)).Resolve(ctx, key.Key)
 }
 
 func postpone(reason string, until time.Time) error {

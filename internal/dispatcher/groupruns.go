@@ -16,6 +16,7 @@ import (
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
@@ -132,7 +133,7 @@ func (s *Server) findPullRequest(ctx context.Context, p *preparedRun) {
 	defer cancel()
 	log := clog.FromContext(ctx)
 	// The run's own token may have expired, and isn't known after a restart.
-	token, err := s.GitHubAuth.Token(ctx, p.repo, p.agent.STSIdentity)
+	token, err := s.GitHubAuth.Token(ctx, githubauth.TokenRequest{Agent: p.record.Agent, Repo: p.repo, Identity: p.agent.STSIdentity})
 	if err != nil {
 		log.Warn("find pull request of run failed", "agent", p.record.Agent, "label", p.label, "err", err)
 		return

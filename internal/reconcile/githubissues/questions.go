@@ -64,7 +64,7 @@ func (qs *Questions) offReason(agent fleet.Agent) string {
 }
 
 func (qs *Questions) token(ctx context.Context, agent fleet.Agent, repo string) (string, error) {
-	tok, err := qs.Auth.Token(ctx, repo, agent.QuestionIdentity)
+	tok, err := qs.Auth.Token(ctx, githubauth.TokenRequest{Repo: repo, Identity: agent.QuestionIdentity})
 	if err != nil {
 		return "", fmt.Errorf("mint questionIdentity token: %w", err)
 	}

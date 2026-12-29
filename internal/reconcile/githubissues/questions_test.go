@@ -2,6 +2,7 @@ package githubissues
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -19,8 +21,11 @@ const askRepo = "o/r"
 
 type fakeMinter struct{}
 
-func (fakeMinter) Token(_ context.Context, _, identity string) (string, error) {
-	return "tok-" + identity, nil
+func (fakeMinter) Token(_ context.Context, req githubauth.TokenRequest) (string, error) {
+	if req.Agent != "" {
+		return "", fmt.Errorf("token of host-only identity %q requested for agent %q", req.Identity, req.Agent)
+	}
+	return "tok-" + req.Identity, nil
 }
 
 func askingAgent() fleet.Agent {

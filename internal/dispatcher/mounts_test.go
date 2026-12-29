@@ -176,7 +176,7 @@ func TestRexNewCommandEquivalence(t *testing.T) {
 			t.Errorf("mount[%d] = %q, want suffix %q", i, volumes[i], want)
 		}
 	}
-	envVar := "GH_TOKEN=tok-runner"
+	envVar := "GH_TOKEN=tok-runner-for-full"
 	if slices.Contains(newArgs, envVar) {
 		t.Errorf("expected %q in --env-file rather than argv: %v", envVar, newArgs)
 	}

@@ -20,21 +20,21 @@ type CachedMinter struct {
 	tokens map[tokenKey]cachedToken
 }
 
-type tokenKey struct{ owner, identity string }
+type tokenKey struct{ agent, owner, identity string }
 
 type cachedToken struct {
 	token    string
 	mintedAt time.Time
 }
 
-// Token returns a token for repo's owner under identity, and mints one when
-// there's none to reuse.
-func (m *CachedMinter) Token(ctx context.Context, repo, identity string) (string, error) {
-	owner, err := repoOwner(repo)
+// Token returns a token for req's agent, repository owner and identity, and
+// mints one when there's none to reuse.
+func (m *CachedMinter) Token(ctx context.Context, req TokenRequest) (string, error) {
+	owner, err := repoOwner(req.Repo)
 	if err != nil {
 		return "", err
 	}
-	key := tokenKey{owner: owner, identity: identity}
+	key := tokenKey{agent: req.Agent, owner: owner, identity: req.Identity}
 
 	// Held while minting, so that concurrent callers share one token.
 	m.mu.Lock()
@@ -43,7 +43,7 @@ func (m *CachedMinter) Token(ctx context.Context, repo, identity string) (string
 		return t.token, nil
 	}
 	mintedAt := time.Now()
-	token, err := m.Minter.Token(ctx, repo, identity)
+	token, err := m.Minter.Token(ctx, req)
 	if err != nil {
 		return "", err
 	}
@@ -54,8 +54,8 @@ func (m *CachedMinter) Token(ctx context.Context, repo, identity string) (string
 	return token, nil
 }
 
-// Discard stops reusing token. A newer token for the same owner and identity is
-// kept.
+// Discard stops reusing token. A newer token for the same agent, owner and
+// identity is kept.
 func (m *CachedMinter) Discard(token string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

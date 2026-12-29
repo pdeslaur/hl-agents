@@ -10,6 +10,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -142,7 +143,7 @@ func (r *runSetup) mintToken(ctx context.Context) error {
 	if s.GitHubAuth == nil {
 		return fmt.Errorf("agent %q sets stsIdentity %q but SPIRE GitHub auth is not configured", p.record.Agent, p.agent.STSIdentity)
 	}
-	token, err := s.GitHubAuth.Token(ctx, p.repo, p.agent.STSIdentity)
+	token, err := s.GitHubAuth.Token(ctx, githubauth.TokenRequest{Agent: p.record.Agent, Repo: p.repo, Identity: p.agent.STSIdentity})
 	if err != nil {
 		return fmt.Errorf("mint github token: %w", err)
 	}

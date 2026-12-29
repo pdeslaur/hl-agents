@@ -18,6 +18,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
@@ -165,13 +166,11 @@ func TestDispatchQuotaAndValidation(t *testing.T) {
 type fakeMinter struct {
 	token string
 	err   error
-	repo  string
-	ident string
+	req   githubauth.TokenRequest
 }
 
-func (f *fakeMinter) Token(_ context.Context, repo, identity string) (string, error) {
-	f.repo = repo
-	f.ident = identity
+func (f *fakeMinter) Token(_ context.Context, req githubauth.TokenRequest) (string, error) {
+	f.req = req
 	return f.token, f.err
 }
 
@@ -195,8 +194,8 @@ func TestDispatchGitHubAuth(t *testing.T) {
 		if rec.Status != "succeeded" {
 			t.Fatalf("status = %q, err = %q", rec.Status, rec.Error)
 		}
-		if fm.repo != "pdeslaur/hl-agents" || fm.ident != "hl-agents" {
-			t.Errorf("minter called with repo=%q ident=%q", fm.repo, fm.ident)
+		if want := (githubauth.TokenRequest{Agent: "claude", Repo: "pdeslaur/hl-agents", Identity: "hl-agents"}); fm.req != want {
+			t.Errorf("minter called with %+v, want %+v", fm.req, want)
 		}
 		if fr.lastReq.ExtraEnv["GH_TOKEN"] != "ghs_ephemeral" {
 			t.Errorf("GH_TOKEN = %q, want ghs_ephemeral", fr.lastReq.ExtraEnv["GH_TOKEN"])

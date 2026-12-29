@@ -61,7 +61,7 @@ func newGroupServer(t *testing.T, stateDir string) (*Server, *githubtest.GitHub)
 	agent.STSIdentity = "agents"
 	s := newTestServer(t, stateDir, "dev", agent)
 	s.GitHubAuth = identMinter{}
-	gh := githubtest.New(t, "example/app", "tok-agents")
+	gh := githubtest.New(t, "example/app", "tok-agents-for-dev")
 	useGitHub(s, gh)
 	return s, gh
 }

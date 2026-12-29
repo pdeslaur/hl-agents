@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
@@ -336,12 +337,12 @@ func TestWatchAfterRestart(t *testing.T) {
 		f.run(ctx, s, 7)
 		stop()
 		waitEnded(t, s, "claude")
-		f.hooks.checkWatched(t, []string{"tok-agents"}, []bool{false})
+		f.hooks.checkWatched(t, []string{"tok-agents-for-claude"}, []bool{false})
 
 		s, _, _ = f.start()
 		f.host.ended["block:session:1"] <- 1
 		waitEnded(t, s, "claude")
-		f.hooks.checkWatched(t, []string{"tok-agents", ""}, []bool{false, true})
+		f.hooks.checkWatched(t, []string{"tok-agents-for-claude", ""}, []bool{false, true})
 		if got := f.record(s); got.Status != "succeeded" {
 			t.Errorf("record = %+v, want succeeded: its work is done", got)
 		}
@@ -434,7 +435,7 @@ func TestHooksStopDuringSetup(t *testing.T) {
 
 type minterFunc func() (string, error)
 
-func (f minterFunc) Token(context.Context, string, string) (string, error) { return f() }
+func (f minterFunc) Token(context.Context, githubauth.TokenRequest) (string, error) { return f() }
 
 // The saved run is one from before reconcilers saved their own state. Its agent has another reconciler now.
 func TestPickUpAuditSavedBeforeHooks(t *testing.T) {

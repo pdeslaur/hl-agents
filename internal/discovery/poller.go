@@ -76,7 +76,7 @@ func (p *Poller) token(ctx context.Context, repo string) (string, error) {
 	if p.auth == nil {
 		return "", nil
 	}
-	token, err := p.auth.Token(ctx, repo, p.identity)
+	token, err := p.auth.Token(ctx, githubauth.TokenRequest{Repo: repo, Identity: p.identity})
 	if err != nil {
 		return "", fmt.Errorf("mint token: %w", err)
 	}

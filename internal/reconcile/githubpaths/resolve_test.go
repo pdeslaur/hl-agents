@@ -3,6 +3,7 @@ package githubpaths
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportfindings"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -17,8 +19,11 @@ import (
 
 type fakeMinter struct{}
 
-func (fakeMinter) Token(_ context.Context, _, identity string) (string, error) {
-	return "tok-" + identity, nil
+func (fakeMinter) Token(_ context.Context, req githubauth.TokenRequest) (string, error) {
+	if req.Agent != "" {
+		return "", fmt.Errorf("token of host-only identity %q requested for agent %q", req.Identity, req.Agent)
+	}
+	return "tok-" + req.Identity, nil
 }
 
 func TestResolveGivesItemOfNext(t *testing.T) {
