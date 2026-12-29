@@ -139,10 +139,10 @@ func TestOldestGoesFirstWithinPriority(t *testing.T) {
 }
 
 func TestKeyFoundWhileProcessedGetsAnotherTurn(t *testing.T) {
-	for name, result := range map[string]error{
-		"done":      nil,
-		"failed":    errors.New("broken"),
-		"postponed": postponeBy(time.Hour),
+	for name, result := range map[string]func() error{
+		"done":      func() error { return nil },
+		"failed":    func() error { return errors.New("broken") },
+		"postponed": func() error { return postponeBy(time.Hour) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -153,7 +153,7 @@ func TestKeyFoundWhileProcessedGetsAnotherTurn(t *testing.T) {
 				f.enqueue("a1", 0)
 				f.enqueue("a1", 0)
 				f.checkStarted("a1")
-				f.finish("a1", result)
+				f.finish("a1", result())
 				f.checkStarted("a1")
 				f.finish("a1", nil)
 				time.Sleep(2 * time.Hour)
