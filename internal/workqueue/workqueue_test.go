@@ -192,6 +192,30 @@ func TestPostponedWorkWaitsWithoutBlocking(t *testing.T) {
 	})
 }
 
+func TestPostponedKeysStartWhenEachIsDue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		start := time.Now()
+		f.enqueue("a1", 0)
+		f.checkStarted("a1")
+		f.finish("a1", RequeueAt(start.Add(2*time.Hour)))
+		f.enqueue("b1", 0)
+		f.checkStarted("b1")
+		f.finish("b1", RequeueAt(start.Add(10*time.Minute)))
+
+		time.Sleep(time.Until(start.Add(10*time.Minute - time.Second)))
+		f.checkStarted()
+		time.Sleep(time.Second)
+		f.checkStarted("b1")
+		f.finish("b1", nil)
+		time.Sleep(time.Until(start.Add(2*time.Hour - time.Second)))
+		f.checkStarted()
+		time.Sleep(time.Second)
+		f.checkStarted("a1")
+	})
+}
+
 func TestFindingPostponedWorkBringsItForward(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
