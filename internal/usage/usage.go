@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 // PlanClaude is a Claude subscription, reported by Claude Code's status line.
@@ -63,12 +62,12 @@ func Dir(stateDir, plan string) string {
 
 // Read returns the windows in dir's latest report that haven't reset since, or none without a report.
 func Read(dir string, now time.Time) ([]Window, error) {
-	raw, err := readReport(filepath.Join(dir, reportFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	raw, err := untrusted.ReadFile(filepath.Join(dir, reportFile), maxReportSize)
 	if err != nil {
 		return nil, fmt.Errorf("read usage report: %w", err)
+	}
+	if raw == nil {
+		return nil, nil
 	}
 
 	type limit struct {
@@ -234,9 +233,12 @@ func GoogleCommand(program string, models, report bool) []string {
 
 // ReadModels returns the output of agy models that GoogleCommand saved in dir. Missing or empty output is an error.
 func ReadModels(dir string) (string, error) {
-	raw, err := readReport(filepath.Join(dir, modelsFile))
+	raw, err := untrusted.ReadFile(filepath.Join(dir, modelsFile), maxReportSize)
 	if err != nil {
 		return "", fmt.Errorf("read model list: %w", err)
+	}
+	if raw == nil {
+		return "", fmt.Errorf("read model list: %w", fs.ErrNotExist)
 	}
 	if strings.TrimSpace(string(raw)) == "" {
 		return "", errors.New("agy listed no models")
@@ -247,26 +249,12 @@ func ReadModels(dir string) (string, error) {
 // ReadGoogle returns the windows in the report that GoogleCommand saved in dir, as ParseGoogle does.
 // A missing report is an error: the check that should have written it failed.
 func ReadGoogle(dir, model string, now time.Time) ([]Window, error) {
-	raw, err := readReport(filepath.Join(dir, reportFile))
+	raw, err := untrusted.ReadFile(filepath.Join(dir, reportFile), maxReportSize)
 	if err != nil {
 		return nil, fmt.Errorf("read usage report: %w", err)
 	}
+	if raw == nil {
+		return nil, fmt.Errorf("read usage report: %w", fs.ErrNotExist)
+	}
 	return ParseGoogle(raw, model, now)
-}
-
-// readReport refuses anything but a regular file, because microVMs can replace it.
-func readReport(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", path)
-	}
-	return io.ReadAll(io.LimitReader(f, maxReportSize))
 }
