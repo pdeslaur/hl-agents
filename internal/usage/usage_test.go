@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 )
 
 func TestRead(t *testing.T) {
@@ -253,5 +256,29 @@ func TestGoogleCommandModels(t *testing.T) {
 func TestReadGoogleWithoutReport(t *testing.T) {
 	if _, err := ReadGoogle(t.TempDir(), "", time.Now()); err == nil {
 		t.Fatal("ReadGoogle() without a report succeeded")
+	}
+}
+
+func TestReadRefusesOversizedFile(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file string
+		read func(dir string) error
+	}{
+		{"Claude report", reportFile, func(dir string) error { _, err := Read(dir, time.Now()); return err }},
+		{"Google report", reportFile, func(dir string) error { _, err := ReadGoogle(dir, "", time.Now()); return err }},
+		{"model list", modelsFile, func(dir string) error { _, err := ReadModels(dir); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			// Still valid when cut off, so that only the size can be refused.
+			content := "{}" + strings.Repeat(" ", maxReportSize)
+			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.read(dir); !errors.Is(err, untrusted.ErrTooLarge) {
+				t.Errorf("error = %v, want %v", err, untrusted.ErrTooLarge)
+			}
+		})
 	}
 }
