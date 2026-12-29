@@ -3,6 +3,7 @@ package rexhost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
 	"github.com/pdeslaur/hl-agents/internal/rex"
@@ -204,12 +207,13 @@ func TestForwardFails(t *testing.T) {
 	}
 }
 
-const listApp = `*"client ls --json") echo '{"clients":[{"client_id":"client:1","info":{"kind":"app","label":"Laptop"}}]}' ;;`
+const listApp = `"-S hl-agents client ls --json") echo '{"clients":[{"client_id":"client:there","info":{"kind":"app","label":"Laptop"}}]}' ;;
+"client ls --json") echo '{"clients":[{"client_id":"client:here","info":{"kind":"app","label":"Laptop"}}]}' ;;`
 
 var showCalls = []string{
 	"client ls --json",
 	"-S hl-agents client ls --json",
-	"-S hl-agents -C client:1 do session.select session_id=session:1",
+	"-S hl-agents -C client:there do session.select session_id=session:1",
 }
 
 func TestShow(t *testing.T) {
@@ -233,6 +237,79 @@ func TestShowRemoteControlOff(t *testing.T) {
 	if got := calls(); !slices.Equal(got, showCalls) {
 		t.Errorf("calls = %q, want %q", got, showCalls)
 	}
+}
+
+// fakeSelect returns a host whose Rex app answers each session.select with selectErr, given the number of the try.
+// tries returns when each one came, counted from now. Unlike fakeRex, it works in a synctest bubble.
+func fakeSelect(selectErr func(try int) error) (h Host, tries func() []time.Duration) {
+	start := time.Now()
+	var at []time.Duration
+	h.exec = func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+		if !slices.Contains(args, "session.select") {
+			return []byte(`{"clients":[{"client_id":"client:1","info":{"kind":"app","label":"Laptop"}}]}`), 0, nil
+		}
+		at = append(at, time.Since(start))
+		if err := selectErr(len(at)); err != nil {
+			return nil, 1, err
+		}
+		return nil, 0, nil
+	}
+	return h, func() []time.Duration { return at }
+}
+
+func TestShowRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, tries := fakeSelect(func(try int) error {
+			if try < 3 {
+				return errors.New("no such session")
+			}
+			return nil
+		})
+		if err := h.Show(t.Context(), "session:1"); err != nil {
+			t.Errorf("Show: %v", err)
+		}
+		if got, want := tries(), []time.Duration{0, selectWait, 2 * selectWait}; !slices.Equal(got, want) {
+			t.Errorf("tries at %v, want %v", got, want)
+		}
+	})
+}
+
+func TestShowGivesUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var last error
+		h, tries := fakeSelect(func(try int) error {
+			last = fmt.Errorf("failure %d", try)
+			return last
+		})
+		if err := h.Show(t.Context(), "session:1"); err == nil || !errors.Is(err, last) {
+			t.Errorf("Show = %v, want the last error, %v", err, last)
+		}
+		if got := len(tries()); got != 5 {
+			t.Errorf("Show tried %d times, want 5", got)
+		}
+	})
+}
+
+func TestShowCanceled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, tries := fakeSelect(func(int) error { return errors.New("no such session") })
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- h.Show(ctx, "session:1") }()
+		synctest.Wait()
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("Show = %v, want %v", err, context.Canceled)
+		}
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("Show returned %v after the cancel, want at once", waited)
+		}
+		if got := len(tries()); got != 1 {
+			t.Errorf("Show tried %d times, want 1", got)
+		}
+	})
 }
 
 func TestPostInteractive(t *testing.T) {
