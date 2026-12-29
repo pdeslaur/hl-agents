@@ -616,6 +616,72 @@ func TestRexKrunRunnerClosesOnRequest(t *testing.T) {
 	})
 }
 
+// closeRun runs an agent whose tab is due to close at the first check. rex ls always fails.
+func closeRun(wait func(context.Context) ([]byte, int, error), kill func() error) (RunResult, error) {
+	r := &RexKrunRunner{Exec: func(ctx context.Context, _ string, args ...string) ([]byte, int, error) {
+		switch args[0] {
+		case "new":
+			return []byte(`{"session_id":"session:abc","initial_windows":[{"window_id":"w","block_ids":["block:xyz"]}]}`), 0, nil
+		case "wait":
+			return wait(ctx)
+		case "kill":
+			if err := kill(); err != nil {
+				return nil, 1, err
+			}
+			return nil, 0, nil
+		}
+		return nil, 1, errors.New("exit status 1")
+	}}
+	stop := make(chan struct{})
+	close(stop)
+	// Not t.Context(), whose cancellation would hide a rex wait that Run leaves behind.
+	return r.Run(context.Background(), RunRequest{Label: "x", Image: "img", KeepOpen: time.Minute, Close: stop})
+}
+
+func waitUntilCanceled(ctx context.Context) ([]byte, int, error) {
+	<-ctx.Done()
+	return nil, 1, ctx.Err()
+}
+
+func TestRexKrunRunnerReportsFailedClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		res, err := closeRun(waitUntilCanceled, func() error { return errors.New("exit status 1") })
+		if err == nil || !strings.Contains(err.Error(), "close finished tab") || res.Closed {
+			t.Errorf("Run = %+v, %v; want a close finished tab error and not closed", res, err)
+		}
+	})
+}
+
+func TestRexKrunRunnerKeepsExitResultWhenCloseFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		exited := make(chan struct{})
+		res, err := closeRun(func(context.Context) ([]byte, int, error) {
+			<-exited
+			return []byte(`{"exit_code":42}`), 42, errors.New("exit status 42")
+		}, func() error {
+			close(exited)
+			synctest.Wait()
+			return errors.New("exit status 1")
+		})
+		if err != nil || res.Closed || !res.Exited || res.ExitCode != 42 {
+			t.Errorf("Run = %+v, %v; want exited with 42 and not closed", res, err)
+		}
+	})
+}
+
+func TestRexKrunRunnerStopsWaitingAfterClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		res, err := closeRun(waitUntilCanceled, func() error { return nil })
+		if err != nil || !res.Closed {
+			t.Errorf("Run = %+v, %v; want closed", res, err)
+		}
+		if took, want := time.Since(started), defaultPoll+closeTimeout; took != want {
+			t.Errorf("Run took %v, want %v", took, want)
+		}
+	})
+}
+
 func TestRexKrunRunnerNotStarted(t *testing.T) {
 	created := []byte(`{"session_id":"session:abc","initial_windows":[{"window_id":"window:1","block_ids":["block:xyz"]}]}`)
 	exits := func(code int) ExecFunc {
