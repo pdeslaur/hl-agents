@@ -165,7 +165,10 @@ type groupRun struct {
 func startRun(t *testing.T, r *RexKrunRunner, g *Group) groupRun {
 	t.Helper()
 	opened, done, results := make(chan Tab, 1), make(chan struct{}), make(chan RunResult, 1)
+	stopped := make(chan struct{})
+	t.Cleanup(func() { <-stopped })
 	go func() {
+		defer close(stopped)
 		res, err := r.Run(t.Context(), RunRequest{
 			Label: "issue-118", Image: "img", KeepOpen: time.Minute, Group: g, Close: done,
 			OnStart: func(tab Tab) { opened <- tab },
