@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,23 +15,25 @@ import (
 )
 
 func TestRead(t *testing.T) {
-	now := time.Unix(1_800_000_000, 0)
+	now := time.Unix(1_800_000_000, 0).UTC()
 	report := func(fiveHour, sevenDay time.Duration) string {
 		return fmt.Sprintf(`{"rate_limits":{
 			"five_hour":{"used_percentage":61.5,"resets_at":%d},
 			"seven_day":{"used_percentage":22,"resets_at":%d}}}`,
 			now.Add(fiveHour).Unix(), now.Add(sevenDay).Unix())
 	}
+	fiveHour := Window{Name: "5-hour", Length: 5 * time.Hour, UsedPercent: 61.5, ResetsAt: now.Add(time.Hour)}
+	sevenDay := Window{Name: "7-day", Length: 7 * 24 * time.Hour, UsedPercent: 22, ResetsAt: now.Add(48 * time.Hour)}
 
 	for _, tc := range []struct {
 		name    string
 		report  string
-		want    []string
+		want    []Window
 		wantErr bool
 	}{
-		{name: "both windows", report: report(time.Hour, 48*time.Hour), want: []string{"5-hour", "7-day"}},
-		{name: "window that has reset", report: report(-time.Minute, 48*time.Hour), want: []string{"7-day"}},
-		{name: "reset time too far away", report: report(time.Hour, 30*24*time.Hour), want: []string{"5-hour"}},
+		{name: "both windows", report: report(time.Hour, 48*time.Hour), want: []Window{fiveHour, sevenDay}},
+		{name: "window that has reset", report: report(-time.Minute, 48*time.Hour), want: []Window{sevenDay}},
+		{name: "reset time too far away", report: report(time.Hour, 30*24*time.Hour), want: []Window{fiveHour}},
 		{name: "no rate limits", report: `{"version":"2"}`},
 		{name: "invalid JSON", report: `{`, wantErr: true},
 	} {
@@ -43,12 +46,8 @@ func TestRead(t *testing.T) {
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("Read() error = %v, wantErr %v", err, tc.wantErr)
 			}
-			var names []string
-			for _, w := range got {
-				names = append(names, w.Name)
-			}
-			if strings.Join(names, ",") != strings.Join(tc.want, ",") {
-				t.Errorf("windows = %v, want %v", names, tc.want)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("Read() = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -125,7 +124,7 @@ func TestWindowAllowed(t *testing.T) {
 }
 
 func TestParseGoogle(t *testing.T) {
-	now := time.Unix(1_800_000_000, 0)
+	now := time.Unix(1_800_000_000, 0).UTC()
 	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
 	report := func(geminiReset, thirdPartyReset string) string {
 		return fmt.Sprintf(`{"command":{"data":{"groups":[
@@ -146,14 +145,17 @@ func TestParseGoogle(t *testing.T) {
 			{"id":"3p-weekly","window":"weekly","remaining_fraction":0.4,"reset_time":%q},
 			{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`,
 		at(72*time.Hour), at(time.Hour), at(48*time.Hour))
-	geminiWant := []string{"Gemini Models weekly=10", "Gemini Models 5-hour=75"}
-	thirdPartyWant := []string{"Claude and GPT models weekly=60"}
+	geminiWeekly := Window{Name: "Gemini Models weekly", Length: 7 * 24 * time.Hour, UsedPercent: 10, ResetsAt: now.Add(72 * time.Hour)}
+	geminiFiveHour := Window{Name: "Gemini Models 5-hour", Length: 5 * time.Hour, UsedPercent: 75, ResetsAt: now.Add(time.Hour)}
+	thirdPartyWeekly := Window{Name: "Claude and GPT models weekly", Length: 7 * 24 * time.Hour, UsedPercent: 60, ResetsAt: now.Add(48 * time.Hour)}
+	geminiWant := []Window{geminiWeekly, geminiFiveHour}
+	thirdPartyWant := []Window{thirdPartyWeekly}
 
 	for _, tc := range []struct {
 		name    string
 		report  string
 		model   string
-		want    []string
+		want    []Window
 		wantErr bool
 	}{
 		{name: "gemini model", report: ok, model: "gemini-3-pro", want: geminiWant},
@@ -170,8 +172,8 @@ func TestParseGoogle(t *testing.T) {
 		{name: "claude-sonnet-5-5-high with description", report: withDesc, model: "claude-sonnet-5-5-high", want: thirdPartyWant},
 		{name: "other model, missing reset time", report: ok, model: "claude-opus-5-5", want: thirdPartyWant},
 		{name: "unknown model falls back to non-gemini group", report: withDesc, model: "unknown-model", want: thirdPartyWant},
-		{name: "no model", report: ok, want: []string{"Gemini Models weekly=10", "Gemini Models 5-hour=75", "Claude and GPT models weekly=60"}},
-		{name: "reset in the past", report: report(at(-time.Minute), at(48*time.Hour)), model: "gemini-3-pro", want: []string{"Gemini Models weekly=10"}},
+		{name: "no model", report: ok, want: []Window{geminiWeekly, geminiFiveHour, thirdPartyWeekly}},
+		{name: "reset in the past", report: report(at(-time.Minute), at(48*time.Hour)), model: "gemini-3-pro", want: []Window{geminiWeekly}},
 		{name: "reset too far away", report: report(at(time.Hour), at(30*24*time.Hour)), model: "gpt-6"},
 		{name: "no matching group", report: `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[]}]}}}`, model: "gpt-6", wantErr: true},
 		{name: "no groups", report: `{}`, wantErr: true},
@@ -184,12 +186,8 @@ func TestParseGoogle(t *testing.T) {
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("ParseGoogle() error = %v, wantErr %v", err, tc.wantErr)
 			}
-			var windows []string
-			for _, w := range got {
-				windows = append(windows, fmt.Sprintf("%s=%.0f", w.Name, w.UsedPercent))
-			}
-			if strings.Join(windows, ",") != strings.Join(tc.want, ",") {
-				t.Errorf("windows = %v, want %v", windows, tc.want)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("ParseGoogle() = %v, want %v", got, tc.want)
 			}
 		})
 	}
