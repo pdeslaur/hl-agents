@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -240,20 +241,64 @@ func TestManagerPrepareInUse(t *testing.T) {
 	defer cleanup()
 }
 
+// newEmptyManager returns a manager with an empty Root and no repository to clone, so a test that gets past
+// validation fails without contacting github.com.
+func newEmptyManager(t *testing.T) *Manager {
+	t.Helper()
+	return &Manager{Root: t.TempDir(), BaseURL: "file://" + t.TempDir()}
+}
+
+func checkRefused(t *testing.T, mgr *Manager, err error, want string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+	entries, err := os.ReadDir(mgr.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("Root holds %v, want it empty", entries)
+	}
+}
+
 func TestManagerPrepareRejectsInvalidNames(t *testing.T) {
-	mgr := &Manager{Root: t.TempDir()}
-	for _, tc := range []struct{ agent, label string }{
-		{"", "run-1"},
-		{"_repos", "run-1"},
-		{"..", "run-1"},
-		{"a/b", "run-1"},
-		{"claude", ""},
-		{"claude", ".."},
-		{"claude", "a b"},
+	for _, tc := range []struct{ agent, label, want string }{
+		{"", "run-1", "invalid worktree agent"},
+		{"_repos", "run-1", "invalid worktree agent"},
+		{".", "run-1", "invalid worktree agent"},
+		{"..", "run-1", "invalid worktree agent"},
+		{"a/b", "run-1", "invalid worktree agent"},
+		{`a\b`, "run-1", "invalid worktree agent"},
+		{"claude", "", "invalid worktree label"},
+		{"claude", ".", "invalid worktree label"},
+		{"claude", "..", "invalid worktree label"},
+		{"claude", "a b", "invalid worktree label"},
+		{"claude", `a\b`, "invalid worktree label"},
 	} {
-		if _, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", tc.agent, tc.label, ""); err == nil {
-			t.Errorf("Prepare(agent %q, label %q) succeeded, want error", tc.agent, tc.label)
-		}
+		t.Run(fmt.Sprintf("agent %q, label %q", tc.agent, tc.label), func(t *testing.T) {
+			mgr := newEmptyManager(t)
+			_, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", tc.agent, tc.label, "")
+			checkRefused(t, mgr, err, tc.want)
+		})
+	}
+}
+
+func TestManagerPrepareRejectsInvalidRepo(t *testing.T) {
+	for _, repo := range []string{
+		"",
+		"noslash",
+		"/demo",
+		"pdeslaur/",
+		"a/b/c",
+		"../demo",
+		"pdeslaur/..",
+	} {
+		t.Run(fmt.Sprintf("%q", repo), func(t *testing.T) {
+			mgr := newEmptyManager(t)
+			_, _, err := mgr.Prepare(context.Background(), repo, "claude", "run-1", "")
+			checkRefused(t, mgr, err, "invalid repo")
+		})
 	}
 }
 
@@ -531,7 +576,6 @@ func TestManagerPrepareBranchRejectsInvalidBranch(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	mgr := &Manager{Root: t.TempDir()}
 	for _, branch := range []string{
 		"",
 		"-",
@@ -547,8 +591,10 @@ func TestManagerPrepareBranchRejectsInvalidBranch(t *testing.T) {
 		".hidden",
 		"a.lock",
 	} {
-		if _, _, err := mgr.PrepareBranch(context.Background(), "pdeslaur/demo", "pr-fixer", "pr-1", branch, ""); err == nil {
-			t.Errorf("PrepareBranch(branch %q) succeeded, want error", branch)
-		}
+		t.Run(fmt.Sprintf("%q", branch), func(t *testing.T) {
+			mgr := newEmptyManager(t)
+			_, _, err := mgr.PrepareBranch(context.Background(), "pdeslaur/demo", "pr-fixer", "pr-1", branch, "")
+			checkRefused(t, mgr, err, "invalid branch name")
+		})
 	}
 }
