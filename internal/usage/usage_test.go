@@ -193,15 +193,14 @@ func TestParseGoogle(t *testing.T) {
 		{name: "no groups", report: `{}`, wantErr: true},
 		{name: "empty report", report: ``, model: "gemini-3-pro", wantErr: true},
 		{name: "invalid JSON", report: `{`, model: "gemini-3-pro", wantErr: true},
-		{name: "too large", report: strings.Repeat(" ", maxReportSize+1) + ok, model: "gemini-3-pro", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ParseGoogle([]byte(tc.report), tc.model, now)
+			got, err := parseGoogle([]byte(tc.report), tc.model, now)
 			if (err != nil) != tc.wantErr {
-				t.Fatalf("ParseGoogle() error = %v, wantErr %v", err, tc.wantErr)
+				t.Fatalf("parseGoogle() error = %v, wantErr %v", err, tc.wantErr)
 			}
 			if !slices.Equal(got, tc.want) {
-				t.Errorf("ParseGoogle() = %v, want %v", got, tc.want)
+				t.Errorf("parseGoogle() = %v, want %v", got, tc.want)
 			}
 		})
 	}
