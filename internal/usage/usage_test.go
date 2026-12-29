@@ -145,9 +145,18 @@ func TestParseGoogle(t *testing.T) {
 			{"id":"3p-weekly","window":"weekly","remaining_fraction":0.4,"reset_time":%q},
 			{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}`,
 		at(72*time.Hour), at(time.Hour), at(48*time.Hour))
+	withBucket := func(bucket string) string {
+		return fmt.Sprintf(`{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[
+			%s,
+			{"window":"weekly","remaining_fraction":0.9,"reset_time":%q}]}]}}}`,
+			bucket, at(72*time.Hour))
+	}
+	reset := at(time.Hour)
 	geminiWeekly := Window{Name: "Gemini Models weekly", Length: 7 * 24 * time.Hour, UsedPercent: 10, ResetsAt: now.Add(72 * time.Hour)}
 	geminiFiveHour := Window{Name: "Gemini Models 5-hour", Length: 5 * time.Hour, UsedPercent: 75, ResetsAt: now.Add(time.Hour)}
 	thirdPartyWeekly := Window{Name: "Claude and GPT models weekly", Length: 7 * 24 * time.Hour, UsedPercent: 60, ResetsAt: now.Add(48 * time.Hour)}
+	geminiFull, geminiUnused := geminiFiveHour, geminiFiveHour
+	geminiFull.UsedPercent, geminiUnused.UsedPercent = 100, 0
 	geminiWant := []Window{geminiWeekly, geminiFiveHour}
 	thirdPartyWant := []Window{thirdPartyWeekly}
 
@@ -175,6 +184,11 @@ func TestParseGoogle(t *testing.T) {
 		{name: "no model", report: ok, want: []Window{geminiWeekly, geminiFiveHour, thirdPartyWeekly}},
 		{name: "reset in the past", report: report(at(-time.Minute), at(48*time.Hour)), model: "gemini-3-pro", want: []Window{geminiWeekly}},
 		{name: "reset too far away", report: report(at(time.Hour), at(30*24*time.Hour)), model: "gpt-6"},
+		{name: "missing remaining fraction", report: withBucket(fmt.Sprintf(`{"window":"5h","reset_time":%q}`, reset)), model: "gemini-3-pro", want: []Window{geminiWeekly}},
+		{name: "unknown window", report: withBucket(fmt.Sprintf(`{"window":"daily","remaining_fraction":0.25,"reset_time":%q}`, reset)), model: "gemini-3-pro", want: []Window{geminiWeekly}},
+		{name: "unreadable reset time", report: withBucket(`{"window":"5h","remaining_fraction":0.25,"reset_time":"tomorrow"}`), model: "gemini-3-pro", want: []Window{geminiWeekly}},
+		{name: "remaining fraction below 0", report: withBucket(fmt.Sprintf(`{"window":"5h","remaining_fraction":-0.5,"reset_time":%q}`, reset)), model: "gemini-3-pro", want: []Window{geminiFull, geminiWeekly}},
+		{name: "remaining fraction above 1", report: withBucket(fmt.Sprintf(`{"window":"5h","remaining_fraction":1.5,"reset_time":%q}`, reset)), model: "gemini-3-pro", want: []Window{geminiUnused, geminiWeekly}},
 		{name: "no matching group", report: `{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[]}]}}}`, model: "gpt-6", wantErr: true},
 		{name: "no groups", report: `{}`, wantErr: true},
 		{name: "empty report", report: ``, model: "gemini-3-pro", wantErr: true},
