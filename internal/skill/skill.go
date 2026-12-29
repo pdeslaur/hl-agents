@@ -7,10 +7,11 @@ package skill
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -37,7 +38,7 @@ func checkName(name string) error {
 // Check rejects skills with a name that isn't plain, without SKILL.md, or larger than maxSize.
 func Check(skills Skills) error {
 	var errs []error
-	for _, name := range sortedKeys(skills) {
+	for _, name := range slices.Sorted(maps.Keys(skills)) {
 		files := skills[name]
 		if err := checkName(name); err != nil {
 			errs = append(errs, fmt.Errorf("skill %w", err))
@@ -47,7 +48,7 @@ func Check(skills Skills) error {
 			errs = append(errs, fmt.Errorf("skill %q has no %s", name, fileName))
 		}
 		size := 0
-		for _, file := range sortedKeys(files) {
+		for _, file := range slices.Sorted(maps.Keys(files)) {
 			if err := checkName(file); err != nil {
 				errs = append(errs, fmt.Errorf("skill %q: file %w", name, err))
 			}
@@ -87,16 +88,4 @@ func Write(root, prefix string, skills Skills) (string, error) {
 		}
 	}
 	return dir, nil
-}
-
-// Names returns the names of skills, sorted.
-func Names(skills Skills) []string { return sortedKeys(skills) }
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
