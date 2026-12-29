@@ -2,8 +2,6 @@ package dispatcher
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,13 +9,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
-	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
-const issueKey = "example/app #42"
+const repoKey = "example/app"
 
 // closerFixture is a restartFixture whose runs share a session, next to one that hl-agentd didn't open.
 type closerFixture struct {
@@ -61,13 +57,6 @@ func (f *closerFixture) finishedRun() {
 	f.checkWindows("window:overview")
 }
 
-func (f *closerFixture) closeItem(item githubtest.Issue) {
-	item.State, item.ClosedAt = "closed", time.Now()
-	f.gh.AddIssue(item)
-}
-
-func (f *closerFixture) closeIssue() { f.closeItem(githubtest.Issue{Number: qIssue}) }
-
 func (f *closerFixture) checkAfter(d time.Duration, open bool) {
 	f.t.Helper()
 	time.Sleep(d)
@@ -89,190 +78,97 @@ func (f *closerFixture) checkRunCount(want int) {
 	}
 }
 
-func TestSessionClosesAfterItsWork(t *testing.T) {
-	for _, tt := range []struct {
-		name, key string
-		item      githubtest.Issue
-	}{
-		{"issue", issueKey, githubtest.Issue{Number: qIssue}},
-		{"closed pull request", "example/app PR #156", githubtest.Issue{Number: 156, IsPullRequest: true}},
-		{"merged pull request", "example/app PR #156", githubtest.Issue{Number: 156, IsPullRequest: true, MergedAt: time.Now()}},
+func TestSessionClosesAfterItsLastTab(t *testing.T) {
+	for _, tt := range []struct{ name, key string }{
+		{"repository", repoKey},
+		{"issue from before the update", "example/app #42"},
+		{"pull request from before the update", "example/app PR #156"},
+		{"audits from before the update", "example/app audits"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newCloserFixture(t, tt.key)
-				f.gh.AddIssue(tt.item)
-				f.finishedRun()
-				f.checkAfter(2*time.Hour, true)
-				f.closeItem(tt.item)
-				f.checkAfter(59*time.Minute, true)
+				f.finishedRun() // its tab closed a minute ago
+				asked := len(f.gh.Requests())
+				f.checkAfter(58*time.Minute, true)
 				f.checkRunCount(1)
-				f.checkAfter(closeGroupsInterval+time.Minute, false)
+				f.checkAfter(closeGroupsInterval+2*time.Minute, false)
 				f.checkRunCount(0)
+				if got := f.gh.Requests()[asked:]; len(got) != 0 {
+					t.Errorf("requests to GitHub = %+v, want none", got)
+				}
 			})
 		})
 	}
 }
 
-func TestRepositorySessionClosesAfterLastRun(t *testing.T) {
+func TestSecondRunKeepsSessionOpen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, "example/app")
+		f := newCloserFixture(t, repoKey)
 		f.finishedRun()
 		f.checkAfter(30*time.Minute, true)
 		f.run(f.ctx, f.s, qIssue)
 		f.host.ended["block:2"] <- 0
-		f.checkAfter(59*time.Minute, true)
+		f.checkAfter(69*time.Minute, true) // keepOpen is 10m
 		f.checkAfter(closeGroupsInterval+time.Minute, false)
 	})
 }
 
-func TestInterruptedAuditCountsFromItsStart(t *testing.T) {
+func TestInterruptedRunCountsFromItsCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, "example/app audits")
+		f := newCloserFixture(t, repoKey)
 		f.restart()
 		f.startRun()
 		f.checkAfter(30*time.Minute, true)
 		f.host.restartRex()
 		f.restart()
-		f.checkAfter(29*time.Minute, true)
-		f.checkAfter(closeGroupsInterval+time.Minute, false)
-	})
-}
-
-func TestSessionClosesAfterRestart(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		// down is how long hl-agentd is down once the issue is closed.
-		down, left time.Duration
-	}{
-		{"within the hour", 30 * time.Minute, 29 * time.Minute},
-		{"after the hour", 2 * time.Hour, 0},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				f := newCloserFixture(t, issueKey)
-				var stop func()
-				f.s, f.ctx, stop = f.start()
-				f.startRun()
-				f.exit(1, 0)
-				time.Sleep(11 * time.Minute)
-				f.closeIssue()
-				stop()
-				f.checkAfter(tt.down, true)
-				f.restart()
-				f.checkAfter(tt.left, true)
-				f.checkAfter(closeGroupsInterval+time.Minute, false)
-			})
-		})
-	}
-}
-
-func TestReopenedIssueKeepsSession(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
-		f.finishedRun()
-		f.closeIssue()
-		f.checkAfter(50*time.Minute, true)
-		f.gh.AddIssue(githubtest.Issue{Number: qIssue})
-		f.checkAfter(3*time.Hour, true)
-		f.closeIssue()
+		f.checkWindows("window:overview")
 		f.checkAfter(59*time.Minute, true)
 		f.checkAfter(closeGroupsInterval+time.Minute, false)
 	})
 }
 
+func TestSessionClosesAnHourAfterRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newCloserFixture(t, repoKey)
+		f.finishedRun()
+		f.checkAfter(30*time.Minute, true)
+		f.restart()
+		f.checkAfter(59*time.Minute, true)
+		f.checkRunCount(1)
+		f.checkAfter(closeGroupsInterval+time.Minute, false)
+		f.checkRunCount(0)
+	})
+}
+
 func TestSessionWithOpenTabStaysOpen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
+		f := newCloserFixture(t, repoKey)
 		f.change = func(a *fleet.Agent) { a.TTL, a.KeepOpen = "5h", "2h" }
 		f.restart()
 		f.startRun()
-		f.closeIssue()
 		f.checkAfter(3*time.Hour, true)
 		f.restart() // picks the run up
 		f.checkAfter(time.Hour, true)
 		f.exit(1, 0)
 		f.checkAfter(110*time.Minute, true)
 		f.checkWindows("window:1", "window:overview")
-		f.checkAfter(10*time.Minute+closeGroupsInterval, false)
-	})
-}
-
-func TestSessionStaysOpenWhenGitHubFails(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
-		f.finishedRun()
-		f.closeIssue()
-		f.gh.Fail(githubtest.Failure{Method: http.MethodGet, Path: qIssuePath, Times: 36}) // 3h of checks
-		f.checkAfter(170*time.Minute, true)
-		if n := strings.Count(f.log.String(), "can't close session"); n != 1 {
-			t.Errorf("failure logged %d times, want once: %s", n, f.log.String())
-		}
-		f.checkAfter(20*time.Minute, false)
-	})
-}
-
-func (f *closerFixture) addRun(agent string) {
-	f.s.updateGroup(f.ctx, f.group.Key, func(g *GroupRuns) {
-		g.setRun(RunRecord{Agent: agent, Status: "succeeded", ContainerName: agent, StartedAt: time.Now()})
-	})
-}
-
-type denyMinter struct{ denied string }
-
-func (m denyMinter) Token(ctx context.Context, req githubauth.TokenRequest) (string, error) {
-	if req.Identity == m.denied {
-		return "", errors.New("octo-sts 403")
-	}
-	return identMinter{}.Token(ctx, req)
-}
-
-func TestClosingUsesAnyAgentOfTheGroup(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
-		f.setUp = func(s *Server) {
-			reviewer := testAgent()
-			reviewer.STSIdentity = "reviewer"
-			s.Config.Agents["reviewer"] = reviewer
-			s.GitHubAuth = denyMinter{"reviewer"}
-		}
-		f.finishedRun()
-		f.addRun("reviewer")
-		f.addRun("removed")
-		f.closeIssue()
-		f.checkAfter(66*time.Minute, false)
-		for _, r := range questionRequests(f.gh) {
-			if r.Token != "tok-agents-for-claude" {
-				t.Errorf("read the issue with token %q, want tok-agents-for-claude", r.Token)
-			}
-		}
-	})
-}
-
-func TestSessionStaysOpenWithoutConfiguredAgent(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
-		f.finishedRun()
-		f.s.UpdateAgents(f.ctx, nil)
-		f.closeIssue()
-		f.checkAfter(3*time.Hour, true)
+		f.checkAfter(69*time.Minute, true) // the tab closed after 10m
+		f.checkWindows("window:overview")
+		f.checkAfter(closeGroupsInterval+time.Minute, false)
 	})
 }
 
 func TestSessionClosedByPersonStaysClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
+		f := newCloserFixture(t, repoKey)
 		f.finishedRun()
 		f.host.set(func() {
 			delete(f.host.sessions, "session:1")
 			delete(f.host.windows, "window:overview")
 		})
-		asked := len(questionRequests(f.gh))
 		f.checkAfter(2*time.Hour, false)
 		f.host.check(t, 1, 0)
-		if got := len(questionRequests(f.gh)); got != asked {
-			t.Errorf("%d requests about a group whose session is closed, want none", got-asked)
-		}
 		f.checkRunCount(1)
 
 		f.run(f.ctx, f.s, qIssue)
@@ -283,9 +179,8 @@ func TestSessionClosedByPersonStaysClosed(t *testing.T) {
 
 func TestSessionStaysOpenWhenSavedRunCannotBeRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
+		f := newCloserFixture(t, repoKey)
 		f.finishedRun()
-		f.closeIssue()
 		file := filepath.Join(f.stateDir(), "runs", "hl-agents-claude-issue-42.json")
 		if err := os.WriteFile(file, []byte("oops"), 0o600); err != nil {
 			t.Fatal(err)
@@ -297,12 +192,14 @@ func TestSessionStaysOpenWhenSavedRunCannotBeRead(t *testing.T) {
 
 func TestClosingSessionFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
+		f := newCloserFixture(t, repoKey)
 		f.finishedRun()
-		f.closeIssue()
 		f.host.set(func() { f.host.failKill = true })
 		f.checkAfter(2*time.Hour, true)
 		f.checkRunCount(1)
+		if n := strings.Count(f.log.String(), "can't close idle shared session"); n != 1 {
+			t.Errorf("failure logged %d times, want once: %s", n, f.log.String())
+		}
 		f.host.set(func() { f.host.failKill = false })
 		f.checkAfter(closeGroupsInterval, false)
 		f.checkRunCount(0)
@@ -311,7 +208,7 @@ func TestClosingSessionFails(t *testing.T) {
 
 func TestRunThatStartsWhileSessionClosesStaysListed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, issueKey)
+		f := newCloserFixture(t, repoKey)
 		f.setUp = func(s *Server) {
 			closeGroup := s.CloseGroup
 			s.CloseGroup = func(ctx context.Context, key string, idle func() bool) (bool, error) {
@@ -321,9 +218,8 @@ func TestRunThatStartsWhileSessionClosesStaysListed(t *testing.T) {
 			}
 		}
 		f.finishedRun()
-		f.closeIssue()
 		f.checkAfter(66*time.Minute, false)
 		f.host.check(t, 2, 1)
-		checkGroupRun(t, groupRuns(t, f.s, issueKey), "running", "")
+		checkGroupRun(t, groupRuns(t, f.s, repoKey), "running", "")
 	})
 }

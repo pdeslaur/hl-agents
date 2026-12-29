@@ -10,8 +10,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -170,6 +168,8 @@ type Server struct {
 	savedRuns map[string]*savedRun
 	// heldRuns holds the container names of interrupted runs still to clean up. No other run can take their label.
 	heldRuns map[string]bool
+	// groupTabClosed has when a run's tab last closed in each group, by key. A restart forgets it.
+	groupTabClosed map[string]time.Time
 
 	triggers triggers
 	// restoreHooks, when set, replaces hooksFrom.
@@ -181,6 +181,8 @@ type Server struct {
 	groupsMu sync.Mutex
 	// closeWarned has the keys of the groups whose last check failed, to log it once. Only closeGroups uses it.
 	closeWarned map[string]bool
+	// closerStarted is when StartGroupCloser was called. Groups that aren't in groupTabClosed count from it.
+	closerStarted time.Time
 }
 
 // StartScheduler starts the agents with a schedule at their intervals. RunQueue starts those with a reconciler.
@@ -420,18 +422,6 @@ func issueNumber(item *reconcile.WorkItem) int {
 		return 0
 	}
 	return item.Issue.Number
-}
-
-// groupItem parses the key of a group. Both numbers are zero unless it's for one issue or pull request, as in state
-// that an older hl-agentd saved.
-func groupItem(key string) (repo string, issue, pullRequest int) {
-	repo, item, _ := strings.Cut(key, " ")
-	if n, ok := strings.CutPrefix(item, "#"); ok {
-		issue, _ = strconv.Atoi(n)
-	} else if n, ok := strings.CutPrefix(item, "PR #"); ok {
-		pullRequest, _ = strconv.Atoi(n)
-	}
-	return repo, issue, pullRequest
 }
 
 var (

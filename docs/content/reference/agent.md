@@ -146,9 +146,9 @@ By default, a run's tab [closes]({{< relref "/learn/how-a-run-works#closing-fini
 
 ### When a shared session closes
 
-**A shared session closes an hour after its last run ended**, with its Overview. It can take a few minutes longer.
+**A shared session closes an hour after its last run's tab [closed](#when-a-tab-closes)**, with its Overview. It can take a few minutes longer. If `hl-agentd` restarts, the hour starts again.
 
-The session stays open while it has a run in progress or a tab that waits for `keepOpen`. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept.
+The session stays open while it has a run in progress or a tab that waits for `keepOpen`. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept. This happens even if the issues that the runs worked on are still open.
 
 **If you close the session yourself, it stays closed until the next run.** If you only closed the Overview, the session closes with its last run's tab. A run with a session to itself takes the session with it.
 

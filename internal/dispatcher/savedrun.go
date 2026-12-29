@@ -363,6 +363,12 @@ func (s *Server) forgetRun(ctx context.Context, run *savedRun) {
 	defer s.mu.Unlock()
 	delete(s.savedRuns, run.ContainerName)
 	delete(s.heldRuns, run.ContainerName)
+	if run.Group != "" {
+		if s.groupTabClosed == nil {
+			s.groupTabClosed = map[string]time.Time{}
+		}
+		s.groupTabClosed[run.Group] = s.clock()
+	}
 }
 
 func (s *Server) removeEnvFiles(run *savedRun) error {

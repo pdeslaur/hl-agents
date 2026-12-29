@@ -45,7 +45,7 @@ Each run has a tab in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex)
 
 ### Closing finished sessions
 
-**A tab closes 2 minutes after its agent finishes, by default.** The tab's output goes with it. [When a tab closes]({{< relref "/reference/agent#when-a-tab-closes" >}}) says what counts as finished and how to keep it open. A shared session [closes]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) an hour after its last run ended.
+**A tab closes 2 minutes after its agent finishes, by default.** The tab's output goes with it. [When a tab closes]({{< relref "/reference/agent#when-a-tab-closes" >}}) says what counts as finished and how to keep it open. A shared session [closes]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) an hour after its last run's tab did.
 
 ## Restarts
 

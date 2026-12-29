@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/chainguard-dev/clog"
 	gogithub "github.com/google/go-github/v94/github"
@@ -22,8 +21,6 @@ type Issue struct {
 	Labels  []string
 	// IsPullRequest is whether it's a pull request, which GetIssue also returns.
 	IsPullRequest bool
-	// ClosedAt is zero while the issue is open.
-	ClosedAt time.Time
 	// SubIssues counts all sub-issues, and CompletedSubIssues the closed ones.
 	SubIssues          int
 	CompletedSubIssues int
@@ -37,14 +34,13 @@ func newIssue(i *gogithub.Issue) Issue {
 		labels = append(labels, l.GetName())
 	}
 	return Issue{
-		Number:   i.GetNumber(),
-		State:    i.GetState(),
-		Title:    i.GetTitle(),
-		Body:     i.GetBody(),
-		HTMLURL:  i.GetHTMLURL(),
-		Author:   i.GetUser().GetLogin(),
-		Labels:   labels,
-		ClosedAt: i.GetClosedAt().Time,
+		Number:  i.GetNumber(),
+		State:   i.GetState(),
+		Title:   i.GetTitle(),
+		Body:    i.GetBody(),
+		HTMLURL: i.GetHTMLURL(),
+		Author:  i.GetUser().GetLogin(),
+		Labels:  labels,
 
 		IsPullRequest: i.IsPullRequest(),
 
