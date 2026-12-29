@@ -102,14 +102,15 @@ func (f *fixture) setAgents(agents map[string]fleet.Agent) {
 	})
 }
 
-// checkStarted checks the work that started since the last check. The order of different agents doesn't matter.
+// checkStarted checks the work that started since the last check. The order of different agents or
+// repositories doesn't matter.
 func (f *fixture) checkStarted(want ...string) {
 	f.t.Helper()
 	synctest.Wait()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	agent := func(s string) string { name, _, _ := strings.Cut(s, " "); return name }
-	slices.SortStableFunc(f.started, func(a, b string) int { return strings.Compare(agent(a), agent(b)) })
+	agentAndRepo := func(s string) string { return s[:strings.LastIndex(s, "/")] }
+	slices.SortStableFunc(f.started, func(a, b string) int { return strings.Compare(agentAndRepo(a), agentAndRepo(b)) })
 	if !slices.Equal(f.started, want) {
 		f.t.Errorf("started work = %q, want %q", f.started, want)
 	}
@@ -226,7 +227,7 @@ func TestFailingRepositoryDoesNotStopOthers(t *testing.T) {
 
 		broken.AddIssue(githubtest.Issue{Number: 3, Labels: []string{"agent"}})
 		time.Sleep(interval)
-		f.checkStarted("fixer example/broken/issue-3", "fixer example/app/issue-7")
+		f.checkStarted("fixer example/app/issue-7", "fixer example/broken/issue-3")
 	})
 }
 
