@@ -13,6 +13,10 @@
 /cmd/hl-agents-proxy/ @pdeslaur
 /internal/proxy/ @pdeslaur
 
+# The webhook receiver, which faces the internet.
+/cmd/github-events/ @pdeslaur
+/internal/githubevents/ @pdeslaur
+
 # GitHub tokens, text and files from agents, and the microVM's boundary.
 /internal/githubauth/ @pdeslaur
 /internal/untrusted/ @pdeslaur
