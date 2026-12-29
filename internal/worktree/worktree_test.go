@@ -167,6 +167,161 @@ func TestManagerPrepareRejectsInvalidNames(t *testing.T) {
 	}
 }
 
+func checkFile(t *testing.T, path, want string) {
+	t.Helper()
+	if data, err := os.ReadFile(path); err != nil || string(data) != want {
+		t.Errorf("%s = %q, err = %v, want %q", path, data, err, want)
+	}
+}
+
+func checkInUse(t *testing.T, mgr *Manager, agent, label string) {
+	t.Helper()
+	if _, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", agent, label, ""); err == nil {
+		t.Error("Prepare on a worktree in use succeeded, want error")
+	}
+	if _, err := mgr.Reuse(agent, label); err == nil {
+		t.Error("Reuse on a worktree in use succeeded, want error")
+	}
+	if err := mgr.Remove(agent, label); err == nil {
+		t.Error("Remove on a worktree in use succeeded, want error")
+	}
+}
+
+func TestManagerReuseAndRelease(t *testing.T) {
+	mgr := newTestManager(t)
+
+	wtPath, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "claude", "run-1", "")
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	// The agent can leave a config that git can't read.
+	files := map[string]string{
+		filepath.Join(wtPath, "README.md"):      "changed\n",
+		filepath.Join(wtPath, ".git", "config"): "[broken\n",
+	}
+	for path, content := range files {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkFiles := func() {
+		t.Helper()
+		for path, content := range files {
+			checkFile(t, path, content)
+		}
+	}
+
+	mgr.Release(wtPath)
+	checkFiles()
+
+	got, err := mgr.Reuse("claude", "run-1")
+	if err != nil {
+		t.Fatalf("Reuse: %v", err)
+	}
+	if got != wtPath {
+		t.Errorf("Reuse = %s, want %s", got, wtPath)
+	}
+	checkFiles()
+	checkInUse(t, mgr, "claude", "run-1")
+	checkFiles()
+
+	mgr.Release(wtPath)
+	checkFiles()
+	if _, err := mgr.Reuse("claude", "run-1"); err != nil {
+		t.Errorf("Reuse after Release: %v", err)
+	}
+}
+
+func TestManagerReuseErrorsReleaseClaim(t *testing.T) {
+	mgr := newTestManager(t)
+	target := t.TempDir()
+	kept := filepath.Join(target, "kept.txt")
+	if err := os.WriteFile(kept, []byte("kept\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		label string
+		plant func(wtPath string) error
+	}{
+		{"missing", func(string) error { return nil }},
+		{"file", func(wtPath string) error { return os.WriteFile(wtPath, nil, 0o644) }},
+		{"symlink", func(wtPath string) error { return os.Symlink(target, wtPath) }},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			wtPath := filepath.Join(mgr.Root, "claude", tc.label)
+			if err := os.MkdirAll(filepath.Dir(wtPath), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.plant(wtPath); err != nil {
+				t.Fatal(err)
+			}
+
+			if got, err := mgr.Reuse("claude", tc.label); err == nil {
+				t.Errorf("Reuse = %s, want error", got)
+			}
+			if _, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "claude", tc.label, ""); err != nil {
+				t.Errorf("Prepare after failed Reuse: %v", err)
+			}
+			checkFile(t, kept, "kept\n")
+		})
+	}
+}
+
+func TestManagerRemove(t *testing.T) {
+	mgr := newTestManager(t)
+	ctx := context.Background()
+
+	wtPath, _, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", "")
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	readme := filepath.Join(wtPath, "README.md")
+	checkInUse(t, mgr, "claude", "run-1")
+	checkFile(t, readme, "hello\n")
+
+	mgr.Release(wtPath)
+	if err := mgr.Remove("claude", "run-1"); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+		t.Errorf("expected worktree %s to be removed, stat err = %v", wtPath, err)
+	}
+	if err := mgr.Remove("claude", "run-1"); err != nil {
+		t.Errorf("second Remove: %v", err)
+	}
+	if _, _, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", ""); err != nil {
+		t.Errorf("Prepare after Remove: %v", err)
+	}
+}
+
+func TestManagerReuseAndRemoveRejectInvalidNames(t *testing.T) {
+	mgr := newTestManager(t)
+	if _, _, err := mgr.Prepare(context.Background(), "pdeslaur/demo", "claude", "run-1", ""); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+
+	for _, tc := range []struct{ agent, label string }{
+		{"_repos", "pdeslaur"}, // holds the mirror of pdeslaur/demo
+		{"", "run-1"},
+		{"..", "run-1"},
+		{"a/b", "run-1"},
+		{"claude", ""},
+		{"claude", ".."},
+		{"claude", "a b"},
+	} {
+		if _, err := mgr.Reuse(tc.agent, tc.label); err == nil {
+			t.Errorf("Reuse(agent %q, label %q) succeeded, want error", tc.agent, tc.label)
+		}
+		if err := mgr.Remove(tc.agent, tc.label); err == nil {
+			t.Errorf("Remove(agent %q, label %q) succeeded, want error", tc.agent, tc.label)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(mgr.Root, "_repos", "pdeslaur", "demo.git", "HEAD")); err != nil {
+		t.Errorf("mirror was disturbed: %v", err)
+	}
+}
+
 func gitOutput(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
