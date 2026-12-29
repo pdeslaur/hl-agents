@@ -1,7 +1,13 @@
 package worktree
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +62,9 @@ func TestManagerPrepareAndCleanup(t *testing.T) {
 	if err != nil || !fi.IsDir() {
 		t.Fatalf("expected self-contained .git directory, stat=%v err=%v", fi, err)
 	}
+	if got, want := gitOutput(t, wtPath, "remote", "get-url", "origin"), mgr.BaseURL+"/pdeslaur/demo.git"; got != want {
+		t.Errorf("origin = %q, want %q", got, want)
+	}
 
 	if err := cleanup(); err != nil {
 		t.Fatalf("cleanup: %v", err)
@@ -63,6 +72,102 @@ func TestManagerPrepareAndCleanup(t *testing.T) {
 	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
 		t.Fatalf("expected worktree %s to be removed, stat err = %v", wtPath, err)
 	}
+}
+
+func TestManagerPrepareWithToken(t *testing.T) {
+	// Keep the developer's git settings, password prompts and proxy out of the test.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	t.Setenv("GIT_ASKPASS", "")
+	for _, name := range []string{"HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(name, "")
+	}
+
+	const token = "test-token"
+	creds := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+	mgr := newTestManager(t)
+	ctx := context.Background()
+	remoteRoot := strings.TrimPrefix(mgr.BaseURL, "file://")
+	origin := filepath.Join(remoteRoot, "pdeslaur", "demo.git")
+	// A plain file server can serve a repository only after this command, and again after each push.
+	gitOutput(t, origin, "update-server-info")
+
+	files := http.FileServer(http.Dir(remoteRoot))
+	srv := newLoopbackServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "basic "+creds {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
+	mgr.BaseURL = srv.URL + "/"
+
+	for _, bad := range []string{"", "wrong-token"} {
+		if _, _, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", bad); err == nil {
+			t.Fatalf("Prepare with token %q succeeded, want error", bad)
+		}
+	}
+
+	_, cleanup, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", token)
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if err := cleanup(); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+
+	seed := filepath.Join(t.TempDir(), "seed")
+	gitOutput(t, ".", "clone", origin, seed)
+	gitOutput(t, seed, "commit", "--allow-empty", "-m", "update")
+	gitOutput(t, seed, "push", "origin", "HEAD")
+	gitOutput(t, origin, "update-server-info")
+
+	wtPath, cleanup, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-1", token)
+	if err != nil {
+		t.Fatalf("second Prepare: %v", err)
+	}
+	defer cleanup()
+	if got, want := gitOutput(t, wtPath, "rev-parse", "HEAD"), gitOutput(t, seed, "rev-parse", "HEAD"); got != want {
+		t.Errorf("second HEAD = %s, want %s", got, want)
+	}
+	if got, want := gitOutput(t, wtPath, "remote", "get-url", "origin"), srv.URL+"/pdeslaur/demo.git"; got != want {
+		t.Errorf("origin = %q, want %q", got, want)
+	}
+
+	// Root holds both the mirror and the worktree.
+	err = filepath.WalkDir(mgr.Root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if bytes.Contains(data, []byte(token)) || bytes.Contains(data, []byte(creds)) {
+			t.Errorf("%s contains the token, want it kept off the disk", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newLoopbackServer listens again on the port it was given, because agent microVMs refuse connections to a
+// listener opened on port 0.
+func newLoopbackServer(t *testing.T, h http.Handler) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(h)
+	addr := srv.Listener.Addr().String()
+	if err := srv.Listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 func TestManagerPrepareSameLabelDifferentAgents(t *testing.T) {
