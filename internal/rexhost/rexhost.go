@@ -39,6 +39,9 @@ type Host struct {
 	Socket string
 	// RexBin is the local rex, found in PATH when empty.
 	RexBin string
+
+	// exec replaces rex.Client's default in tests.
+	exec func(ctx context.Context, name string, args ...string) ([]byte, int, error)
 }
 
 // StartInteractive asks hl-agentd to start or resume an interactive run, and returns its record.
@@ -125,7 +128,7 @@ func (h Host) forward(ctx context.Context) (sock string, closeForward func() err
 // Show brings the session to the front in this machine's Rex app. It returns ErrRemoteControlOff if the app
 // doesn't allow that.
 func (h Host) Show(ctx context.Context, sessionID string) error {
-	local, err := rex.Client{Bin: h.RexBin}.Apps(ctx)
+	local, err := rex.Client{Bin: h.RexBin, Exec: h.exec}.Apps(ctx)
 	if err != nil {
 		return err
 	}
@@ -163,4 +166,4 @@ func sameApp(local, remote []rex.App) (string, error) {
 	return "", errors.New("the Rex app on this machine isn't connected to the host")
 }
 
-func (h Host) server() rex.Client { return rex.Client{Bin: h.RexBin, Host: h.Rex} }
+func (h Host) server() rex.Client { return rex.Client{Bin: h.RexBin, Host: h.Rex, Exec: h.exec} }
