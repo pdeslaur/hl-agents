@@ -34,11 +34,19 @@ func TestCreateTightensExistingFolders(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	for _, dir := range []string{root, filepath.Join(root, "a")} {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := Create(root, NewRun(root, "a", "x", time.Now())); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	for _, dir := range []string{root, filepath.Join(root, "a")} {
-		st, _ := os.Stat(dir)
+		st, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if st.Mode().Perm() != 0o700 {
 			t.Errorf("%s mode = %o, want 700", dir, st.Mode().Perm())
 		}
@@ -152,6 +160,9 @@ func TestPruneDoesNotFollowSymlinks(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	secret := filepath.Join(outside, "sub", "keep.txt")
 	if err := os.WriteFile(secret, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -206,7 +217,10 @@ func TestPruneDoesNotFollowSymlinks(t *testing.T) {
 			t.Errorf("Prune deleted %s outside the root: %v", p, err)
 		}
 	}
-	st, _ := os.Stat(filepath.Join(outside, "sub"))
+	st, err := os.Stat(filepath.Join(outside, "sub"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if st.Mode().Perm() != 0o755 {
 		t.Errorf("Prune changed a mode outside the root: %o", st.Mode().Perm())
 	}
