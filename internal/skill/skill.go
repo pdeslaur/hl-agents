@@ -14,11 +14,11 @@ import (
 	"strings"
 )
 
-// FileName is the file every skill must have.
-const FileName = "SKILL.md"
+// fileName is the file every skill must have.
+const fileName = "SKILL.md"
 
-// MaxSize is the most text one skill may hold, all its files together.
-const MaxSize = 256 << 10
+// maxSize is the most text one skill may hold, all its files together.
+const maxSize = 256 << 10
 
 // Skills maps a skill's name to its files, by file name.
 type Skills map[string]map[string]string
@@ -26,35 +26,35 @@ type Skills map[string]map[string]string
 // plainName has no separator, colon or comma, so it is safe as one path element and in podman's -v syntax.
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
 
-// CheckName rejects a skill or file name that isn't a plain name.
-func CheckName(name string) error {
+// checkName rejects a skill or file name that isn't a plain name.
+func checkName(name string) error {
 	if !plainName.MatchString(name) || strings.Contains(name, "..") || len(name) > 255 {
 		return fmt.Errorf("%q is not a plain name: use letters, digits, '.', '_' and '-', not starting with '.' and without '..'", name)
 	}
 	return nil
 }
 
-// Check rejects skills with a name that isn't plain, without SKILL.md, or larger than MaxSize.
+// Check rejects skills with a name that isn't plain, without SKILL.md, or larger than maxSize.
 func Check(skills Skills) error {
 	var errs []error
 	for _, name := range sortedKeys(skills) {
 		files := skills[name]
-		if err := CheckName(name); err != nil {
+		if err := checkName(name); err != nil {
 			errs = append(errs, fmt.Errorf("skill %w", err))
 			continue
 		}
-		if _, ok := files[FileName]; !ok {
-			errs = append(errs, fmt.Errorf("skill %q has no %s", name, FileName))
+		if _, ok := files[fileName]; !ok {
+			errs = append(errs, fmt.Errorf("skill %q has no %s", name, fileName))
 		}
 		size := 0
 		for _, file := range sortedKeys(files) {
-			if err := CheckName(file); err != nil {
+			if err := checkName(file); err != nil {
 				errs = append(errs, fmt.Errorf("skill %q: file %w", name, err))
 			}
 			size += len(files[file])
 		}
-		if size > MaxSize {
-			errs = append(errs, fmt.Errorf("skill %q is %d bytes, more than the %d allowed", name, size, MaxSize))
+		if size > maxSize {
+			errs = append(errs, fmt.Errorf("skill %q is %d bytes, more than the %d allowed", name, size, maxSize))
 		}
 	}
 	return errors.Join(errs...)
