@@ -323,8 +323,8 @@ func TestRexKrunRunnerCloseSession(t *testing.T) {
 				}
 				return []byte(tt.ls), 0, tt.lsErr
 			}}
-			if err := r.CloseSession(t.Context(), "s"); (err != nil) != tt.wantErr {
-				t.Errorf("CloseSession = %v, want error %t", err, tt.wantErr)
+			if err := r.closeSession(t.Context(), "s"); (err != nil) != tt.wantErr {
+				t.Errorf("closeSession = %v, want error %t", err, tt.wantErr)
 			}
 		})
 	}

@@ -314,8 +314,8 @@ func (r *RexKrunRunner) Containers(ctx context.Context) ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
-// CloseSession closes a Rex session. One that's already gone isn't an error.
-func (r *RexKrunRunner) CloseSession(ctx context.Context, id string) error {
+// closeSession closes a Rex session. One that's already gone isn't an error.
+func (r *RexKrunRunner) closeSession(ctx context.Context, id string) error {
 	err := r.rex().Kill(ctx, id)
 	if err == nil {
 		return nil

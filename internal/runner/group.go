@@ -148,7 +148,7 @@ func (r *RexKrunRunner) closeOverview(ctx context.Context, sessionID string) {
 	// The run's own time may be up.
 	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 	defer cancel()
-	if err := r.CloseSession(closeCtx, sessionID); err != nil {
+	if err := r.closeSession(closeCtx, sessionID); err != nil {
 		clog.FromContext(ctx).Warn("close session without runs failed", "session", sessionID, "err", err)
 	}
 }
@@ -174,7 +174,7 @@ func (r *RexKrunRunner) readGroups() (map[string]groupSession, error) {
 // CloseTab closes a run's tab, and its session once that has no tabs left. One that's already gone isn't an error.
 func (r *RexKrunRunner) CloseTab(ctx context.Context, tab Tab) error {
 	if tab.WindowID == "" {
-		return r.CloseSession(ctx, tab.SessionID)
+		return r.closeSession(ctx, tab.SessionID)
 	}
 	// A run that joins the session now would lose its tab.
 	r.groups.Lock()
@@ -194,7 +194,7 @@ func (r *RexKrunRunner) CloseTab(ctx context.Context, tab Tab) error {
 		return errors.Join(closeErr, rexFailed("window ls", err))
 	}
 	if len(windows) == 0 {
-		return r.CloseSession(ctx, tab.SessionID)
+		return r.closeSession(ctx, tab.SessionID)
 	}
 	if slices.Contains(windows, tab.WindowID) {
 		return closeErr
@@ -249,7 +249,7 @@ func (r *RexKrunRunner) CloseGroup(ctx context.Context, key string, idle func() 
 	if !ok || !idle() {
 		return false, nil
 	}
-	if err := r.CloseSession(ctx, saved.SessionID); err != nil {
+	if err := r.closeSession(ctx, saved.SessionID); err != nil {
 		return false, err
 	}
 	delete(sessions, key)
