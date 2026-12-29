@@ -23,8 +23,8 @@ func TestCheck(t *testing.T) {
 		"colon":           {Skills{"a:b": {"SKILL.md": "x"}}, `"a:b" is not a plain name`},
 		"file with slash": {Skills{"issue": {"SKILL.md": "x", "../x": "y"}}, `skill "issue": file "../x" is not a plain name`},
 		"file dot":        {Skills{"issue": {"SKILL.md": "x", ".env": "y"}}, `file ".env" is not a plain name`},
-		"too large":       {Skills{"big": {"SKILL.md": strings.Repeat("x", MaxSize), "b.md": "y"}}, `skill "big" is 262145 bytes`},
-		"at the limit":    {Skills{"big": {"SKILL.md": strings.Repeat("x", MaxSize)}}, ""},
+		"too large":       {Skills{"big": {"SKILL.md": strings.Repeat("x", maxSize), "b.md": "y"}}, `skill "big" is 262145 bytes`},
+		"at the limit":    {Skills{"big": {"SKILL.md": strings.Repeat("x", maxSize)}}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := Check(tc.skills)
