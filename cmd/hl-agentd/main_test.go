@@ -128,8 +128,8 @@ func TestLoadConfigLogsOutdatedAgents(t *testing.T) {
 }
 
 func TestOverviewCommand(t *testing.T) {
-	got := overviewCommand("/srv/agents/bin", "/srv/agents/hl-agentd.sock")("example/app #118")
-	want := []string{"/srv/agents/bin/hl-agentctl", "-sock", "/srv/agents/hl-agentd.sock", "watch", "example/app #118"}
+	got := overviewCommand("/srv/agents/bin", "/srv/agents/hl-agentd.sock")("example/app")
+	want := []string{"/srv/agents/bin/hl-agentctl", "-sock", "/srv/agents/hl-agentd.sock", "watch", "example/app"}
 	if !slices.Equal(got, want) {
 		t.Errorf("command = %q, want %q", got, want)
 	}

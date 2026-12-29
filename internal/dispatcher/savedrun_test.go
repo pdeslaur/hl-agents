@@ -460,9 +460,9 @@ func TestCleanUpFindings(t *testing.T) {
 	})
 }
 
-// shareSession has every run of f be about one issue.
+// shareSession has every run of f join the session of its repository.
 func (f *restartFixture) shareSession() {
-	f.group = &runner.Group{Key: "example/app #7", Name: "app #7", Title: "Fix login", Tab: "claude"}
+	f.group = &runner.Group{Key: "example/app", Name: "app", Tab: "claude #7"}
 }
 
 func (f *restartFixture) checkWindows(want ...string) {
@@ -492,6 +492,31 @@ func TestRunJoinsSessionAfterRestart(t *testing.T) {
 		f.run(ctx, s, 8)
 		f.host.check(t, 1, 2)
 		f.checkWindows("window:1", "window:2")
+	})
+}
+
+func TestRunKeepsIssueSessionAfterUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const issueKey = "example/app #7"
+		f := newRestartFixture(t)
+		f.group = &runner.Group{Key: issueKey, Name: "app #7 Fix login", Tab: "claude"}
+		s, ctx, _ := f.start()
+		f.run(ctx, s, 7)
+		before := f.record(s)
+
+		f.shareSession()
+		s, ctx, _ = f.start()
+		if got := f.record(s); got != before {
+			t.Errorf("picked-up run = %+v, want %+v", got, before)
+		}
+		f.run(ctx, s, 8)
+		f.run(ctx, s, 9)
+		f.host.check(t, 2, 3)
+		checkGroupRun(t, groupRuns(t, s, issueKey), "running", "")
+		runs := groupRuns(t, s, "example/app").Runs
+		if len(runs) != 2 || runs[0].SessionID != runs[1].SessionID || runs[0].SessionID == before.SessionID {
+			t.Errorf("runs of the repository = %+v, want two in one session other than %s", runs, before.SessionID)
+		}
 	})
 }
 

@@ -50,12 +50,10 @@ type DispatchRequest struct {
 	// attemptKey counts the run against its work item's dailyAttempts.
 	attemptKey string
 	// group is the Rex session the run shares, nil when it gets its own.
-	group       *runner.Group
-	itemURL     string
-	work        string
-	pullRequest int
-	issue       int
-	hooks       reconcile.Hooks
+	group *runner.Group
+	work  string
+	issue int
+	hooks reconcile.Hooks
 	// branch is the remote branch to check out when checkoutExisting is set.
 	branch           string
 	checkoutExisting bool
@@ -386,14 +384,7 @@ func itemRequest(agentName string, agent fleet.Agent, item *reconcile.WorkItem) 
 	if err != nil {
 		return DispatchRequest{}, fmt.Errorf("render prompt for %q: %w", agentName, err)
 	}
-	var itemURL string
-	var pullRequest int
-	if item.Issue != nil {
-		itemURL = item.Issue.HTMLURL
-	}
-	if item.PR != nil {
-		itemURL, pullRequest = item.PR.HTMLURL, item.PR.Number
-	}
+	work := workName(item)
 	return DispatchRequest{
 		Agent:  agentName,
 		Repo:   item.Repo,
@@ -405,12 +396,9 @@ func itemRequest(agentName string, agent fleet.Agent, item *reconcile.WorkItem) 
 
 		attemptKey: attemptKey(agentName, item.Repo, item.Label),
 		issue:      issueNumber(item),
-		group:      sessionGroup(agentName, item),
+		group:      &runner.Group{Key: item.Repo, Name: path.Base(item.Repo), Tab: agentName + " " + work},
+		work:       work,
 		hooks:      item.Hooks,
-
-		itemURL:     itemURL,
-		work:        workName(item),
-		pullRequest: pullRequest,
 	}, nil
 }
 
@@ -434,33 +422,8 @@ func issueNumber(item *reconcile.WorkItem) int {
 	return item.Issue.Number
 }
 
-func sessionGroup(agentName string, item *reconcile.WorkItem) *runner.Group {
-	g := &runner.Group{Tab: agentName}
-	issue := issueNumber(item)
-	if item.Issue != nil {
-		g.Title = item.Issue.Title
-	}
-	var suffix string
-	if item.PR != nil {
-		g.Title = item.PR.Title
-		issue = reconcile.IssueOfBranch(item.PR.HeadRef)
-		g.TitleIsFallback = issue > 0
-		suffix = fmt.Sprintf(" PR #%d", item.PR.Number)
-	}
-	if issue > 0 {
-		suffix = fmt.Sprintf(" #%d", issue)
-	}
-	if item.Session != "" {
-		suffix = " " + item.Session
-	}
-	if suffix == "" {
-		return nil
-	}
-	g.Key, g.Name = item.Repo+suffix, path.Base(item.Repo)+suffix
-	return g
-}
-
-// groupItem parses a key that sessionGroup made. Both numbers are zero for audits.
+// groupItem parses the key of a group. Both numbers are zero unless it's for one issue or pull request, as in state
+// that an older hl-agentd saved.
 func groupItem(key string) (repo string, issue, pullRequest int) {
 	repo, item, _ := strings.Cut(key, " ")
 	if n, ok := strings.CutPrefix(item, "#"); ok {
@@ -659,7 +622,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		interactive: req.interactive,
 		resumes:     resumes,
 	}
-	s.startGroupRun(ctx, p, req.itemURL, req.pullRequest)
+	s.saveGroupRun(ctx, p)
 	return p, nil
 }
 
@@ -779,7 +742,6 @@ func (s *Server) follow(ctx context.Context, p *preparedRun, wait func(done <-ch
 	if s.pauses.clear(p.record.Agent) {
 		s.retryQueued()
 	}
-	defer s.findPullRequest(ctx, p)
 
 	if worked {
 		// Whatever its exit code or the tab being closed.

@@ -41,11 +41,11 @@ Each run executes in its own KVM **microVM**, with its own kernel. Rootless Podm
 
 ## Session
 
-Each run has a tab in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session**, where you can watch the agent or type into it. Runs for the same issue or pull request share a session, and its first tab, **Overview**, lists them. See [Session names]({{< relref "/reference/agent#session-names" >}}) to find a run's session.
+Each run has a tab in a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) **session**, where you can watch the agent or type into it. Runs that [reconcilers]({{< relref "/reconcilers/how-reconcilers-work" >}}) start in the same repository share a session, and its first tab, **Overview**, lists them. See [Session names]({{< relref "/reference/agent#session-names" >}}) to find a run's session.
 
 ### Closing finished sessions
 
-**A tab closes 2 minutes after its agent finishes, by default.** The tab's output goes with it. [When a tab closes]({{< relref "/reference/agent#when-a-tab-closes" >}}) says what counts as finished and how to keep it open. A shared session [closes]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) an hour after its work is over.
+**A tab closes 2 minutes after its agent finishes, by default.** The tab's output goes with it. [When a tab closes]({{< relref "/reference/agent#when-a-tab-closes" >}}) says what counts as finished and how to keep it open. A shared session [closes]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) an hour after its last run ended.
 
 ## Restarts
 

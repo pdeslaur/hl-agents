@@ -3,7 +3,7 @@ title: hl-agentctl
 weight: 6
 ---
 
-`hl-agentctl` is the command line for `hl-agentd`. Use it on the host to list agents and runs, watch the runs of an issue, and start runs.
+`hl-agentctl` is the command line for `hl-agentd`. Use it on the host to list agents and runs, watch the runs in a repository, and start runs.
 
 Run it as the fleet user, which owns the socket:
 
@@ -15,7 +15,7 @@ sudo -u agents /var/lib/hl-agents/bin/hl-agentctl agents
 |---|---|
 | [`agents`](#agents) | List the agents |
 | [`runs`](#runs) | List recent runs |
-| [`watch <issue>`](#watch) | Show the runs of one issue, and keep the list up to date |
+| [`watch <owner/name>`](#watch) | Show the runs in one repository, and keep the list up to date |
 | [`run <agent>`](#run) | Start a run |
 | [`reconcile <agent>`](#reconcile) | Look for work now, and start a run if there's some |
 
@@ -106,31 +106,27 @@ fix-login  claude  claude  -       example/app  succeeded  0     session:01a2913
 | `REPO` | The repository, or `-` |
 | `STATUS` | `running`, `succeeded` or `failed` |
 | `EXIT` | The exit code. It's `0` while the run is going. |
-| `SESSION` | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs for the same issue or pull request share. It's empty until the run's tab is open. |
+| `SESSION` | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs that reconcilers start in the same repository share. It's empty until the run's tab is open. |
 | `ERROR` | Why `hl-agentd` couldn't complete the run. It's empty when the agent itself exits with an error. |
 
 **The list has the last 100 runs, since `hl-agentd` started.** Restarting `hl-agentd` clears it, except for the runs it [picks up]({{< relref "/reference/agent#after-a-restart" >}}).
 
 ## `watch`
 
-Show the runs that reconcilers started for an issue and its pull request, oldest first. The list updates every 2 seconds, until you press Ctrl+C. It has no options.
+Show the runs that reconcilers started in a repository, oldest first. The list updates every 2 seconds, until you press Ctrl+C. It has no options.
 
 ```bash
-hl-agentctl watch "example/app #118"
+hl-agentctl watch example/app
 ```
 
 ```text
-example/app #118  Imports skip the last row
-https://github.com/example/app/issues/118
-Pull request  #156
+example/app
 
 AGENT     WORK     STARTED  TOOK   RESULT
 triage    #118     16:30    3m02s  succeeded
 worker    #118     16:44    3m27s  succeeded
 pr-fixer  PR #156  16:58    1m10s  running
 ```
-
-**Put the issue in quotes.** Without them, your shell reads `#` as the start of a comment. For a pull request that doesn't come from an issue's branch, use `"example/app PR #156"`, and for path audits, `"example/app audits"`.
 
 | Column | Value |
 |---|---|
@@ -140,11 +136,9 @@ pr-fixer  PR #156  16:58    1m10s  running
 | `TOOK` | How long the run took, or has taken so far. It's `-` when a restart interrupted the run. |
 | `RESULT` | `running`, `succeeded` or `failed`, with the reason |
 
-**A pull request shows up when the run that opened it ends.** `hl-agentd` looks it up by the issue's branch, with the agent's [`stsIdentity`]({{< relref "/reference/agent#agent" >}}). Without one, the pull request shows up when an agent works on it.
-
 **The list has the last 100 runs.** Over that, the oldest finished runs are dropped. A run in progress is always listed.
 
-**The list is kept when `hl-agentd` restarts.** A run that it can't [pick up]({{< relref "/reference/agent#after-a-restart" >}}) becomes `failed`. While `hl-agentd` is down, `watch` keeps the last list on screen and tries again. The list is deleted when `hl-agentd` [closes the session]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) of finished work.
+**The list is kept when `hl-agentd` restarts.** A run that it can't [pick up]({{< relref "/reference/agent#after-a-restart" >}}) becomes `failed`. While `hl-agentd` is down, `watch` keeps the last list on screen and tries again. The list is deleted when `hl-agentd` [closes the session]({{< relref "/reference/agent#when-a-shared-session-closes" >}}).
 
 **Runs that you start by hand aren't listed.** Use [`runs`](#runs) for those. For each run's transcript folder, see [`GET /groups/{key}`]({{< relref "/reference/http-api#get-groupskey" >}}).
 
@@ -204,7 +198,7 @@ hl-agentctl reconcile issues -async
 | Code | Meaning |
 |---|---|
 | `0` | `hl-agentd` accepted the request. For `reconcile`, that includes finding no work. |
-| `1` | The request failed, for example because the agent doesn't exist, it reached one of its `rateLimits`, every plan it can use is over its `usageLimit`, or `hl-agentd` isn't running. A missing agent name or issue, or a wrong option after the command also exits with `1`. |
+| `1` | The request failed, for example because the agent doesn't exist, it reached one of its `rateLimits`, every plan it can use is over its `usageLimit`, or `hl-agentd` isn't running. A missing agent name or repository, or a wrong option after the command also exits with `1`. |
 | `2` | The command is missing or unknown, or a global option is wrong |
 
 **A run that fails still exits with `0`.** Read `status` in the output.

@@ -62,7 +62,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: hl-agentctl [-sock PATH] <agents|runs|watch|run|reconcile>")
 	fmt.Fprintln(os.Stderr, "  agents")
 	fmt.Fprintln(os.Stderr, "  runs")
-	fmt.Fprintln(os.Stderr, "  watch \"owner/name #issue\"")
+	fmt.Fprintln(os.Stderr, "  watch <owner/name>")
 	fmt.Fprintln(os.Stderr, "  run <agent> [-repo owner/name] [-label name] [-async] [-- command...]")
 	fmt.Fprintln(os.Stderr, "  reconcile <agent> [-async]")
 }

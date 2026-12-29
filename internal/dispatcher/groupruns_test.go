@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -67,57 +68,60 @@ func newGroupServer(t *testing.T, stateDir string) (*Server, *githubtest.GitHub)
 	return s, gh
 }
 
-var issue118 = oneItem{Label: "issue-118", Issue: &reconcile.Issue{Number: 118, Title: "Fix login", HTMLURL: "https://github.com/example/app/issues/118"}}
+var issue118 = oneItem{Label: "issue-118", Issue: &reconcile.Issue{Number: 118, Title: "Fix login"}}
 
-func TestGroupRunsKeepsRunsOfIssueAndPullRequest(t *testing.T) {
-	const key = "example/app #118"
+func TestGroupRunsKeepsReconciledRunsOfRepository(t *testing.T) {
+	const key = "example/app"
 	dir := t.TempDir()
 	s, _ := newGroupServer(t, dir)
 	if g := groupRuns(t, s, key); g.Key != key || g.Runs == nil || len(g.Runs) != 0 {
 		t.Errorf("group before its first run = %+v, want an empty list", g)
 	}
 	reconcileItem(t, s, issue118)
+	reconcileItem(t, s, oneItem{Label: "issue-119", Issue: &reconcile.Issue{Number: 119}})
 	if _, err := s.Dispatch(t.Context(), DispatchRequest{Agent: "dev", Label: "issue-118"}); err != nil {
 		t.Fatal(err)
 	}
+	reconcileItem(t, s, oneItem{Label: "path-a", Work: "internal/runner"})
 	s.GitHubAuth = minterFunc(func() (string, error) { return "", errors.New("octo-sts 403") })
-	reconcileItem(t, s, oneItem{Label: "pr-156", PR: &reconcile.PullRequest{Number: 156, Title: "Retry", HeadRef: "agent/issue-118", HTMLURL: "https://github.com/example/app/pull/156"}})
+	reconcileItem(t, s, oneItem{Label: "pr-156", PR: &reconcile.PullRequest{Number: 156}})
 
 	s, _ = newGroupServer(t, dir)
-	g := groupRuns(t, s, key)
-	if g.Title != "Fix login" || g.URL != issue118.Issue.HTMLURL || g.PullRequest != 156 {
-		t.Errorf("group = %+v, want the issue's title and URL, and pull request 156", g)
+	runs := groupRuns(t, s, key).Runs
+	var labels []string
+	for _, r := range runs {
+		labels = append(labels, r.Label)
 	}
-	if len(g.Runs) != 2 {
-		t.Fatalf("runs = %+v, want those that a reconciler started", g.Runs)
+	if want := []string{"issue-118", "issue-119", "path-a", "pr-156"}; !slices.Equal(labels, want) {
+		t.Fatalf("runs = %q, want those that a reconciler started, %q", labels, want)
 	}
-	if r := g.Runs[0]; r.Label != "issue-118" || r.Status != "succeeded" || r.FinishedAt == nil {
-		t.Errorf("first run = %+v, want issue-118 succeeded", r)
+	if r := runs[0]; r.Status != "succeeded" || r.FinishedAt == nil {
+		t.Errorf("first run = %+v, want succeeded", r)
 	}
-	if r := g.Runs[1]; r.Label != "pr-156" || r.Status != "failed" || r.Error != "mint github token: octo-sts 403" {
-		t.Errorf("second run = %+v, want pr-156 failed with its reason", r)
+	if r := runs[3]; r.Status != "failed" || r.Error != "mint github token: octo-sts 403" {
+		t.Errorf("last run = %+v, want failed with its reason", r)
 	}
 }
 
 func TestGroupRunsNameTheirWork(t *testing.T) {
 	pr := &reconcile.PullRequest{Number: 156, HeadRef: "agent/issue-118"}
 	for _, tt := range []struct {
-		name, key string
-		item      oneItem
-		want      string
+		name string
+		item oneItem
+		want string
 	}{
-		{"issue", "example/app #118", issue118, "#118"},
-		{"pull request of an issue", "example/app #118", oneItem{Label: "pr-156", PR: pr}, "PR #156"},
-		{"review", "example/app #118", oneItem{Label: "pr-156-0a1b2c3", PR: pr}, "PR #156"},
-		{"path audit", "example/app audits", oneItem{Label: "path-a", Session: "audits", Work: "internal/runner"}, "internal/runner"},
-		{"control characters", "example/app audits", oneItem{Label: "path-a", Session: "audits", Work: "a\x1b[2J\u009b1m\n\u202eb"}, "a[2J1m b"},
+		{"issue", issue118, "#118"},
+		{"pull request of an issue", oneItem{Label: "pr-156", PR: pr}, "PR #156"},
+		{"review", oneItem{Label: "pr-156-0a1b2c3", PR: pr}, "PR #156"},
+		{"path audit", oneItem{Label: "path-a", Work: "internal/runner"}, "internal/runner"},
+		{"control characters", oneItem{Label: "path-a", Work: "a\x1b[2J\u009b1m\n\u202eb"}, "a[2J1m b"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			s, _ := newGroupServer(t, dir)
 			reconcileItem(t, s, tt.item)
 			s, _ = newGroupServer(t, dir)
-			g := groupRuns(t, s, tt.key)
+			g := groupRuns(t, s, "example/app")
 			checkGroupRun(t, g, "succeeded", "")
 			if got := g.Runs[0].Work; got != tt.want {
 				t.Errorf("work = %q, want %q", got, tt.want)
@@ -128,7 +132,7 @@ func TestGroupRunsNameTheirWork(t *testing.T) {
 
 func TestGroupRunsDropsOldestFinishedRuns(t *testing.T) {
 	s, _ := newGroupServer(t, t.TempDir())
-	const key = "example/app #118"
+	const key = "example/app"
 	s.updateGroup(t.Context(), key, func(g *GroupRuns) {
 		for i := range maxGroupRuns {
 			status := "succeeded"
@@ -152,44 +156,6 @@ func TestGroupRunsDropsOldestFinishedRuns(t *testing.T) {
 	}
 }
 
-func TestGroupRunsFindsPullRequest(t *testing.T) {
-	const pulls = "/repos/example/app/pulls"
-	pr := func(number int, branch, state string) githubtest.Issue {
-		return githubtest.Issue{Number: number, IsPullRequest: true, Branch: branch, State: state}
-	}
-	for _, tt := range []struct {
-		name string
-		prs  []githubtest.Issue
-		fail bool
-		want int
-	}{
-		{"newest of the issue's branch", []githubtest.Issue{
-			pr(150, "agent/issue-118", "closed"), pr(156, "agent/issue-118", "open"), pr(157, "agent/issue-119", "open"),
-		}, false, 156},
-		{"none", []githubtest.Issue{pr(157, "agent/issue-119", "open")}, false, 0},
-		{"failed lookup", []githubtest.Issue{pr(156, "agent/issue-118", "open")}, true, 0},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			s, gh := newGroupServer(t, t.TempDir())
-			for _, p := range tt.prs {
-				gh.AddIssue(p)
-			}
-			if tt.fail {
-				gh.Fail(githubtest.Failure{Method: http.MethodGet, Path: pulls, Times: 1})
-			}
-			reconcileItem(t, s, issue118)
-			g := groupRuns(t, s, "example/app #118")
-			if g.PullRequest != tt.want {
-				t.Errorf("pull request = %d, want %d", g.PullRequest, tt.want)
-			}
-			checkGroupRun(t, g, "succeeded", "")
-			if n := len(gh.Requests()); n != 1 {
-				t.Errorf("%d requests to GitHub, want 1", n)
-			}
-		})
-	}
-}
-
 func TestGroupRunsFailureDoesNotStopRun(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := newGroupServer(t, dir)
@@ -200,13 +166,13 @@ func TestGroupRunsFailureDoesNotStopRun(t *testing.T) {
 	if got := s.runs.list()[0]; got.Status != "succeeded" {
 		t.Errorf("record = %+v, want succeeded", got)
 	}
-	if w := getGroupRuns(t, s, "example/app #118"); w.Code != http.StatusInternalServerError {
+	if w := getGroupRuns(t, s, "example/app"); w.Code != http.StatusInternalServerError {
 		t.Errorf("GET group = %d, want 500", w.Code)
 	}
 }
 
 func TestGroupRunsAfterRestart(t *testing.T) {
-	const key = "example/app #7"
+	const key = "example/app"
 	for name, test := range map[string]func(*testing.T, *restartFixture, *Server){
 		"finished": func(t *testing.T, f *restartFixture, s *Server) {
 			f.exit(1, 0)
@@ -224,14 +190,9 @@ func TestGroupRunsAfterRestart(t *testing.T) {
 			if g.Runs[0].SessionID != "session:1" {
 				t.Errorf("session = %q, want session:1", g.Runs[0].SessionID)
 			}
-			f.gh.AddIssue(githubtest.Issue{Number: 9, IsPullRequest: true, Branch: "agent/issue-7"})
 			f.exit(1, 0)
 			waitEnded(t, s, "claude")
-			g = groupRuns(t, s, key)
-			checkGroupRun(t, g, "succeeded", "")
-			if g.PullRequest != 9 {
-				t.Errorf("pull request = %d, want 9", g.PullRequest)
-			}
+			checkGroupRun(t, groupRuns(t, s, key), "succeeded", "")
 		},
 		"interrupted": func(t *testing.T, f *restartFixture, s *Server) {
 			f.host.restartRex()

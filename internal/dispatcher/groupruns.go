@@ -11,33 +11,21 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/github"
-	"github.com/pdeslaur/hl-agents/internal/githubauth"
-	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 )
-
-// pullRequestTimeout bounds looking up the pull request of a run that ended.
-const pullRequestTimeout = 30 * time.Second
 
 // maxGroupRuns limits a group's list, except for runs in progress.
 const maxGroupRuns = 100
 
 const errInterrupted = "interrupted by a restart of hl-agentd"
 
-// GroupRuns is returned by GET /groups/{key}: the runs that reconcilers started for one issue and its pull request, or
-// another group that shares a session. Title is untrusted text.
+// GroupRuns is returned by GET /groups/{key}: the runs that reconcilers started in one repository.
 type GroupRuns struct {
-	Key   string `json:"key"`
-	Title string `json:"title,omitempty"`
-	URL   string `json:"url,omitempty"`
-	// PullRequest is zero while none is known.
-	PullRequest int `json:"pullRequest,omitempty"`
+	Key string `json:"key"`
 	// Runs are oldest first. Over maxGroupRuns, the oldest finished ones are dropped.
 	Runs []RunRecord `json:"runs"`
 }
@@ -116,49 +104,6 @@ func (s *Server) saveGroupRun(ctx context.Context, p *preparedRun) {
 	}
 	rec := s.runs.copyOf(p.record)
 	s.updateGroup(ctx, p.group.Key, func(g *GroupRuns) { g.setRun(rec) })
-}
-
-// startGroupRun is saveGroupRun for a new run, and also saves what its work item tells about the group.
-func (s *Server) startGroupRun(ctx context.Context, p *preparedRun, itemURL string, pullRequest int) {
-	if p.group == nil {
-		return
-	}
-	s.updateGroup(ctx, p.group.Key, func(g *GroupRuns) {
-		if g.Title == "" || !p.group.TitleIsFallback {
-			g.Title, g.URL = p.group.Title, itemURL
-		}
-		if pullRequest > 0 {
-			g.PullRequest = pullRequest
-		}
-		g.setRun(*p.record)
-	})
-}
-
-// findPullRequest saves the pull request of the issue that p worked on, which p may have opened.
-func (s *Server) findPullRequest(ctx context.Context, p *preparedRun) {
-	if s.Config.StateDir == "" || p.group == nil || p.issue <= 0 || p.agent.STSIdentity == "" || s.GitHubAuth == nil {
-		return
-	}
-	// The run's context can be done.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pullRequestTimeout)
-	defer cancel()
-	log := clog.FromContext(ctx)
-	// The run's own token may have expired, and isn't known after a restart.
-	token, err := s.GitHubAuth.Token(ctx, githubauth.TokenRequest{Agent: p.record.Agent, Repo: p.repo, Identity: p.agent.STSIdentity})
-	if err != nil {
-		log.Warn("find pull request of run failed", "agent", p.record.Agent, "label", p.label, "err", err)
-		return
-	}
-	prs, err := s.sharedTriggers().client.ListPullRequests(ctx, token, p.repo,
-		github.PullRequestQuery{State: "all", Branch: reconcile.IssueBranch(p.issue)})
-	if err != nil {
-		log.Warn("find pull request of run failed", "agent", p.record.Agent, "label", p.label, "err", err)
-		return
-	}
-	if len(prs) == 0 {
-		return
-	}
-	s.updateGroup(ctx, p.group.Key, func(g *GroupRuns) { g.PullRequest = prs[0].Number })
 }
 
 // interruptGroupRun records that a restart interrupted run, unless its result is known.

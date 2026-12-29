@@ -47,6 +47,11 @@ func (f *tabRex) open(s *tabSession, name string) (window, block string) {
 	return window, block
 }
 
+// badLabel reports whether Rex refuses to name a session or tab label.
+func badLabel(label string) bool {
+	return strings.ContainsFunc(label, unicode.IsControl) || utf8.RuneCountInString(label) > 128
+}
+
 func (f *tabRex) exec(ctx context.Context, _ string, args ...string) ([]byte, int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -59,7 +64,7 @@ func (f *tabRex) exec(ctx context.Context, _ string, args ...string) ([]byte, in
 	gone := func() ([]byte, int, error) { return nil, 3, errors.New("not found") }
 	switch args[0] {
 	case "new":
-		if strings.ContainsFunc(args[1], unicode.IsControl) || utf8.RuneCountInString(args[1]) > 128 {
+		if badLabel(args[1]) {
 			return nil, 2, errors.New("bad label")
 		}
 		if f.missing != "" && flag("--") == f.missing {
@@ -107,6 +112,9 @@ func (f *tabRex) exec(ctx context.Context, _ string, args ...string) ([]byte, in
 		}
 		switch args[1] {
 		case "new":
+			if badLabel(args[2]) {
+				return nil, 2, errors.New("bad label")
+			}
 			window, block := f.open(s, args[2])
 			if !slices.Contains(args, "--focus=false") {
 				s.active = window
@@ -185,16 +193,16 @@ func startRun(t *testing.T, r *RexKrunRunner, g *Group) groupRun {
 	}}
 }
 
-func issueGroup(tab string) *Group {
-	return &Group{Key: "example/app #118", Name: "app #118", Title: "Fix login", Tab: tab}
+func appGroup(tab string) *Group {
+	return &Group{Key: "example/app", Name: "app", Tab: tab}
 }
 
 func TestGroupedRunsShareSession(t *testing.T) {
 	f := newTabRex()
 	r := groupRunner(f, filepath.Join(t.TempDir(), "sessions.json"))
-	worker := startRun(t, r, issueGroup("worker"))
-	reviewer := startRun(t, r, issueGroup("reviewer"))
-	f.check(t, "app #118 Fix login: worker, reviewer")
+	worker := startRun(t, r, appGroup("worker #118"))
+	reviewer := startRun(t, r, appGroup("reviewer PR #156"))
+	f.check(t, "app: worker #118, reviewer PR #156")
 	if got := f.sessions[worker.tab.SessionID].active; got != worker.tab.WindowID {
 		t.Errorf("active tab = %s, want still %s", got, worker.tab.WindowID)
 	}
@@ -202,7 +210,7 @@ func TestGroupedRunsShareSession(t *testing.T) {
 	if res := worker.finish(); !res.Closed || res.WindowID != worker.tab.WindowID {
 		t.Errorf("result = %+v, want closed in %s", res, worker.tab.WindowID)
 	}
-	f.check(t, "app #118 Fix login: reviewer")
+	f.check(t, "app: reviewer PR #156")
 	for tab, want := range map[Tab]bool{worker.tab: false, reviewer.tab: true} {
 		if open, err := r.TabOpen(t.Context(), tab); err != nil || open != want {
 			t.Errorf("TabOpen(%+v) = %t, %v, want %t", tab, open, err, want)
@@ -221,49 +229,36 @@ func TestGroupedRunsStartTogether(t *testing.T) {
 	r := groupRunner(f, filepath.Join(t.TempDir(), "sessions.json"))
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Go(func() { startRun(t, r, issueGroup("worker")) })
+		wg.Go(func() { startRun(t, r, appGroup("worker")) })
 	}
 	wg.Wait()
-	f.check(t, "app #118 Fix login: "+strings.Repeat("worker, ", 7)+"worker")
+	f.check(t, "app: "+strings.Repeat("worker, ", 7)+"worker")
 }
 
 func TestGroupedRunJoinsAfterRestart(t *testing.T) {
 	f := newTabRex()
 	file := filepath.Join(t.TempDir(), "sessions.json")
-	startRun(t, groupRunner(f, file), issueGroup("worker"))
-	startRun(t, groupRunner(f, file), issueGroup("reviewer"))
-	f.check(t, "app #118 Fix login: worker, reviewer")
+	startRun(t, groupRunner(f, file), appGroup("worker"))
+	startRun(t, groupRunner(f, file), appGroup("reviewer"))
+	f.check(t, "app: worker, reviewer")
 }
 
 func TestGroupedRunReplacesGoneSession(t *testing.T) {
 	f := newTabRex()
 	r := groupRunner(f, filepath.Join(t.TempDir(), "sessions.json"))
-	startRun(t, r, issueGroup("worker")).finish()
+	startRun(t, r, appGroup("worker")).finish()
 	f.check(t)
 
-	pr := issueGroup("fixer")
-	pr.Title, pr.TitleIsFallback = "fix(login): retry", true
-	startRun(t, r, pr)
-	f.check(t, "app #118 Fix login: fixer")
+	startRun(t, r, appGroup("fixer"))
+	f.check(t, "app: fixer")
 }
 
-func TestGroupedRunUsesFallbackTitle(t *testing.T) {
+func TestGroupedRunCleansTabName(t *testing.T) {
 	f := newTabRex()
-	pr := issueGroup("fixer")
-	pr.TitleIsFallback = true
-	startRun(t, groupRunner(f, filepath.Join(t.TempDir(), "sessions.json")), pr)
-	f.check(t, "app #118 Fix login: fixer")
-}
-
-func TestGroupedRunCleansTitle(t *testing.T) {
-	f := newTabRex()
-	g := issueGroup("worker")
-	g.Title = "Fix\n\x1b[31mlogin\t\u202enow " + strings.Repeat("é", 300)
-	startRun(t, groupRunner(f, filepath.Join(t.TempDir(), "sessions.json")), g)
-	got := f.layout()
-	if len(got) != 1 || !strings.HasPrefix(got[0], "app #118 Fix [31mlogin now éé") {
-		t.Errorf("open sessions = %q, want one with a clean title", got)
-	}
+	r := groupRunner(f, filepath.Join(t.TempDir(), "sessions.json"))
+	startRun(t, r, appGroup("auditor a\n\x1b[31mb\t\u202ec"))
+	startRun(t, r, appGroup(strings.Repeat("a", 300)))
+	f.check(t, "app: auditor a [31mb c, "+strings.Repeat("a", 128))
 }
 
 func TestGroupingFails(t *testing.T) {
@@ -273,7 +268,7 @@ func TestGroupingFails(t *testing.T) {
 		if err := os.WriteFile(file, []byte("oops"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		run := startRun(t, groupRunner(f, file), issueGroup("worker"))
+		run := startRun(t, groupRunner(f, file), appGroup("worker"))
 		f.check(t, "issue-118: ")
 		run.finish()
 		f.check(t)
@@ -281,24 +276,24 @@ func TestGroupingFails(t *testing.T) {
 	t.Run("tab can't be opened", func(t *testing.T) {
 		f := newTabRex()
 		r := groupRunner(f, filepath.Join(t.TempDir(), "sessions.json"))
-		startRun(t, r, issueGroup("worker"))
+		startRun(t, r, appGroup("worker"))
 		f.failWindowNew = true
-		run := startRun(t, r, issueGroup("reviewer"))
-		f.check(t, "app #118 Fix login: worker", "issue-118: ")
+		run := startRun(t, r, appGroup("reviewer"))
+		f.check(t, "app: worker", "issue-118: ")
 		run.finish()
-		f.check(t, "app #118 Fix login: worker")
+		f.check(t, "app: worker")
 	})
 }
 
 func TestGroupsFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "sessions.json")
-	run := startRun(t, groupRunner(newTabRex(), file), issueGroup("worker"))
+	run := startRun(t, groupRunner(newTabRex(), file), appGroup("worker"))
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var saved map[string]struct{ SessionID string }
-	if err := json.Unmarshal(raw, &saved); err != nil || saved["example/app #118"].SessionID != run.tab.SessionID {
+	if err := json.Unmarshal(raw, &saved); err != nil || saved["example/app"].SessionID != run.tab.SessionID {
 		t.Errorf("saved sessions = %s, %v, want %s for the group", raw, err, run.tab.SessionID)
 	}
 }
@@ -327,10 +322,10 @@ func TestOverviewIsFirstTab(t *testing.T) {
 		}
 		return f.exec(ctx, name, args...)
 	}
-	worker := startRun(t, r, issueGroup("worker"))
-	reviewer := startRun(t, r, issueGroup("reviewer"))
-	f.check(t, "app #118 Fix login: Overview, worker, reviewer")
-	if want := []string{"/bin/hl-agentctl", "watch", "example/app #118"}; !slices.Equal(overview, want) {
+	worker := startRun(t, r, appGroup("worker"))
+	reviewer := startRun(t, r, appGroup("reviewer"))
+	f.check(t, "app: Overview, worker, reviewer")
+	if want := []string{"/bin/hl-agentctl", "watch", "example/app"}; !slices.Equal(overview, want) {
 		t.Errorf("Overview runs %q, want %q", overview, want)
 	}
 	if s := f.sessions[worker.tab.SessionID]; s.active != s.tabs[0] {
@@ -339,45 +334,45 @@ func TestOverviewIsFirstTab(t *testing.T) {
 
 	worker.finish()
 	reviewer.finish()
-	f.check(t, "app #118 Fix login: Overview")
-	startRun(t, r, issueGroup("fixer"))
-	f.check(t, "app #118 Fix login: Overview, fixer")
+	f.check(t, "app: Overview")
+	startRun(t, r, appGroup("fixer"))
+	f.check(t, "app: Overview, fixer")
 }
 
 func TestOverviewClosed(t *testing.T) {
 	f := newTabRex()
 	r := overviewRunner(t, f)
-	worker := startRun(t, r, issueGroup("worker"))
+	worker := startRun(t, r, appGroup("worker"))
 	f.closeOverview(t, worker.tab.SessionID)
-	reviewer := startRun(t, r, issueGroup("reviewer"))
-	f.check(t, "app #118 Fix login: worker, reviewer")
+	reviewer := startRun(t, r, appGroup("reviewer"))
+	f.check(t, "app: worker, reviewer")
 
 	worker.finish()
 	reviewer.finish()
 	f.check(t)
-	startRun(t, r, issueGroup("fixer"))
-	f.check(t, "app #118 Fix login: Overview, fixer")
+	startRun(t, r, appGroup("fixer"))
+	f.check(t, "app: Overview, fixer")
 }
 
 func TestOverviewCannotStart(t *testing.T) {
 	f := newTabRex()
 	f.missing = "/bin/hl-agentctl"
 	r := overviewRunner(t, f)
-	startRun(t, r, issueGroup("worker"))
-	startRun(t, r, issueGroup("reviewer"))
-	f.check(t, "app #118 Fix login: worker, reviewer")
+	startRun(t, r, appGroup("worker"))
+	startRun(t, r, appGroup("reviewer"))
+	f.check(t, "app: worker, reviewer")
 }
 
 func TestOverviewClosesWhenRunCannotJoin(t *testing.T) {
 	f := newTabRex()
 	f.failWindowNew = true
 	r := overviewRunner(t, f)
-	startRun(t, r, issueGroup("worker"))
+	startRun(t, r, appGroup("worker"))
 	f.check(t, "issue-118: ")
 
 	f.failWindowNew = false
-	startRun(t, r, issueGroup("reviewer"))
-	f.check(t, "app #118 Fix login: Overview, reviewer", "issue-118: ")
+	startRun(t, r, appGroup("reviewer"))
+	f.check(t, "app: Overview, reviewer", "issue-118: ")
 }
 
 func TestOverviewClosesWhenRunIsCanceled(t *testing.T) {
@@ -393,7 +388,7 @@ func TestOverviewClosesWhenRunIsCanceled(t *testing.T) {
 		}
 		return f.exec(ctx, name, args...)
 	}
-	if _, err := r.Run(ctx, RunRequest{Label: "issue-118", Image: "img", Group: issueGroup("worker")}); err == nil {
+	if _, err := r.Run(ctx, RunRequest{Label: "issue-118", Image: "img", Group: appGroup("worker")}); err == nil {
 		t.Error("Run of a canceled run = no error, want one")
 	}
 	f.check(t)
@@ -404,10 +399,10 @@ func TestOverviewOpensOnceForRunsTogether(t *testing.T) {
 	r := overviewRunner(t, f)
 	var wg sync.WaitGroup
 	for range 2 {
-		wg.Go(func() { startRun(t, r, issueGroup("worker")) })
+		wg.Go(func() { startRun(t, r, appGroup("worker")) })
 	}
 	wg.Wait()
-	f.check(t, "app #118 Fix login: Overview, worker, worker")
+	f.check(t, "app: Overview, worker, worker")
 }
 
 // windowRunner fails the test when it runs anything but window close and window ls, such as kill.
@@ -485,22 +480,22 @@ func alwaysIdle() bool { return true }
 func TestCloseGroup(t *testing.T) {
 	f := newTabRex()
 	r := overviewRunner(t, f)
-	startRun(t, r, issueGroup("worker")).finish()
-	other := &Group{Key: "example/app audits", Name: "app audits", Tab: "auditor"}
+	startRun(t, r, appGroup("worker")).finish()
+	other := &Group{Key: "other/app", Name: "app", Tab: "auditor"}
 	startRun(t, r, other).finish()
 
-	if closed, err := r.CloseGroup(t.Context(), "example/app #118", func() bool { return false }); err != nil || closed {
+	if closed, err := r.CloseGroup(t.Context(), "example/app", func() bool { return false }); err != nil || closed {
 		t.Errorf("CloseGroup of a group in use = %t, %v, want false", closed, err)
 	}
-	f.check(t, "app #118 Fix login: Overview", "app audits: Overview")
-	if closed, err := r.CloseGroup(t.Context(), "example/app #118", alwaysIdle); err != nil || !closed {
+	f.check(t, "app: Overview", "app: Overview")
+	if closed, err := r.CloseGroup(t.Context(), "example/app", alwaysIdle); err != nil || !closed {
 		t.Errorf("CloseGroup = %t, %v, want true", closed, err)
 	}
-	f.check(t, "app audits: Overview")
+	f.check(t, "app: Overview")
 	if keys, err := r.OpenGroups(t.Context()); err != nil || !slices.Equal(keys, []string{other.Key}) {
 		t.Errorf("OpenGroups = %q, %v, want only %q", keys, err, other.Key)
 	}
-	if closed, err := r.CloseGroup(t.Context(), "example/app #118", alwaysIdle); err != nil || closed {
+	if closed, err := r.CloseGroup(t.Context(), "example/app", alwaysIdle); err != nil || closed {
 		t.Errorf("CloseGroup of a closed group = %t, %v, want false", closed, err)
 	}
 }
@@ -508,7 +503,7 @@ func TestCloseGroup(t *testing.T) {
 func TestOpenGroupsLeavesOutClosedSession(t *testing.T) {
 	f := newTabRex()
 	r := overviewRunner(t, f)
-	run := startRun(t, r, issueGroup("worker"))
+	run := startRun(t, r, appGroup("worker"))
 	run.finish()
 	if err := r.closeSession(t.Context(), run.tab.SessionID); err != nil {
 		t.Fatal(err)
@@ -521,12 +516,12 @@ func TestOpenGroupsLeavesOutClosedSession(t *testing.T) {
 func TestRunThatJoinsClosingGroupGetsNewSession(t *testing.T) {
 	f := newTabRex()
 	r := overviewRunner(t, f)
-	first := startRun(t, r, issueGroup("worker"))
+	first := startRun(t, r, appGroup("worker"))
 	first.finish()
 
 	joined := make(chan groupRun, 1)
-	closed, err := r.CloseGroup(t.Context(), "example/app #118", func() bool {
-		go func() { joined <- startRun(t, r, issueGroup("fixer")) }()
+	closed, err := r.CloseGroup(t.Context(), "example/app", func() bool {
+		go func() { joined <- startRun(t, r, appGroup("fixer")) }()
 		return true
 	})
 	if err != nil || !closed {
@@ -535,5 +530,5 @@ func TestRunThatJoinsClosingGroupGetsNewSession(t *testing.T) {
 	if run := <-joined; run.tab.SessionID == first.tab.SessionID {
 		t.Errorf("session = %s, want a new one", run.tab.SessionID)
 	}
-	f.check(t, "app #118 Fix login: Overview, fixer")
+	f.check(t, "app: Overview, fixer")
 }
