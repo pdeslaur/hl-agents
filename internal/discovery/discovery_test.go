@@ -30,8 +30,11 @@ const interval = time.Minute
 // minter gives another token on each call.
 type minter struct{ calls []string }
 
-func (m *minter) Token(_ context.Context, repo, identity string) (string, error) {
-	m.calls = append(m.calls, repo+" as "+identity)
+func (m *minter) Token(_ context.Context, req githubauth.TokenRequest) (string, error) {
+	m.calls = append(m.calls, req.Repo+" as "+req.Identity)
+	if req.Agent != "" {
+		return "", fmt.Errorf("observer token requested for agent %q", req.Agent)
+	}
 	return fmt.Sprintf("tok-%d", len(m.calls)), nil
 }
 

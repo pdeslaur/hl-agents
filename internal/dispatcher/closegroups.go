@@ -11,6 +11,7 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -125,7 +126,7 @@ func (s *Server) workEnd(ctx context.Context, key string) (time.Time, error) {
 			continue
 		}
 		tried[run.Agent] = true
-		end, err := s.closedAt(ctx, agent, repo, issue, pullRequest)
+		end, err := s.closedAt(ctx, run.Agent, agent, repo, issue, pullRequest)
 		if err == nil {
 			return end, nil
 		}
@@ -150,13 +151,13 @@ func lastRunEnd(runs []RunRecord) time.Time {
 }
 
 // closedAt asks GitHub, as agent, when the issue or else the pull request was closed. It's zero while that's open.
-func (s *Server) closedAt(ctx context.Context, agent fleet.Agent, repo string, issue, pullRequest int) (time.Time, error) {
+func (s *Server) closedAt(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue, pullRequest int) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, workEndTimeout)
 	defer cancel()
 	var token string
 	if agent.STSIdentity != "" && s.GitHubAuth != nil {
 		var err error
-		if token, err = s.GitHubAuth.Token(ctx, repo, agent.STSIdentity); err != nil {
+		if token, err = s.GitHubAuth.Token(ctx, githubauth.TokenRequest{Agent: agentName, Repo: repo, Identity: agent.STSIdentity}); err != nil {
 			return time.Time{}, fmt.Errorf("mint github token: %w", err)
 		}
 	}

@@ -26,9 +26,19 @@ const (
 	DefaultSPIFFESocket = "unix:///run/spire/agent/public/api.sock"
 )
 
-// Minter issues short-lived GitHub tokens for a repository ("owner/name") and octo-sts identity.
+// TokenRequest says which GitHub token to mint, and whose it is.
+type TokenRequest struct {
+	// Agent is the agent that the token is for. It's empty for a host-only identity, which hl-agentd uses in its own name.
+	Agent string
+	// Repo is "owner/name".
+	Repo string
+	// Identity is the octo-sts identity.
+	Identity string
+}
+
+// Minter issues short-lived GitHub tokens.
 type Minter interface {
-	Token(ctx context.Context, repo, identity string) (string, error)
+	Token(ctx context.Context, req TokenRequest) (string, error)
 }
 
 // SPIREMinter exchanges a JWT-SVID from the host's SPIRE agent for a GitHub token at octo-sts.
@@ -41,13 +51,13 @@ type SPIREMinter struct {
 	FetchJWT func(ctx context.Context, audience string) (string, error)
 }
 
-// Token mints a GitHub token scoped to repo's owner under identity.
-func (m *SPIREMinter) Token(ctx context.Context, repo, identity string) (string, error) {
-	owner, err := repoOwner(repo)
+// Token mints a GitHub token scoped to the owner of req's repository. It uses the host's JWT-SVID, whatever the agent.
+func (m *SPIREMinter) Token(ctx context.Context, req TokenRequest) (string, error) {
+	owner, err := repoOwner(req.Repo)
 	if err != nil {
 		return "", err
 	}
-	if identity == "" {
+	if req.Identity == "" {
 		return "", errors.New("octo-sts identity is required")
 	}
 
@@ -60,7 +70,7 @@ func (m *SPIREMinter) Token(ctx context.Context, repo, identity string) (string,
 		return "", fmt.Errorf("fetch SPIRE JWT-SVID: %w", err)
 	}
 
-	return m.exchange(ctx, jwtToken, owner, identity)
+	return m.exchange(ctx, jwtToken, owner, req.Identity)
 }
 
 func repoOwner(repo string) (string, error) {

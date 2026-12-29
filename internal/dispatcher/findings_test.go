@@ -106,8 +106,8 @@ func TestAuditFindingsEndToEnd(t *testing.T) {
 	}
 
 	// The guest must never get the issuesIdentity token.
-	if gotExtraEnv["GH_TOKEN"] != "tok-"+stsIdentity {
-		t.Fatalf("guest GH_TOKEN = %q, want %q", gotExtraEnv["GH_TOKEN"], "tok-"+stsIdentity)
+	if gotExtraEnv["GH_TOKEN"] != "tok-"+stsIdentity+"-for-"+agentName {
+		t.Fatalf("guest GH_TOKEN = %q, want %q", gotExtraEnv["GH_TOKEN"], "tok-"+stsIdentity+"-for-"+agentName)
 	}
 	for k, v := range gotExtraEnv {
 		if strings.Contains(v, issuesIdentity) {
@@ -219,7 +219,7 @@ func TestAuditFindingsNotRecordedWhenReconcileFails(t *testing.T) {
 		"leaked guest token": {
 			write: func(dir string) {
 				_ = os.WriteFile(filepath.Join(dir, reportfindings.JSONFileName),
-					[]byte(`{"findings":[{"id":"a","title":"A","body":"leak tok-audit-ro"}]}`), 0o644)
+					[]byte(`{"findings":[{"id":"a","title":"A","body":"leak tok-audit-ro-for-auditor"}]}`), 0o644)
 			},
 			wantWrites: 0,
 		},

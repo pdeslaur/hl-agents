@@ -251,7 +251,7 @@ func (r *review) token(ctx context.Context) (string, error) {
 	if r.reviews.Auth == nil {
 		return "", errors.New("SPIRE GitHub auth is not configured")
 	}
-	token, err := r.reviews.Auth.Token(ctx, r.repo, r.saved.Identity)
+	token, err := r.reviews.Auth.Token(ctx, githubauth.TokenRequest{Repo: r.repo, Identity: r.saved.Identity})
 	if err != nil {
 		return "", fmt.Errorf("mint token of %q: %w", r.saved.Identity, err)
 	}

@@ -33,7 +33,7 @@ func TestSPIREMinterToken(t *testing.T) {
 		},
 	}
 
-	tok, err := minter.Token(context.Background(), "pdeslaur/hl-agents", "hl-agents")
+	tok, err := minter.Token(context.Background(), TokenRequest{Agent: "claude", Repo: "pdeslaur/hl-agents", Identity: "hl-agents"})
 	if err != nil {
 		t.Fatalf("Token() error = %v", err)
 	}
@@ -60,14 +60,14 @@ func TestSPIREMinterToken(t *testing.T) {
 func TestSPIREMinterErrors(t *testing.T) {
 	t.Run("invalid repo", func(t *testing.T) {
 		m := &SPIREMinter{}
-		if _, err := m.Token(context.Background(), "not-a-repo", "hl-agents"); err == nil {
+		if _, err := m.Token(context.Background(), TokenRequest{Repo: "not-a-repo", Identity: "hl-agents"}); err == nil {
 			t.Fatal("expected error for invalid repo")
 		}
 	})
 
 	t.Run("empty identity", func(t *testing.T) {
 		m := &SPIREMinter{}
-		if _, err := m.Token(context.Background(), "pdeslaur/hl-agents", ""); err == nil {
+		if _, err := m.Token(context.Background(), TokenRequest{Repo: "pdeslaur/hl-agents", Identity: ""}); err == nil {
 			t.Fatal("expected error for empty identity")
 		}
 	})
@@ -78,7 +78,7 @@ func TestSPIREMinterErrors(t *testing.T) {
 				return "", errors.New("socket unavailable")
 			},
 		}
-		_, err := m.Token(context.Background(), "pdeslaur/hl-agents", "hl-agents")
+		_, err := m.Token(context.Background(), TokenRequest{Repo: "pdeslaur/hl-agents", Identity: "hl-agents"})
 		if err == nil || !strings.Contains(err.Error(), "socket unavailable") {
 			t.Fatalf("expected svid error, got %v", err)
 		}
@@ -97,7 +97,7 @@ func TestSPIREMinterErrors(t *testing.T) {
 				return "jwt", nil
 			},
 		}
-		_, err := m.Token(context.Background(), "pdeslaur/hl-agents", "hl-agents")
+		_, err := m.Token(context.Background(), TokenRequest{Repo: "pdeslaur/hl-agents", Identity: "hl-agents"})
 		if err == nil || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "policy rejected") {
 			t.Fatalf("expected 403 error, got %v", err)
 		}
@@ -115,7 +115,7 @@ func TestSPIREMinterErrors(t *testing.T) {
 				return "jwt", nil
 			},
 		}
-		if _, err := m.Token(context.Background(), "pdeslaur/hl-agents", "hl-agents"); err == nil {
+		if _, err := m.Token(context.Background(), TokenRequest{Repo: "pdeslaur/hl-agents", Identity: "hl-agents"}); err == nil {
 			t.Fatal("expected error for empty token")
 		}
 	})

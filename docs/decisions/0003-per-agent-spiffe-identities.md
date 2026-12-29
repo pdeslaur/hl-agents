@@ -84,7 +84,7 @@ The API is on the SPIRE agent's admin socket, which is off by default. SPIRE ref
 | `observerIdentity`, `questionIdentity`, `issuesIdentity`, `checksIdentity` | `spiffe://<trust domain>/host/<host>/agents`, as today |
 
 - **Why the split:** The microVM may one day hold something that proves the agent's ID. If a host-only policy trusted that ID, the guest could get the token that we keep from it. This holds for every host-only identity, also one that's added later.
-- **The caller has to say whose token it wants.** `Minter.Token(ctx, repo, identity)` doesn't know the agent. It needs the subject as well, and so does the key of `CachedMinter`, which reuses tokens by owner and identity. Without it, two agents with the same `stsIdentity` would share a token, and the second one's subject would never be checked.
+- **The caller says whose token it wants.** Each request to `Minter` names the agent, or no agent for a host-only identity, and `CachedMinter` only reuses a token for the same agent. Without that, two agents with the same `stsIdentity` would share a token, and the second one's subject would never be checked.
 - **One policy per agent.** Agents that share an `stsIdentity` today need a policy each, or one with a `subject_pattern` that names them all.
 
 **`hl-agentd` never falls back.** If the admin socket is down, the entry is missing or the SVID is for another ID, minting fails, and the run doesn't start. Falling back to the host's identity would hide the error, and only work if the policy still trusted every agent. `FetchJWTSVIDs` answers `PermissionDenied` both when no entry matches and when the caller isn't an authorized delegate, so the error message has to name both causes.

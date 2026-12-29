@@ -3,6 +3,7 @@ package githubreviews
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/reportreview"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
@@ -30,8 +32,11 @@ const (
 
 type fakeMinter struct{}
 
-func (fakeMinter) Token(_ context.Context, _, identity string) (string, error) {
-	return "token of " + identity, nil
+func (fakeMinter) Token(_ context.Context, req githubauth.TokenRequest) (string, error) {
+	if req.Agent != "" {
+		return "", fmt.Errorf("token of host-only identity %q requested for agent %q", req.Identity, req.Agent)
+	}
+	return "token of " + req.Identity, nil
 }
 
 // newReviews returns Reviews on a GitHub with #7, which is ready for a review.

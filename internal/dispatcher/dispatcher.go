@@ -326,7 +326,7 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 		}
 		return s.attemptsUsed(ctx, agentName, agent, repo, label)
 	}
-	item, err := src.Next(ctx, agent.Repos, s.tokenFor(agent), skip)
+	item, err := src.Next(ctx, agent.Repos, s.tokenFor(agentName, agent), skip)
 	if err != nil {
 		return nil, fmt.Errorf("poll reconciler for %q: %w", agentName, err)
 	}
@@ -357,12 +357,12 @@ func (s *Server) triggerSource(agentName string, agent fleet.Agent) (reconcile.S
 	return src, nil
 }
 
-func (s *Server) tokenFor(agent fleet.Agent) reconcile.TokenFunc {
+func (s *Server) tokenFor(agentName string, agent fleet.Agent) reconcile.TokenFunc {
 	if agent.STSIdentity == "" || s.GitHubAuth == nil {
 		return nil
 	}
 	return func(ctx context.Context, repo string) (string, error) {
-		return s.GitHubAuth.Token(ctx, repo, agent.STSIdentity)
+		return s.GitHubAuth.Token(ctx, githubauth.TokenRequest{Agent: agentName, Repo: repo, Identity: agent.STSIdentity})
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
@@ -219,11 +220,11 @@ func (f *closerFixture) addRun(agent string) {
 
 type denyMinter struct{ denied string }
 
-func (m denyMinter) Token(ctx context.Context, repo, identity string) (string, error) {
-	if identity == m.denied {
+func (m denyMinter) Token(ctx context.Context, req githubauth.TokenRequest) (string, error) {
+	if req.Identity == m.denied {
 		return "", errors.New("octo-sts 403")
 	}
-	return identMinter{}.Token(ctx, repo, identity)
+	return identMinter{}.Token(ctx, req)
 }
 
 func TestClosingUsesAnyAgentOfTheGroup(t *testing.T) {
@@ -241,8 +242,8 @@ func TestClosingUsesAnyAgentOfTheGroup(t *testing.T) {
 		f.closeIssue()
 		f.checkAfter(66*time.Minute, false)
 		for _, r := range questionRequests(f.gh) {
-			if r.Token != "tok-agents" {
-				t.Errorf("read the issue with token %q, want tok-agents", r.Token)
+			if r.Token != "tok-agents-for-claude" {
+				t.Errorf("read the issue with token %q, want tok-agents-for-claude", r.Token)
 			}
 		}
 	})

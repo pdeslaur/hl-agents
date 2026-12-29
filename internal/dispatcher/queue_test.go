@@ -249,6 +249,32 @@ func TestQueuedWorkStartsRightAfterPreviousRun(t *testing.T) {
 	})
 }
 
+func TestLookupsUseTokenOfAgent(t *testing.T) {
+	for name, lookUp := range map[string]func(*queueFixture){
+		"queue": func(f *queueFixture) {
+			f.found(1)
+			f.start()
+		},
+		"reconcile": func(f *queueFixture) { reconcileOnce(f.t, f.Server) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newQueueFixture(t, nil)
+				lookUp(f)
+				reqs := f.gh.Requests()
+				if len(reqs) == 0 {
+					t.Fatal("no GitHub requests, want a lookup")
+				}
+				for _, r := range reqs {
+					if want := "tok-runner-for-worker"; r.Token != want {
+						t.Errorf("%s has token %q, want %q", r.Path, r.Token, want)
+					}
+				}
+			})
+		})
+	}
+}
+
 func TestQueuedWorkStartsRightAwayWhenAgentIsIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newQueueFixture(t, nil)

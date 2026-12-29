@@ -213,7 +213,7 @@ func (a *audit) checkReady() error {
 }
 
 func (a *audit) issuesToken(ctx context.Context) (string, error) {
-	tok, err := a.audits.Auth.Token(ctx, a.repo, a.agent.IssuesIdentity)
+	tok, err := a.audits.Auth.Token(ctx, githubauth.TokenRequest{Repo: a.repo, Identity: a.agent.IssuesIdentity})
 	if err != nil {
 		return "", fmt.Errorf("mint issuesIdentity token: %w", err)
 	}

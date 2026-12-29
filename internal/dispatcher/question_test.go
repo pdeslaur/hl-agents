@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
+	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/tool"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
@@ -78,10 +79,14 @@ func comment(gh *githubtest.GitHub, author, assoc, body string) {
 	})
 }
 
+// identMinter names the identity in each token, and the agent when it's for one.
 type identMinter struct{}
 
-func (identMinter) Token(_ context.Context, _, identity string) (string, error) {
-	return "tok-" + identity, nil
+func (identMinter) Token(_ context.Context, req githubauth.TokenRequest) (string, error) {
+	if req.Agent != "" {
+		return "tok-" + req.Identity + "-for-" + req.Agent, nil
+	}
+	return "tok-" + req.Identity, nil
 }
 
 // askRunner asks ask with two options, unless it's empty.
@@ -210,7 +215,7 @@ func TestQuestionAskedAndAnswered(t *testing.T) {
 		}
 	}
 	req := r.runs()[0]
-	if req.ExtraEnv["GH_TOKEN"] != "tok-runner" {
+	if req.ExtraEnv["GH_TOKEN"] != "tok-runner-for-worker" {
 		t.Errorf("guest GH_TOKEN = %q", req.ExtraEnv["GH_TOKEN"])
 	}
 	if strings.Contains(fmt.Sprint(req), "tok-asker") {
@@ -503,7 +508,7 @@ func TestQuestionEndsRun(t *testing.T) {
 	})
 
 	t.Run("question refused", func(t *testing.T) {
-		r := &askRunner{ask: "Is tok-runner the right token?", exitCode: 1}
+		r := &askRunner{ask: "Is tok-runner-for-worker the right token?", exitCode: 1}
 		srv := newQuestionServer(t, t.TempDir(), questionAgent(), newQuestionGitHub(t), r)
 		if rec := reconcileOnce(t, srv); rec == nil || rec.Status != "failed" {
 			t.Fatalf("run = %+v, want failed", rec)
@@ -514,7 +519,7 @@ func TestQuestionEndsRun(t *testing.T) {
 func TestQuestionRefused(t *testing.T) {
 	for name, ask := range map[string]string{
 		"too large":    strings.Repeat("a", askquestion.MaxSize+1),
-		"guest token":  "Is tok-runner the right token?",
+		"guest token":  "Is tok-runner-for-worker the right token?",
 		"only spaces":  " \n\t",
 		"only control": "\x00\x01",
 	} {
@@ -749,7 +754,7 @@ func TestQuestionWithOptionsRefused(t *testing.T) {
 		"malformed":                writeJSON(`{"question": "Q?", "options": ["a",`),
 		"too many options":         writeJSON(`{"question": "Q?", "options": ["a", "b", "c", "d", "e", "f"], "recommendation": 1}`),
 		"bad recommendation":       writeJSON(`{"question": "Q?", "options": ["a", "b"], "recommendation": 3}`),
-		"guest token in an option": writeJSON(`{"question": "Q?", "options": ["a", "use tok-runner"], "recommendation": 1}`),
+		"guest token in an option": writeJSON(`{"question": "Q?", "options": ["a", "use tok-runner-for-worker"], "recommendation": 1}`),
 		"option left empty":        writeJSON(`{"question": "Q?", "options": ["a", "\u0000"], "recommendation": 1}`),
 		"symlink": func(dir string) error {
 			secret := filepath.Join(dir, "..", "secret.json")

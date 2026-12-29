@@ -99,8 +99,8 @@ func TestReviewEndToEnd(t *testing.T) {
 			if check := onlyCheck(t, gh); check.Name != "hl-agents/reviewer" || check.Status != "in_progress" {
 				t.Errorf("check during the run = %+v, want hl-agents/reviewer in progress", check)
 			}
-			if got := req.ExtraEnv["GH_TOKEN"]; got != "tok-reviewer" {
-				t.Errorf("guest GH_TOKEN = %q, want tok-reviewer", got)
+			if got := req.ExtraEnv["GH_TOKEN"]; got != "tok-reviewer-for-reviewer" {
+				t.Errorf("guest GH_TOKEN = %q, want tok-reviewer-for-reviewer", got)
 			}
 			checkNoToken(t, req, checksToken)
 			m, ok := mountAt(req, reportreview.GuestDir)
