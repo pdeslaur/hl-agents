@@ -342,7 +342,7 @@ func (f *restartFixture) start() (s *Server, ctx context.Context, stop func()) {
 func (f *restartFixture) run(ctx context.Context, s *Server, issue int) {
 	f.t.Helper()
 	label := reconcile.IssueRunLabel(issue)
-	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, group: f.group, prompt: "Fix it"}
+	req := DispatchRequest{Agent: "claude", Repo: "example/app", Label: label, issue: issue, work: fmt.Sprintf("#%d", issue), group: f.group, prompt: "Fix it"}
 	if f.paths {
 		var err error
 		req.hooks, err = s.hooksFrom("claude", s.Config.Agents["claude"], "example/app", issue, []byte(`{"pathWork":{"path":"internal","treeSha":"abc","commit":"commit-1"}}`))

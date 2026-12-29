@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -98,6 +99,59 @@ func TestGroupRunsKeepsRunsOfIssueAndPullRequest(t *testing.T) {
 	}
 }
 
+func TestGroupRunsNameTheirWork(t *testing.T) {
+	pr := &reconcile.PullRequest{Number: 156, HeadRef: "agent/issue-118"}
+	for _, tt := range []struct {
+		name, key string
+		item      oneItem
+		want      string
+	}{
+		{"issue", "example/app #118", issue118, "#118"},
+		{"pull request of an issue", "example/app #118", oneItem{Label: "pr-156", PR: pr}, "PR #156"},
+		{"review", "example/app #118", oneItem{Label: "pr-156-0a1b2c3", PR: pr}, "PR #156"},
+		{"path audit", "example/app audits", oneItem{Label: "path-a", Session: "audits", Work: "internal/runner"}, "internal/runner"},
+		{"control characters", "example/app audits", oneItem{Label: "path-a", Session: "audits", Work: "a\x1b[2J\u009b1m\n\u202eb"}, "a[2J1m b"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			s, _ := newGroupServer(t, dir)
+			reconcileItem(t, s, tt.item)
+			s, _ = newGroupServer(t, dir)
+			g := groupRuns(t, s, tt.key)
+			checkGroupRun(t, g, "succeeded", "")
+			if got := g.Runs[0].Work; got != tt.want {
+				t.Errorf("work = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGroupRunsDropsOldestFinishedRuns(t *testing.T) {
+	s, _ := newGroupServer(t, t.TempDir())
+	const key = "example/app #118"
+	s.updateGroup(t.Context(), key, func(g *GroupRuns) {
+		for i := range maxGroupRuns {
+			status := "succeeded"
+			if i == 0 {
+				status = "running"
+			}
+			g.Runs = append(g.Runs, RunRecord{Label: fmt.Sprint(i), ContainerName: fmt.Sprint(i), Status: status})
+		}
+	})
+	reconcileItem(t, s, issue118)
+	reconcileItem(t, s, issue118)
+	runs := groupRuns(t, s, key).Runs
+	if len(runs) != maxGroupRuns {
+		t.Fatalf("%d runs, want %d", len(runs), maxGroupRuns)
+	}
+	if runs[0].Label != "0" || runs[1].Label != "3" {
+		t.Errorf("list starts with runs %q and %q, want 0, still in progress, and 3", runs[0].Label, runs[1].Label)
+	}
+	if last := runs[len(runs)-1].Label; last != "issue-118" {
+		t.Errorf("last run = %q, want issue-118", last)
+	}
+}
+
 func TestGroupRunsFindsPullRequest(t *testing.T) {
 	const pulls = "/repos/example/app/pulls"
 	pr := func(number int, branch, state string) githubtest.Issue {
@@ -164,6 +218,9 @@ func TestGroupRunsAfterRestart(t *testing.T) {
 			s, _, _ = f.start()
 			g := groupRuns(t, s, key)
 			checkGroupRun(t, g, "running", "")
+			if g.Runs[0].Work != "#7" {
+				t.Errorf("work = %q, want #7", g.Runs[0].Work)
+			}
 			if g.Runs[0].SessionID != "session:1" {
 				t.Errorf("session = %q, want session:1", g.Runs[0].SessionID)
 			}

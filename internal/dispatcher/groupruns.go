@@ -25,6 +25,9 @@ import (
 // pullRequestTimeout bounds looking up the pull request of a run that ended.
 const pullRequestTimeout = 30 * time.Second
 
+// maxGroupRuns limits a group's list, except for runs in progress.
+const maxGroupRuns = 100
+
 const errInterrupted = "interrupted by a restart of hl-agentd"
 
 // GroupRuns is returned by GET /groups/{key}: the runs that reconcilers started for one issue and its pull request, or
@@ -35,7 +38,7 @@ type GroupRuns struct {
 	URL   string `json:"url,omitempty"`
 	// PullRequest is zero while none is known.
 	PullRequest int `json:"pullRequest,omitempty"`
-	// Runs are oldest first.
+	// Runs are oldest first. Over maxGroupRuns, the oldest finished ones are dropped.
 	Runs []RunRecord `json:"runs"`
 }
 
@@ -43,9 +46,17 @@ func (g *GroupRuns) setRun(rec RunRecord) {
 	i := slices.IndexFunc(g.Runs, func(r RunRecord) bool { return r.ContainerName == rec.ContainerName })
 	if i < 0 {
 		g.Runs = append(g.Runs, rec)
-		return
+	} else {
+		g.Runs[i] = rec
 	}
-	g.Runs[i] = rec
+	over := len(g.Runs) - maxGroupRuns
+	g.Runs = slices.DeleteFunc(g.Runs, func(r RunRecord) bool {
+		if over <= 0 || r.Status == "running" {
+			return false
+		}
+		over--
+		return true
+	})
 }
 
 func (s *Server) groupsRoot() string {

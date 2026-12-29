@@ -157,6 +157,7 @@ func (s *Source) workItem(ctx context.Context, repo, branch string, work Work) (
 		Branch:  branch,
 		Data:    &work,
 		Session: "audits",
+		Work:    work.Path,
 	}
 	if s.hooks != nil {
 		var err error

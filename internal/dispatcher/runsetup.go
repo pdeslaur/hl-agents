@@ -120,6 +120,7 @@ func (r *runSetup) save(ctx context.Context) error {
 		Repo:          p.repo,
 		Label:         p.label,
 		Issue:         p.issue,
+		Work:          p.record.Work,
 		Group:         groupKey(p.group),
 		ContainerName: p.record.ContainerName,
 		StartedAt:     p.record.StartedAt,

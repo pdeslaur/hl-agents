@@ -34,6 +34,8 @@ type savedRun struct {
 	Repo  string `json:"repo,omitempty"`
 	Label string `json:"label"`
 	Issue int    `json:"issue,omitempty"`
+	// Work is empty for a run saved before hl-agentd kept it.
+	Work string `json:"work,omitempty"`
 	// Group is the key of the run's group.
 	Group         string `json:"group,omitempty"`
 	ContainerName string `json:"containerName"`
@@ -597,6 +599,7 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 			Label:         run.Label,
 			Agent:         run.Agent,
 			Repo:          run.Repo,
+			Work:          run.Work,
 			Status:        "running",
 			SessionID:     run.SessionID,
 			WindowID:      run.WindowID,

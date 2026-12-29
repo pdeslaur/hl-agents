@@ -26,10 +26,14 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
+	"github.com/pdeslaur/hl-agents/internal/untrusted"
 	"github.com/pdeslaur/hl-agents/internal/workqueue"
 	"github.com/pdeslaur/hl-agents/internal/worktree"
 	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
+
+// maxWork is in bytes.
+const maxWork = 200
 
 // DispatchRequest is the JSON payload for POST /runs.
 type DispatchRequest struct {
@@ -48,6 +52,7 @@ type DispatchRequest struct {
 	// group is the Rex session the run shares, nil when it gets its own.
 	group       *runner.Group
 	itemURL     string
+	work        string
 	pullRequest int
 	issue       int
 	hooks       reconcile.Hooks
@@ -61,7 +66,8 @@ type RunRecord struct {
 	Label      string     `json:"label"`
 	Agent      string     `json:"agent"`
 	Repo       string     `json:"repo,omitempty"`
-	Status     string     `json:"status"` // running, succeeded, failed
+	Work       string     `json:"work,omitempty"` // such as #394, PR #401 or internal/runner
+	Status     string     `json:"status"`         // running, succeeded, failed
 	SessionID  string     `json:"sessionId,omitempty"`
 	WindowID   string     `json:"windowId,omitempty"` // empty when the run has the session to itself
 	BlockID    string     `json:"blockId,omitempty"`
@@ -403,8 +409,22 @@ func itemRequest(agentName string, agent fleet.Agent, item *reconcile.WorkItem) 
 		hooks:      item.Hooks,
 
 		itemURL:     itemURL,
+		work:        workName(item),
 		pullRequest: pullRequest,
 	}, nil
+}
+
+func workName(item *reconcile.WorkItem) string {
+	switch {
+	case item.Work != "":
+		// hl-agentctl prints run records as they are, and a folder's name can have terminal escape sequences.
+		return untrusted.Line(item.Work, maxWork)
+	case item.PR != nil:
+		return fmt.Sprintf("PR #%d", item.PR.Number)
+	case item.Issue != nil:
+		return fmt.Sprintf("#%d", item.Issue.Number)
+	}
+	return ""
 }
 
 func issueNumber(item *reconcile.WorkItem) int {
@@ -590,6 +610,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		Label:     label,
 		Agent:     req.Agent,
 		Repo:      repo,
+		Work:      req.work,
 		Status:    "running",
 		StartedAt: time.Now().UTC(),
 		CLI:       chosen.config.Name(),
