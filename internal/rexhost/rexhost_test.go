@@ -2,6 +2,7 @@ package rexhost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -313,22 +314,55 @@ func TestShowCanceled(t *testing.T) {
 }
 
 func TestPostInteractive(t *testing.T) {
-	status, body := http.StatusOK, `{"label":"fix","sessionId":"session:1"}`
-	sock := serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	})
-
-	rec, err := postInteractive(t.Context(), sock, dispatcher.InteractiveRequest{Agent: "claude"})
-	if err != nil || rec.SessionID != "session:1" {
-		t.Errorf("postInteractive = %+v, %v", rec, err)
-	}
-	status, body = http.StatusNotFound, "404 page not found\n"
-	if _, err := postInteractive(t.Context(), sock, dispatcher.InteractiveRequest{}); err == nil || !strings.Contains(err.Error(), "update it") {
-		t.Errorf("postInteractive to an hl-agentd without the endpoint = %v", err)
-	}
-	status, body = http.StatusBadRequest, "choose a repo\n"
-	if _, err := postInteractive(t.Context(), sock, dispatcher.InteractiveRequest{}); err == nil || !strings.HasSuffix(err.Error(), "choose a repo") {
-		t.Errorf("postInteractive = %v", err)
+	// hl-agentd refuses Resume together with Repo or Label, but this server only checks that each one arrives.
+	req := dispatcher.InteractiveRequest{Agent: "claude", Repo: "acme/app", Label: "fix", Resume: "old"}
+	for _, tt := range []struct {
+		name    string
+		status  int
+		body    string
+		want    dispatcher.RunRecord
+		wantErr string
+	}{
+		{
+			name: "started", status: http.StatusOK, body: `{"label":"fix","sessionId":"session:1"}`,
+			want: dispatcher.RunRecord{Label: "fix", SessionID: "session:1"},
+		},
+		{
+			name: "no endpoint", status: http.StatusNotFound, body: "404 page not found\n",
+			wantErr: "hl-agentd on the host doesn't support interactive runs: update it with `hl host apply`",
+		},
+		{
+			name: "unknown agent", status: http.StatusNotFound, body: "unknown agent \"claude\"\n",
+			wantErr: `unknown agent "claude"`,
+		},
+		{
+			name: "invalid request", status: http.StatusBadRequest, body: "choose a repo\n",
+			wantErr: "choose a repo",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sock := serveUnix(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/interactive" {
+					t.Errorf("request = %s %s, want POST /interactive", r.Method, r.URL.Path)
+				}
+				if got := r.Header.Get("Content-Type"); got != "application/json" {
+					t.Errorf("Content-Type = %q, want application/json", got)
+				}
+				var got dispatcher.InteractiveRequest
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil || got != req {
+					t.Errorf("request body = %+v, %v, want %+v", got, err, req)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			rec, err := postInteractive(t.Context(), sock, req)
+			var gotErr string
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if rec != tt.want || gotErr != tt.wantErr {
+				t.Errorf("postInteractive = %+v, %q, want %+v, %q", rec, gotErr, tt.want, tt.wantErr)
+			}
+		})
 	}
 }
