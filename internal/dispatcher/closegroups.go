@@ -11,24 +11,21 @@ import (
 
 	"github.com/chainguard-dev/clog"
 
-	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/statefile"
-	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 const (
 	closeGroupsInterval = 5 * time.Minute
-	// closeGroupAfter is how long a session stays open once its work is over.
+	// closeGroupAfter is how long a session stays open once its last run's tab has closed.
 	closeGroupAfter = time.Hour
-	// workEndTimeout bounds asking GitHub about one group as one agent.
-	workEndTimeout = 30 * time.Second
 )
 
-// StartGroupCloser closes the shared sessions of finished work. Call it after RestoreRuns, which finds the runs left.
+// StartGroupCloser closes idle shared sessions. Call it after RestoreRuns, which finds the runs left.
 func (s *Server) StartGroupCloser(ctx context.Context) {
 	if s.Config.StateDir == "" || s.OpenGroups == nil || s.CloseGroup == nil {
 		return
 	}
+	s.closerStarted = s.clock()
 	go func() {
 		ticker := time.NewTicker(closeGroupsInterval)
 		defer ticker.Stop()
@@ -56,28 +53,21 @@ func (s *Server) closeGroups(ctx context.Context) {
 		return
 	}
 	for _, key := range keys {
-		err := s.closeIfOver(ctx, key)
+		err := s.closeIfIdle(ctx, key)
 		if ctx.Err() != nil {
 			return
 		}
 		if err != nil && !s.closeWarned[key] {
-			log.Warn("can't close session of finished work, trying again every "+closeGroupsInterval.String(), "group", key, "err", err)
+			log.Warn("can't close idle shared session, trying again every "+closeGroupsInterval.String(), "group", key, "err", err)
 		}
 		s.closeWarned[key] = err != nil
 	}
 }
 
-// closeIfOver closes a group's session and deletes its list of runs, if its work has been over for closeGroupAfter.
-func (s *Server) closeIfOver(ctx context.Context, key string) error {
-	idle := func() bool { return !s.groupInUse(key) }
+// closeIfIdle closes a group's session and deletes its list of runs, if it has been idle for closeGroupAfter.
+func (s *Server) closeIfIdle(ctx context.Context, key string) error {
+	idle := func() bool { return s.groupIdle(key) }
 	if !idle() {
-		return nil
-	}
-	end, err := s.workEnd(ctx, key)
-	if err != nil {
-		return err
-	}
-	if end.IsZero() || s.clock().Sub(end) < closeGroupAfter {
 		return nil
 	}
 	closeCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
@@ -86,14 +76,27 @@ func (s *Server) closeIfOver(ctx context.Context, key string) error {
 	if err != nil || !closed {
 		return err
 	}
-	clog.FromContext(ctx).Info("closed session of finished work", "group", key, "end", end.Format(time.RFC3339))
+	clog.FromContext(ctx).Info("closed idle shared session", "group", key)
 	return s.forgetGroup(key)
 }
 
-// groupInUse reports whether a run of the group is in progress or its tab is still open, or whether that can't be told.
-func (s *Server) groupInUse(key string) bool {
+// groupIdle reports whether the group has had no open run tab for closeGroupAfter.
+func (s *Server) groupIdle(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.groupInUseLocked(key) {
+		return false
+	}
+	since, ok := s.groupTabClosed[key]
+	if !ok {
+		since = s.closerStarted
+	}
+	return s.clock().Sub(since) >= closeGroupAfter
+}
+
+// groupInUseLocked reports whether a run of the group is in progress or its tab is still open, or whether that can't be
+// told. Call it with s.mu held.
+func (s *Server) groupInUseLocked(key string) bool {
 	for _, run := range s.savedRuns {
 		if run.Group == key {
 			return true
@@ -106,68 +109,6 @@ func (s *Server) groupInUse(key string) bool {
 		}
 	}
 	return false
-}
-
-// workEnd returns when the work of a group ended, zero while it goes on.
-func (s *Server) workEnd(ctx context.Context, key string) (time.Time, error) {
-	g, err := s.readGroup(key)
-	if err != nil {
-		return time.Time{}, err
-	}
-	repo, issue, pullRequest := groupItem(key)
-	if issue == 0 && pullRequest == 0 {
-		return lastRunEnd(g.Runs), nil
-	}
-	errs := []error{errors.New("no agent that worked on it can read it on GitHub")}
-	tried := map[string]bool{}
-	for _, run := range slices.Backward(g.Runs) {
-		agent, ok := s.agentConfig(run.Agent)
-		if !ok || tried[run.Agent] {
-			continue
-		}
-		tried[run.Agent] = true
-		end, err := s.closedAt(ctx, run.Agent, agent, repo, issue, pullRequest)
-		if err == nil {
-			return end, nil
-		}
-		errs = append(errs, fmt.Errorf("agent %q: %w", run.Agent, err))
-	}
-	return time.Time{}, errors.Join(errs...)
-}
-
-// lastRunEnd returns when the last of runs ended. A run that a restart interrupted counts from its start.
-func lastRunEnd(runs []RunRecord) time.Time {
-	var last time.Time
-	for _, run := range runs {
-		end := run.StartedAt
-		if run.FinishedAt != nil {
-			end = *run.FinishedAt
-		}
-		if end.After(last) {
-			last = end
-		}
-	}
-	return last
-}
-
-// closedAt asks GitHub, as agent, when the issue or else the pull request was closed. It's zero while that's open.
-func (s *Server) closedAt(ctx context.Context, agentName string, agent fleet.Agent, repo string, issue, pullRequest int) (time.Time, error) {
-	ctx, cancel := context.WithTimeout(ctx, workEndTimeout)
-	defer cancel()
-	var token string
-	if agent.STSIdentity != "" && s.GitHubAuth != nil {
-		var err error
-		if token, err = s.GitHubAuth.Token(ctx, githubauth.TokenRequest{Agent: agentName, Repo: repo, Identity: agent.STSIdentity}); err != nil {
-			return time.Time{}, fmt.Errorf("mint github token: %w", err)
-		}
-	}
-	client := s.sharedTriggers().client
-	if issue > 0 {
-		got, err := client.GetIssue(ctx, token, repo, issue)
-		return got.ClosedAt, err
-	}
-	got, err := client.GetPullRequest(ctx, token, repo, pullRequest)
-	return got.ClosedAt, err
 }
 
 // forgetGroup deletes a group's list of runs, except those that started while its session closed.

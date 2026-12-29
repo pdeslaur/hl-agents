@@ -115,8 +115,8 @@ func TestIssues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetIssue() err = %v", err)
 	}
-	if got.State != "closed" || got.ClosedAt.IsZero() || got.Title != "issue 7" {
-		t.Errorf("GetIssue() = %+v, want issue 7, closed, with its time", got)
+	if got.State != "closed" || got.Title != "issue 7" {
+		t.Errorf("GetIssue() = %+v, want issue 7, closed", got)
 	}
 	if _, err := c.GetIssue(t.Context(), "wrong", "o/r", 7); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("GetIssue() with the wrong token: err = %v, want a 401", err)

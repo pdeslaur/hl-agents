@@ -32,7 +32,7 @@ Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on
 
 **A tab closes once its agent has been finished for [`keepOpen`]({{< relref "/reference/agent#agent" >}})** (2 minutes by default), output included. To read the output later, set a longer time, such as `"1h"`. See [When a tab closes]({{< relref "/reference/agent#when-a-tab-closes" >}}).
 
-**After the Rex server restarts, an open Overview is a plain shell.** To get the list back, [close the session](#close-a-tab) once its runs are done. The next run opens another one.
+**After the Rex server restarts, an open Overview is a plain shell.** To get the list back, [close the session](#close-a-tab) once its runs are done. The next run opens another one. Until then, use [`hl-agentctl watch`]({{< relref "/reference/hl-agentctl#watch" >}}).
 
 ## Close a tab
 
