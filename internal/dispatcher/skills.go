@@ -1,9 +1,11 @@
 package dispatcher
 
 import (
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/skill"
@@ -30,7 +32,7 @@ func (s *Server) openSkills(p *preparedRun) (*runSkills, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &runSkills{dir: dir, guestPath: p.cli.SkillsPath(), names: skill.Names(p.agent.Skills)}, nil
+	return &runSkills{dir: dir, guestPath: p.cli.SkillsPath(), names: slices.Sorted(maps.Keys(p.agent.Skills))}, nil
 }
 
 // mounts mounts each skill's folder at its own folder in the guest, so skills already in the image keep working.
