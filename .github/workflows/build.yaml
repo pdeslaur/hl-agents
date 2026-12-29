@@ -97,7 +97,18 @@ jobs:
                   go-version-file: go.mod
                   cache: false
 
-            - uses: ko-build/setup-ko@61b4d1d396f5b2e7d6bb6fefdce3dc38d1a13445 # v0.10
+            - name: Install ko
+              env:
+                  KO_VERSION: 0.19.2
+                  KO_SHA256: 2ef517e70f5a9cfc5479f2ad1e0a81616c1b2353f60104332a59d8a7fffdfac9
+              run: |
+                  archive="${RUNNER_TEMP}/ko.tar.gz"
+                  curl -fsSL -o "${archive}" \
+                      "https://github.com/ko-build/ko/releases/download/v${KO_VERSION}/ko_${KO_VERSION}_Linux_x86_64.tar.gz"
+                  echo "${KO_SHA256}  ${archive}" | sha256sum --check
+                  mkdir -p "${RUNNER_TEMP}/ko"
+                  tar -C "${RUNNER_TEMP}/ko" -xzf "${archive}" ko
+                  echo "${RUNNER_TEMP}/ko" >> "${GITHUB_PATH}"
 
             - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
@@ -105,12 +116,15 @@ jobs:
             # unchanged image isn't signed again.
             - name: Build, push and sign
               env:
+                  GITHUB_TOKEN: ${{ github.token }}
                   KO_DOCKER_REPO: ghcr.io/${{ github.repository_owner }}/hl-agents/${{ matrix.image }}
                   GOFLAGS: -buildvcs=false
                   IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/build.yaml@${{ github.ref }}
                   SOURCE: https://github.com/${{ github.repository }}
                   PROGRAM: ${{ matrix.program }}
               run: |
+                  # cosign uses this login too.
+                  printf '%s' "${GITHUB_TOKEN}" | ko login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
                   image=$(ko build --bare \
                       --tags latest \
                       --image-label "org.opencontainers.image.source=${SOURCE}" \
