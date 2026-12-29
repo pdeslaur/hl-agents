@@ -11,6 +11,7 @@
 /guides/add-to-your-own-hl/
 /guides/configure-agents/
 /guides/configure-agents/add-skills/
+/guides/configure-agents/give-each-agent-its-own-identity/
 /guides/configure-agents/keep-part-of-your-subscription/
 /guides/configure-agents/let-an-agent-push/
 /guides/configure-agents/limit-network-access/
