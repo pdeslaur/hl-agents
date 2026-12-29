@@ -299,7 +299,7 @@ func (r *RexKrunRunner) end(ctx context.Context, tab Tab, req RunRequest, res Ru
 
 // RemoveContainer removes a container and its microVM, running or not. One that's already gone isn't an error.
 func (r *RexKrunRunner) RemoveContainer(ctx context.Context, name string) error {
-	if _, _, err := r.execFn()(ctx, r.podmanBin(), "rm", "--force", "--ignore", "--time", "0", name); err != nil {
+	if _, err := r.podman(ctx, "rm", "--force", "--ignore", "--time", "0", name); err != nil {
 		return fmt.Errorf("podman rm failed: %w", err)
 	}
 	return nil
@@ -307,7 +307,7 @@ func (r *RexKrunRunner) RemoveContainer(ctx context.Context, name string) error 
 
 // Containers returns the names of the user's containers, running or not.
 func (r *RexKrunRunner) Containers(ctx context.Context) ([]string, error) {
-	out, _, err := r.execFn()(ctx, r.podmanBin(), "ps", "--all", "--format", "{{.Names}}")
+	out, err := r.podman(ctx, "ps", "--all", "--format", "{{.Names}}")
 	if err != nil {
 		return nil, fmt.Errorf("podman ps failed: %w", err)
 	}
@@ -522,15 +522,23 @@ func writeEnvFile(dir, container string, env map[string]string) (string, error) 
 	return f.Name(), nil
 }
 
-func (r *RexKrunRunner) execFn() ExecFunc {
+func (r *RexKrunRunner) podman(ctx context.Context, args ...string) ([]byte, error) {
 	if r.Exec != nil {
-		return r.Exec
+		out, _, err := r.Exec(ctx, r.podmanBin(), args...)
+		return out, err
 	}
-	return defaultExec
+	cmd := exec.CommandContext(ctx, r.podmanBin(), args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
 }
 
 func (r *RexKrunRunner) rex() rex.Client {
-	return rex.Client{Bin: r.rexBin(), Exec: r.execFn()}
+	return rex.Client{Bin: r.rexBin(), Exec: r.Exec}
 }
 
 func (r *RexKrunRunner) rexBin() string {
@@ -552,20 +560,4 @@ func (r *RexKrunRunner) krunBin() string {
 		return r.KrunBin
 	}
 	return "/usr/bin/krun"
-}
-
-func defaultExec(ctx context.Context, name string, args ...string) ([]byte, int, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err == nil {
-		return stdout.Bytes(), 0, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return stdout.Bytes(), exitErr.ExitCode(), fmt.Errorf("%w: %s", err, stderr.String())
-	}
-	return stdout.Bytes(), 1, err
 }
