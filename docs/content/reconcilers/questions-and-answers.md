@@ -11,7 +11,7 @@ Questions are off by default. They work with Claude Code and `agy`.
 
 ## Turn on questions
 
-1. Set `questionIdentity` on the agent, next to `stsIdentity`. It must differ from `stsIdentity`, and `hl check` refuses it without a `githubIssues` reconciler:
+1. Set `questionIdentity` on the agent, next to `stsIdentity`. It must differ from every agent's `stsIdentity`, and `hl check` refuses it without a `githubIssues` reconciler:
 
    ```cue
    sources: github: observerIdentity: "hl-agents-reader"

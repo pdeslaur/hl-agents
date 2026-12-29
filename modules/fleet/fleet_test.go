@@ -715,6 +715,59 @@ func TestRenderChecksSources(t *testing.T) {
 	}
 }
 
+func TestRenderChecksIdentitiesAcrossAgents(t *testing.T) {
+	base := Agent{CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Prompt: "Work"}
+	pusher := func(identity string) Agent {
+		a := base
+		a.STSIdentity = identity
+		return a
+	}
+	asker := func(sts, question string) Agent {
+		a := pusher(sts)
+		a.QuestionIdentity = question
+		a.Reconciler = &Reconciler{GitHubIssues: &GitHubIssuesReconciler{}}
+		return a
+	}
+	auditor := func(sts, issues string) Agent {
+		a := pusher(sts)
+		a.IssuesIdentity = issues
+		a.Reconciler = &Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: []string{"internal/*"}}}
+		return a
+	}
+	reviewer := func(sts, checks string) Agent {
+		a := pusher(sts)
+		a.ChecksIdentity = checks
+		a.Reconciler = &Reconciler{GitHubReviews: &GitHubReviewsReconciler{}}
+		return a
+	}
+	for name, tc := range map[string]struct {
+		// a is checked before b.
+		a, b Agent
+		want string
+	}{
+		"questionIdentity":            {pusher("agents"), asker("", "agents"), `agent "a": stsIdentity, whose token the microVM gets, must differ from the questionIdentity of agent "b"`},
+		"issuesIdentity":              {pusher("agents"), auditor("", "agents"), `agent "a": stsIdentity, whose token the microVM gets, must differ from the issuesIdentity of agent "b"`},
+		"checksIdentity":              {pusher("agents"), reviewer("", "agents"), `agent "a": stsIdentity, whose token the microVM gets, must differ from the checksIdentity of agent "b"`},
+		"questionIdentity of checked": {asker("", "agents"), pusher("agents"), `agent "a": questionIdentity must differ from the stsIdentity of agent "b"`},
+		"issuesIdentity of checked":   {auditor("", "agents"), pusher("agents"), `agent "a": issuesIdentity must differ from the stsIdentity of agent "b"`},
+		"checksIdentity of checked":   {reviewer("", "agents"), pusher("agents"), `agent "a": checksIdentity must differ from the stsIdentity of agent "b"`},
+		"unset":                       {pusher(""), auditor("", ""), ""},
+		"unset stsIdentity":           {pusher(""), reviewer("", "checks"), ""},
+		"shared stsIdentity":          {asker("agents", "questions"), reviewer("agents", "checks"), ""},
+		"shared host-only identity":   {asker("agents", "host"), reviewer("", "host"), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var bnd bundle.Bundle
+			b := modules.NewBuilder(&bnd, "fleet", map[string]string{})
+			f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", Sources: &Sources{GitHub: &GitHubSource{ObserverIdentity: "reader"}}, Agents: map[string]Agent{"a": tc.a, "b": tc.b}}
+			err := f.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, b)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Render() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestRenderRequiresObserverIdentityForReconcilers(t *testing.T) {
 	const missing = `agent "fixer": reconciler needs the fleet's sources.github.observerIdentity`
 	reconciler := &Reconciler{GitHubIssues: &GitHubIssuesReconciler{Label: "agent"}}

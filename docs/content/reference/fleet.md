@@ -121,7 +121,7 @@ sources: github: {
 
 **`hl check` and `hl apply` refuse a fleet that has an agent with a `reconciler` and no `observerIdentity`.** `hl agent apply` can't check this for an agent that's [deployed on its own]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}), so set `observerIdentity` on its host's fleet yourself. Without it, `hl-agentd` logs an error that names the agent and doesn't look for its work.
 
-**`hl check` can't compare the identities of an agent that's deployed on its own.** `hl-agentd` refuses to start its runs when its `stsIdentity` is the fleet's `observerIdentity`.
+**`hl check` can't compare the identities of an agent that's deployed on its own.** `hl-agentd` refuses to start its runs when its `stsIdentity` is the fleet's `observerIdentity`. When one agent's `stsIdentity` is another agent's `questionIdentity`, `issuesIdentity` or `checksIdentity`, it refuses to start runs of both.
 
 ## `#Events`
 
