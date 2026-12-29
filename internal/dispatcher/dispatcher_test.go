@@ -547,6 +547,39 @@ func TestInvalidSettingRefusesRun(t *testing.T) {
 	}
 }
 
+func TestIdentityClashRefusesRunsOfBothAgents(t *testing.T) {
+	fixer := testAgent()
+	fixer.STSIdentity = "agents"
+	reviewer := testAgent()
+	reviewer.ChecksIdentity = "agents"
+	reviewer.Reconciler = &fleet.Reconciler{GitHubReviews: &fleet.GitHubReviewsReconciler{}}
+	reviewer.Prompt = "Review it"
+	srv := newTestServer(t, t.TempDir(), "fixer", fixer)
+	srv.Runner = &fakeRunner{run: func(runner.RunRequest) { t.Error("a run started, want none") }}
+	// As when hl agent apply adds an agent while hl-agentd runs.
+	srv.UpdateAgents(t.Context(), map[string]fleet.Agent{"fixer": fixer, "reviewer": reviewer})
+
+	for name, want := range map[string]string{
+		"fixer":    `agent "fixer": stsIdentity, whose token the microVM gets, must differ from the checksIdentity of agent "reviewer"`,
+		"reviewer": `agent "reviewer": checksIdentity must differ from the stsIdentity of agent "fixer"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(DispatchRequest{Agent: name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			srv.Handler(t.Context()).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/runs", bytes.NewReader(body)))
+			if got := w.Body.String(); w.Code != http.StatusBadRequest || !strings.Contains(got, want) {
+				t.Errorf("POST /runs = %d %s, want 400 with %q", w.Code, got, want)
+			}
+			if got := runsCounted(srv, name); got != 0 {
+				t.Errorf("counted %d runs, want none", got)
+			}
+		})
+	}
+}
+
 func TestListAgentsShowsRateLimitUse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		agent := testAgent()

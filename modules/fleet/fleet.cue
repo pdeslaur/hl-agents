@@ -187,22 +187,24 @@ import "github.com/pdeslaur/hl/schema"
 	stsIdentity?: string
 	// Optional octo-sts trust policy identity that hl-agentd uses to post the
 	// agent's question on its issue and to record the answer. Its token stays
-	// on the host. It must differ from stsIdentity and needs a githubIssues
-	// reconciler. Questions are off when it's not set.
+	// on the host. It must differ from every agent's stsIdentity and needs a
+	// githubIssues reconciler. Questions are off when it's not set.
 	questionIdentity?: string & != ""
 	// Optional octo-sts trust policy identity that hl-agentd uses to list open
 	// managed issues before an audit run and reconcile what the agent reports
 	// with the report_findings tool into GitHub issues after a successful exit.
-	// Its token stays on the host. It must differ from stsIdentity and needs a
-	// githubPaths reconciler. Findings reconciliation is off when it's not set.
+	// Its token stays on the host. It must differ from every agent's stsIdentity
+	// and needs a githubPaths reconciler. Findings reconciliation is off when
+	// it's not set.
 	issuesIdentity?: string & != ""
 	// Optional settings for GitHub issues filed from an audit agent's findings.
 	// Needs issuesIdentity and a githubPaths reconciler.
 	issues?: #Issues
 	// Optional octo-sts trust policy identity that hl-agentd uses to publish
 	// what the agent reports with the report_review tool as a check on the
-	// commit. Its token stays on the host. It must differ from stsIdentity. A
-	// githubReviews reconciler requires it, and no other reconciler can have it.
+	// commit. Its token stays on the host. It must differ from every agent's
+	// stsIdentity. A githubReviews reconciler requires it, and no other
+	// reconciler can have it.
 	checksIdentity?: string & != ""
 	// Optional domain allowlist (exact host or "*.suffix"). Empty allows broad
 	// public HTTP/HTTPS while always blocking RFC1918/LAN/loopback/Tailscale.

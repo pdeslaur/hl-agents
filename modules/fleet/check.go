@@ -3,6 +3,7 @@ package fleet
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -53,19 +54,49 @@ func (a Agent) checkSchedule() error {
 	return nil
 }
 
-// CheckAgent returns an error that names the agent when its microVMs would get a token of s's observerIdentity.
-// Agent.Check can't see this, because an agent deployed on its own doesn't have the fleet's sources.
-func (s *Sources) CheckAgent(name string, a Agent) error {
-	if s == nil || s.GitHub == nil || s.GitHub.ObserverIdentity == "" {
-		return nil
-	}
-	if a.STSIdentity == s.GitHub.ObserverIdentity {
+// CheckAgent returns an error that names the agent when its microVMs would get a token that must stay on the host, or
+// when another agent's microVMs would get one of its own. Agent.Check can't see this, because an agent deployed on its
+// own doesn't have the rest of the fleet.
+func (c Config) CheckAgent(name string, a Agent) error {
+	return checkIdentities(c.Sources, c.Agents, name, a)
+}
+
+func checkIdentities(s *Sources, agents map[string]Agent, name string, a Agent) error {
+	if s != nil && s.GitHub != nil && s.GitHub.ObserverIdentity != "" && a.STSIdentity == s.GitHub.ObserverIdentity {
 		return fmt.Errorf("agent %q: stsIdentity, whose token the microVM gets, must differ from the fleet's sources.github.observerIdentity", name)
+	}
+	for _, other := range slices.Sorted(maps.Keys(agents)) {
+		// Agent.Check compares the identities within one agent.
+		if other == name {
+			continue
+		}
+		o := agents[other]
+		if setting := o.hostIdentitySetting(a.STSIdentity); setting != "" {
+			return fmt.Errorf("agent %q: stsIdentity, whose token the microVM gets, must differ from the %s of agent %q", name, setting, other)
+		}
+		if setting := a.hostIdentitySetting(o.STSIdentity); setting != "" {
+			return fmt.Errorf("agent %q: %s must differ from the stsIdentity of agent %q, whose token the microVM gets", name, setting, other)
+		}
 	}
 	return nil
 }
 
-// checkReconciler is separate from CheckAgent, which hl-agentd also calls for runs that don't need the observerIdentity.
+// hostIdentitySetting returns the name of a's setting that keeps identity's token on the host, or "" if none does.
+func (a Agent) hostIdentitySetting(identity string) string {
+	switch identity {
+	case "":
+		return ""
+	case a.QuestionIdentity:
+		return "questionIdentity"
+	case a.IssuesIdentity:
+		return "issuesIdentity"
+	case a.ChecksIdentity:
+		return "checksIdentity"
+	}
+	return ""
+}
+
+// checkReconciler is separate from checkIdentities, which hl-agentd also calls for runs that don't need the observerIdentity.
 func (s *Sources) checkReconciler(name string, a Agent) error {
 	if a.Reconciler == nil || s != nil && s.GitHub != nil && s.GitHub.ObserverIdentity != "" {
 		return nil

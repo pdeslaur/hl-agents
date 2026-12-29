@@ -496,7 +496,10 @@ type preparedRun struct {
 }
 
 func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun, error) {
-	agent, ok := s.agentConfig(req.Agent)
+	s.mu.Lock()
+	config := s.Config
+	s.mu.Unlock()
+	agent, ok := config.Agents[req.Agent]
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, req.Agent)
 	}
@@ -512,7 +515,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	if err := agent.Check(req.Agent); err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidRequest, err)
 	}
-	if err := s.Config.Sources.CheckAgent(req.Agent, agent); err != nil {
+	if err := config.CheckAgent(req.Agent, agent); err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidRequest, err)
 	}
 	memoryMiB, err := agent.MemoryMiB()

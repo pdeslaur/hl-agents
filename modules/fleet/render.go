@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
+	"slices"
 
 	"github.com/pdeslaur/hl"
 	"github.com/pdeslaur/hl/bundle"
@@ -37,11 +39,12 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	if h.Platform.Init != bundle.Systemd {
 		return fmt.Errorf("agents.fleet requires systemd, host %s uses %s", h.Name, h.Platform.Init)
 	}
-	for name, a := range f.Agents {
+	for _, name := range slices.Sorted(maps.Keys(f.Agents)) {
+		a := f.Agents[name]
 		if err := a.Check(name); err != nil {
 			return err
 		}
-		if err := f.Sources.CheckAgent(name, a); err != nil {
+		if err := checkIdentities(f.Sources, f.Agents, name, a); err != nil {
 			return err
 		}
 		if err := f.Sources.checkReconciler(name, a); err != nil {
