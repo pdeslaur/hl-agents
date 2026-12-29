@@ -909,6 +909,25 @@ func TestCanceledRun(t *testing.T) {
 			f.host.check(t, 0, 0)
 			f.checkFiles(0)
 		},
+		"can't tell if the tab is open": func(t *testing.T) {
+			f, s, ctx := canceled(t, false)
+			f.host.set(func() { f.host.failLs = true })
+			s.checkRuns(ctx)
+			f.host.check(t, 1, 1)
+			f.checkFiles(1)
+		},
+		"tab can't be closed at first": func(t *testing.T) {
+			f, s, ctx := canceled(t, false)
+			f.host.set(func() { f.host.failKill = true })
+			time.Sleep(61 * time.Minute)
+			s.checkRuns(ctx)
+			f.host.check(t, 1, 1)
+			f.checkFiles(1)
+			f.host.set(func() { f.host.failKill = false })
+			s.checkRuns(ctx)
+			f.host.check(t, 0, 0)
+			f.checkFiles(0)
+		},
 		"restart": func(t *testing.T) {
 			f, _, _ := canceled(t, false)
 			f.start()

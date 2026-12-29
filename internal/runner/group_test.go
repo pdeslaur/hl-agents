@@ -410,6 +410,76 @@ func TestOverviewOpensOnceForRunsTogether(t *testing.T) {
 	f.check(t, "app #118 Fix login: Overview, worker, worker")
 }
 
+// windowRunner fails the test when it runs anything but window close and window ls, such as kill.
+func windowRunner(t *testing.T, closeCode, lsCode int, windows string) *RexKrunRunner {
+	exit := func(code int, out string) ([]byte, int, error) {
+		if code != 0 {
+			return nil, code, fmt.Errorf("exit status %d", code)
+		}
+		return []byte(out), 0, nil
+	}
+	return &RexKrunRunner{Exec: func(_ context.Context, _ string, args ...string) ([]byte, int, error) {
+		switch strings.Join(args, " ") {
+		case "window close -s s w":
+			return exit(closeCode, "")
+		case "window ls -s s --json":
+			return exit(lsCode, windows)
+		}
+		t.Errorf("unexpected command %q", args)
+		return nil, 1, errors.New("unexpected command")
+	}}
+}
+
+const (
+	tabAndOther = `{"windows":[{"window_id":"w"},{"window_id":"other"}]}`
+	onlyOther   = `{"windows":[{"window_id":"other"}]}`
+)
+
+func TestCloseTab(t *testing.T) {
+	for _, tt := range []struct {
+		name              string
+		closeCode, lsCode int
+		windows           string
+		wantErr           bool
+	}{
+		{name: "still open", closeCode: 1, windows: tabAndOther, wantErr: true},
+		{name: "closed despite the error", closeCode: 1, windows: onlyOther},
+		{name: "already gone", closeCode: 3, windows: onlyOther},
+		{name: "session gone", closeCode: 1, lsCode: 3},
+		{name: "can't close or list", closeCode: 1, lsCode: 1, wantErr: true},
+		{name: "can't list", lsCode: 1, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := windowRunner(t, tt.closeCode, tt.lsCode, tt.windows)
+			if err := r.CloseTab(t.Context(), Tab{SessionID: "s", WindowID: "w"}); (err != nil) != tt.wantErr {
+				t.Errorf("CloseTab = %v, want error %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestTabOpen(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		lsCode        int
+		windows       string
+		want, wantErr bool
+	}{
+		{name: "open", windows: tabAndOther, want: true},
+		{name: "closed", windows: onlyOther},
+		{name: "session gone", lsCode: 3},
+		{name: "can't list", lsCode: 1, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := windowRunner(t, 0, tt.lsCode, tt.windows)
+			open, err := r.TabOpen(t.Context(), Tab{SessionID: "s", WindowID: "w"})
+			if open != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("TabOpen = %t, %v, want %t, error %t", open, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 func alwaysIdle() bool { return true }
 
 func TestCloseGroup(t *testing.T) {
