@@ -152,7 +152,7 @@ Use each word only for the meaning it has here, in code and in docs. Some names 
 | **Reconcile** | To do a sweep right away, as `hl-agentctl reconcile` does |
 | **Reconciler** | The whole loop: find work, check limits, run the agent, follow up. Its folder holds what is specific to one kind of work: its source and its hooks. An agent selects one with the `reconciler` field. |
 | **Run** | One execution of an agent, from acceptance to cleanup |
-| **Session** | A Rex session, which has a tab for each of its runs |
+| **Session** | A Rex session, which has a tab for each of its runs. Runs that reconcilers start in the same repository share one. |
 | **Source** | The part of a reconciler that finds work items, and looks up queued ones |
 | **Sweep** | One look for work outside the queue, which starts one run at most: by `hl-agentctl reconcile`, or a schedule |
 | **Work item** | One thing for an agent to work on: an issue, a pull request or a folder |

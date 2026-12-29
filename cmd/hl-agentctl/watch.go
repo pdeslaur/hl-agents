@@ -21,17 +21,16 @@ const (
 	watchTimeout  = 10 * time.Second
 	// clearScreen keeps the terminal's scrollback.
 	clearScreen = "\x1b[H\x1b[2J"
-	// maxTitle and maxRunError are in bytes.
-	maxTitle    = 120
+	// maxText and maxRunError are in bytes.
+	maxText     = 120
 	maxRunError = 200
 )
 
 // cmdWatch shows a group's runs on out until ctx is done. While hl-agentd
 // doesn't answer, the last list stays on screen.
 func cmdWatch(ctx context.Context, c *http.Client, out io.Writer, args []string) error {
-	// In a shell, an unquoted # starts a comment.
-	if len(args) != 1 || !strings.Contains(args[0], " ") {
-		return errors.New(`one issue is required, in quotes, such as "example/app #118"`)
+	if len(args) != 1 || !strings.Contains(args[0], "/") {
+		return errors.New("one repository is required, such as example/app")
 	}
 	key := args[0]
 	ticker := time.NewTicker(watchInterval)
@@ -89,18 +88,7 @@ func getGroup(ctx context.Context, c *http.Client, key string) (dispatcher.Group
 // groupText is what watch shows for group at now, in now's time zone.
 func groupText(group dispatcher.GroupRuns, now time.Time) string {
 	var b strings.Builder
-	b.WriteString(untrusted.Line(group.Key, maxTitle))
-	if title := untrusted.Line(group.Title, maxTitle); title != "" {
-		b.WriteString("  " + title)
-	}
-	b.WriteString("\n")
-	if link := untrusted.URL(group.URL); link != "" {
-		b.WriteString(link + "\n")
-	}
-	if group.PullRequest > 0 {
-		fmt.Fprintf(&b, "Pull request  #%d\n", group.PullRequest)
-	}
-	b.WriteString("\n")
+	b.WriteString(untrusted.Line(group.Key, maxText) + "\n\n")
 	if len(group.Runs) == 0 {
 		b.WriteString("No runs yet. Waiting for the first one.\n")
 		return b.String()
@@ -108,7 +96,7 @@ func groupText(group dispatcher.GroupRuns, now time.Time) string {
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "AGENT\tWORK\tSTARTED\tTOOK\tRESULT")
 	for _, r := range group.Runs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Agent, orDash(untrusted.Line(r.Work, maxTitle)), startedText(r.StartedAt, now), tookText(r, now), resultText(r))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Agent, orDash(untrusted.Line(r.Work, maxText)), startedText(r.StartedAt, now), tookText(r, now), resultText(r))
 	}
 	_ = tw.Flush()
 	return b.String()

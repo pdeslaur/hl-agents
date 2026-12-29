@@ -37,9 +37,6 @@ type WorkItem struct {
 	PR               *PullRequest
 	Findings         []PRFinding
 	Data             any
-	// Session names the Rex session that the item's run shares with others in Repo. When it's empty, the runs for
-	// one issue or pull request share theirs.
-	Session string
 	// Work names what the run works on, for people. When it's empty, that's the issue or pull request.
 	Work string
 	// Hooks is nil for a reconciler that does nothing around a run.

@@ -28,7 +28,7 @@ By default, [`tailscale`]({{< relref "/reference/fleet#fleet" >}}) is `true`, so
 
 ## Open a session
 
-Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on `<host>-agents` in Rex, then the tab named after its agent. An issue's session is named after it, such as `app #118 Fix the login page`. Its first tab, **Overview**, lists the runs for the issue and their results. A run you started by hand has a session named after its [label]({{< relref "/learn/how-a-run-works#label" >}}).
+Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on `<host>-agents` in Rex, then the tab named after its agent and work, such as `issue-worker #118`. The session is named after the repository, such as `app` for `example/app`. Its first tab, **Overview**, lists the runs in the repository and their results. A run you started by hand has a session named after its [label]({{< relref "/learn/how-a-run-works#label" >}}).
 
 **A tab closes once its agent has been finished for [`keepOpen`]({{< relref "/reference/agent#agent" >}})** (2 minutes by default), output included. To read the output later, set a longer time, such as `"1h"`. See [When a tab closes]({{< relref "/reference/agent#when-a-tab-closes" >}}).
 
@@ -36,17 +36,17 @@ Open the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}) on
 
 ## Close a tab
 
-To close one run's tab before [`keepOpen`]({{< relref "/reference/agent#agent" >}}) has passed, pass its session ID, from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}), and its agent's name. `rex` calls a tab a window:
+To close one run's tab before [`keepOpen`]({{< relref "/reference/agent#agent" >}}) has passed, pass its session ID, from the `SESSION` column of [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}), and the tab's name in quotes. `rex` calls a tab a window:
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
   /usr/local/bin/rex window close \
-  -s session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1 issue-worker
+  -s session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1 "issue-worker #118"
 ```
 
-If the agent has several tabs in the session, pass the run's `windowId` from [`GET /runs`]({{< relref "/reference/http-api#run-record" >}}) instead of its name.
+If several tabs have that name, pass the run's `windowId` from [`GET /runs`]({{< relref "/reference/http-api#run-record" >}}) instead.
 
-**`rex kill` ends every run in a session.** Use it for a run you started by hand, which has a session to itself, to stop all the work on an issue, or to close the session of finished work before it [closes by itself]({{< relref "/reference/agent#when-a-shared-session-closes" >}}):
+**`rex kill` ends every run in a session.** Use it for a run you started by hand, which has a session to itself, to stop all the work that reconcilers started in a repository, or to close a session without runs in progress before it [closes by itself]({{< relref "/reference/agent#when-a-shared-session-closes" >}}):
 
 ```bash
 sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \

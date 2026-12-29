@@ -152,12 +152,11 @@ func (s *Source) Match(repo string, items reconcile.Items) ([]string, error) {
 
 func (s *Source) workItem(ctx context.Context, repo, branch string, work Work) (*reconcile.WorkItem, error) {
 	item := &reconcile.WorkItem{
-		Repo:    repo,
-		Label:   RunLabel(work.Path),
-		Branch:  branch,
-		Data:    &work,
-		Session: "audits",
-		Work:    work.Path,
+		Repo:   repo,
+		Label:  RunLabel(work.Path),
+		Branch: branch,
+		Data:   &work,
+		Work:   work.Path,
 	}
 	if s.hooks != nil {
 		var err error

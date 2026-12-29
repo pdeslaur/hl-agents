@@ -15,17 +15,17 @@ Run these commands on the host (`3000` is the default [`uid`]({{< relref "/refer
    sudo -u agents /var/lib/hl-agents/bin/hl-agentctl runs
    ```
 
-2. Close its tab, with the ID from the `SESSION` column and the agent's name:
+2. Close its tab, with the ID from the `SESSION` column and the tab's name in quotes, which is the agent's name and its [work]({{< relref "/reference/agent#session-names" >}}):
 
    ```bash
    sudo -u agents env XDG_RUNTIME_DIR=/run/user/3000 \
      /usr/local/bin/rex window close \
-     -s session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1 issue-worker
+     -s session:01a29138-c2e8-75c9-8cd0-1ff9ca643bf1 "issue-worker #118"
    ```
 
-   If the agent has several tabs in the session, pass the run's `windowId` from [`GET /runs`]({{< relref "/reference/http-api#run-record" >}}) instead of its name.
+   If several tabs have that name, pass the run's `windowId` from [`GET /runs`]({{< relref "/reference/http-api#run-record" >}}) instead.
 
-   A run you started by hand has a session to itself, so end that with `rex kill` and the session ID. For other runs, `rex kill` also stops every other agent in the session.
+   A run you started by hand has a session to itself, so end that with `rex kill` and the session ID. For other runs, `rex kill` also stops every other run that reconcilers started in the repository.
 
 `hl-agentd` then removes the microVM: at once if it's still waiting on the run, or within a minute if you interrupted `hl-agentctl`.
 

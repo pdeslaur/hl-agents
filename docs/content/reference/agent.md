@@ -105,15 +105,18 @@ The [time limit]({{< relref "/learn/what-limits-a-run#time-limit" >}}) starts wh
 
 ### Session names
 
-Runs for the same change share a [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), each in a tab named after its agent. Its first tab, **Overview**, shows the same list of runs as [`hl-agentctl watch`]({{< relref "/reference/hl-agentctl#watch" >}}).
+Runs that a reconciler starts in the same repository share a [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), each in a tab named after its agent and work. Its first tab, **Overview**, shows the same list of runs as [`hl-agentctl watch`]({{< relref "/reference/hl-agentctl#watch" >}}).
 
-| Run for | Session name |
-|---|---|
-| Issue 118 in `example/app` | `app #118` and the issue's title |
-| A pull request from the branch `agent/issue-118` | The same session |
-| Any other pull request | `app PR #156` and its title |
-| A path audit | `app audits` |
-| A run started by hand, or by a `schedule` | The run's label |
+| Run for | Session name | Tab name |
+|---|---|---|
+| Issue 118 in `example/app` | `app` | `issue-worker #118` |
+| Pull request 156 in `example/app` | `app` | `pr-reviewer PR #156` |
+| An audit of `internal/runner` in `example/app` | `app` | `code-audit internal/runner` |
+| A run started by hand, or by a `schedule` without a `reconciler` | The run's label | Chosen by Rex |
+
+**Repositories of the same name have a session each.** The sessions of `example/app` and `other/app` are both called `app`, and the first line of the Overview tells them apart.
+
+**A tab's name is cut at 128 bytes.**
 
 **A run opens in the background.** The tab you're using keeps the focus.
 
@@ -143,15 +146,9 @@ By default, a run's tab [closes]({{< relref "/learn/how-a-run-works#closing-fini
 
 ### When a shared session closes
 
-**A shared session closes an hour after its work is over**, with its Overview:
+**A shared session closes an hour after its last run ended**, with its Overview. It can take a few minutes longer.
 
-| Session for | Closes an hour after |
-|---|---|
-| An issue | The issue is closed |
-| Any other pull request | The pull request is closed or merged |
-| Path audits | The last audit ended |
-
-It can take a few minutes longer. The session stays open while it has a run in progress or a tab that waits for `keepOpen`, and when you reopen the issue in time. It also stays open while `hl-agentd` can't read the issue or pull request on GitHub, which it does as an agent that worked on it. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept.
+The session stays open while it has a run in progress or a tab that waits for `keepOpen`. The Overview's list of runs is deleted with the session, but [transcripts]({{< relref "/guides/fix-problems/read-a-past-run" >}}) are kept.
 
 **If you close the session yourself, it stays closed until the next run.** If you only closed the Overview, the session closes with its last run's tab. A run with a session to itself takes the session with it.
 

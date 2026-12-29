@@ -28,23 +28,19 @@ type Tab struct {
 type Group struct {
 	// Key identifies the group, also after a restart.
 	Key string
-	// Name and Title make up the session's name. Title can be untrusted text.
-	Name  string
-	Title string
-	// TitleIsFallback has Title used only when no earlier run of the group had one.
-	TitleIsFallback bool
-	// Tab is the name of the run's tab.
+	// Name is the session's name.
+	Name string
+	// Tab is the name of the run's tab. It can be untrusted text.
 	Tab string
 }
 
 // groupSession is the last session opened for a group. It may be gone.
 type groupSession struct {
 	SessionID string `json:"sessionId"`
-	Title     string `json:"title,omitempty"`
 }
 
-// maxSessionName is the longest name that Rex accepts.
-const maxSessionName = 128
+// maxTabName is the longest name that Rex accepts.
+const maxTabName = 128
 
 const overviewTab = "Overview"
 
@@ -78,13 +74,10 @@ func (r *RexKrunRunner) openGroupTab(ctx context.Context, g Group, keepOpen bool
 		return Tab{}, fmt.Errorf("%w: %w", errNotGrouped, err)
 	}
 	saved := sessions[g.Key]
-	title := g.Title
-	if g.TitleIsFallback && saved.Title != "" {
-		title = saved.Title
-	}
+	tab := untrusted.Line(g.Tab, maxTabName)
 
 	save := func(sessionID string) {
-		now := groupSession{SessionID: sessionID, Title: title}
+		now := groupSession{SessionID: sessionID}
 		if now == saved {
 			return
 		}
@@ -98,18 +91,17 @@ func (r *RexKrunRunner) openGroupTab(ctx context.Context, g Group, keepOpen bool
 	var created rex.Session
 	err = rex.ErrNotFound
 	if saved.SessionID != "" {
-		created, err = r.rex().NewWindow(ctx, saved.SessionID, g.Tab, keepOpen, command...)
+		created, err = r.rex().NewWindow(ctx, saved.SessionID, tab, keepOpen, command...)
 	}
 	if errors.Is(err, rex.ErrNotFound) {
-		name := untrusted.Line(g.Name+" "+title, maxSessionName)
-		if id := r.openOverview(ctx, g.Key, name); id != "" {
+		if id := r.openOverview(ctx, g.Key, g.Name); id != "" {
 			save(id)
-			created, err = r.rex().NewWindow(ctx, id, g.Tab, keepOpen, command...)
+			created, err = r.rex().NewWindow(ctx, id, tab, keepOpen, command...)
 			if err != nil || created.WindowID == "" || created.BlockID == "" {
 				r.closeOverview(ctx, id)
 			}
 		} else {
-			created, err = r.rex().New(ctx, name, g.Tab, keepOpen, command...)
+			created, err = r.rex().New(ctx, g.Name, tab, keepOpen, command...)
 		}
 	}
 	var failed *rex.Error

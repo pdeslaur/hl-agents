@@ -15,7 +15,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | [`GET /healthz`](#get-healthz) | Check that `hl-agentd` is up |
 | [`GET /agents`](#get-agents) | List the agents |
 | [`GET /runs`](#get-runs) | List recent runs |
-| [`GET /groups/{key}`](#get-groupskey) | List the runs of one issue |
+| [`GET /groups/{key}`](#get-groupskey) | List the runs in one repository |
 | [`POST /runs`](#post-runs) | Start a run |
 | [`POST /interactive`](#post-interactive) | Start or resume a session to work in |
 | [`POST /reconcile`](#post-reconcile) | Look for work now, and start a run if there's some |
@@ -131,7 +131,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `repo` | string | The repository. Left out if the run has none. |
 | `work` | string | What a reconciler started the run for: an issue, such as `#118`, a pull request, such as `PR #156`, or the folder of a path audit, `.` for the whole repository. Control characters are removed, and it's cut at 200 bytes. Left out for other runs, and if the run started before `hl-agentd` recorded it. |
 | `status` | string | `running`, `succeeded` or `failed` |
-| `sessionId` | string | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs for the same issue or pull request share. Left out until the run's tab is open. |
+| `sessionId` | string | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs that reconcilers start in the same repository share. Left out until the run's tab is open. |
 | `windowId` | string | The ID of the run's tab in that session. Left out until the tab is open, and when the run has the session to itself. |
 | `blockId` | string | The ID of the agent's terminal in that session. Left out like `sessionId`. |
 | `exitCode` | int | The exit code. It's `0` while the run is going. |
@@ -147,19 +147,16 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 
 ## `GET /groups/{key}`
 
-List the runs that reconcilers started for an issue and its pull request. `key` is `example/app #118`, `example/app PR #156` for a pull request that doesn't come from an issue's branch, or `example/app audits`. Escape it in the URL:
+List the runs that reconcilers started in a repository. `key` is the repository, such as `example/app`. Escape its `/` in the URL:
 
 ```bash
 sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
-  http://localhost/groups/example%2Fapp%20%23118
+  http://localhost/groups/example%2Fapp
 ```
 
 ```json
 {
-  "key": "example/app #118",
-  "title": "Imports skip the last row",
-  "url": "https://github.com/example/app/issues/118",
-  "pullRequest": 156,
+  "key": "example/app",
   "runs": [
     {
       "label": "issue-118",
@@ -178,18 +175,15 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | Field | Type | Description |
 |---|---|---|
 | `key` | string | The key from the URL |
-| `title` | string | The title of the issue, or of the pull request when no run worked on the issue. Anyone who can open an issue can choose it, so clean it before you print it. Left out if there's none. |
-| `url` | string | The link to that issue or pull request. Left out if there's none. |
-| `pullRequest` | int | The number of the pull request. Left out while [none is known]({{< relref "/reference/hl-agentctl#watch" >}}). |
 | `runs` | list of objects | The [run records](#run-record), oldest first, or `[]` if there are none |
 
 **The list has the last 100 runs.** Over that, the oldest finished runs are dropped. A run in progress is always listed.
 
-**The list is kept on disk, in `<home>/state/groups/`.** Restarting `hl-agentd` doesn't clear it. It's deleted when `hl-agentd` [closes the session]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) of finished work.
+**The list is kept on disk, in `<home>/state/groups/`.** Restarting `hl-agentd` doesn't clear it. It's deleted when `hl-agentd` [closes the session]({{< relref "/reference/agent#when-a-shared-session-closes" >}}).
 
 | Status | Meaning |
 |---|---|
-| `200` | The runs. An issue that no agent worked on, or whose list was deleted, has an empty list. |
+| `200` | The runs. A repository without such runs, or whose list was deleted, has an empty list. |
 | `500` | `hl-agentd` couldn't read the saved list |
 
 ## `POST /runs`

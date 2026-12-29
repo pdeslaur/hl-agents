@@ -16,31 +16,26 @@ func (i oneItem) Next(context.Context, []string, reconcile.TokenFunc, reconcile.
 	return &item, nil
 }
 
-func TestReconcileGroupsRuns(t *testing.T) {
-	pr := func(branch string) oneItem {
-		return oneItem{Label: "pr-156", Branch: branch, PR: &reconcile.PullRequest{Number: 156, Title: "Retry", HeadRef: branch}}
-	}
-	other := runner.Group{Key: "example/app PR #156", Name: "app PR #156", Title: "Retry", Tab: "dev"}
+func TestReconcileGroupsRunsByRepository(t *testing.T) {
+	group := func(repo, tab string) runner.Group { return runner.Group{Key: repo, Name: "app", Tab: tab} }
+	issue := &reconcile.Issue{Number: 118, Title: "Fix login"}
 	for _, tt := range []struct {
 		name string
 		item oneItem
 		want runner.Group
 	}{
-		{"issue", oneItem{Label: "issue-118", Issue: &reconcile.Issue{Number: 118, Title: "Fix login"}},
-			runner.Group{Key: "example/app #118", Name: "app #118", Title: "Fix login", Tab: "dev"}},
-		{"pull request of an issue", pr("agent/issue-118"),
-			runner.Group{Key: "example/app #118", Name: "app #118", Title: "Retry", TitleIsFallback: true, Tab: "dev"}},
-		{"other pull request", pr("fix-login"), other},
-		{"pull request from a branch like an issue's", pr("agent/issue-118-retry-2"), other},
-		{"path audit", oneItem{Label: "path-internal", Session: "audits"},
-			runner.Group{Key: "example/app audits", Name: "app audits", Tab: "dev"}},
+		{"issue", oneItem{Repo: "example/app", Label: "issue-118", Issue: issue}, group("example/app", "dev #118")},
+		{"pull request of an issue", oneItem{Repo: "example/app", Label: "pr-156", PR: &reconcile.PullRequest{Number: 156, HeadRef: "agent/issue-118"}},
+			group("example/app", "dev PR #156")},
+		{"path audit", oneItem{Repo: "example/app", Label: "path-internal", Work: "internal/runner"}, group("example/app", "dev internal/runner")},
+		{"repository of the same name", oneItem{Repo: "other/app", Label: "issue-118", Issue: issue}, group("other/app", "dev #118")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			agent := testAgent()
 			agent.Prompt = "Work"
+			agent.Repos = []string{tt.item.Repo}
 			agent.Reconciler = &fleet.Reconciler{GitHubIssues: &fleet.GitHubIssuesReconciler{}}
 			s := newTestServer(t, t.TempDir(), "dev", agent)
-			tt.item.Repo = "example/app"
 			s.SourceFor = func(*fleet.Reconciler) (reconcile.Source, error) { return tt.item, nil }
 			if _, err := s.Reconcile(t.Context(), "dev", false); err != nil {
 				t.Fatal(err)

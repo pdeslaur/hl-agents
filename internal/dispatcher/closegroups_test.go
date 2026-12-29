@@ -114,9 +114,9 @@ func TestSessionClosesAfterItsWork(t *testing.T) {
 	}
 }
 
-func TestAuditSessionClosesAfterLastAudit(t *testing.T) {
+func TestRepositorySessionClosesAfterLastRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := newCloserFixture(t, "example/app audits")
+		f := newCloserFixture(t, "example/app")
 		f.finishedRun()
 		f.checkAfter(30*time.Minute, true)
 		f.run(f.ctx, f.s, qIssue)
