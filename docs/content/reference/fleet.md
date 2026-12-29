@@ -72,7 +72,7 @@ The settings for a host. All of them are optional, except that `sources` is requ
 
 ### Agent identities
 
-With `agentIdentities: true`, each agent on the host gets the SPIFFE ID `spiffe://<trust domain>/agent/<name>`, and `hl-agentd` uses it to mint the agent's [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) token. A trust policy can then trust one agent. Without the option, every policy has to trust the fleet's `user`.
+With `agentIdentities: true`, each agent on the host gets the SPIFFE ID `spiffe://<trust domain>/agent/<name>`, and `hl-agentd` uses it to mint the agent's [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) token. A trust policy can then trust one agent. Without the option, every policy has to trust the fleet's `user`. To turn it on for a running fleet, see [Give each agent its own identity]({{< relref "/guides/configure-agents/give-each-agent-its-own-identity" >}}).
 
 **A compromised `hl-agentd` can act as every SPIRE workload on its host,** except admin and downstream ones. So can any other process of `user`. Only use the option on a host without sensitive services, and never on the SPIRE server's host.
 
