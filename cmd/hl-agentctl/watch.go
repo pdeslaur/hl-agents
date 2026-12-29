@@ -106,9 +106,9 @@ func groupText(group dispatcher.GroupRuns, now time.Time) string {
 		return b.String()
 	}
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "AGENT\tSTARTED\tTOOK\tRESULT")
+	fmt.Fprintln(tw, "AGENT\tWORK\tSTARTED\tTOOK\tRESULT")
 	for _, r := range group.Runs {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.Agent, startedText(r.StartedAt, now), tookText(r, now), resultText(r))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Agent, orDash(untrusted.Line(r.Work, maxTitle)), startedText(r.StartedAt, now), tookText(r, now), resultText(r))
 	}
 	_ = tw.Flush()
 	return b.String()

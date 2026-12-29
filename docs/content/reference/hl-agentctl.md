@@ -124,10 +124,10 @@ example/app #118  Imports skip the last row
 https://github.com/example/app/issues/118
 Pull request  #156
 
-AGENT     STARTED  TOOK   RESULT
-triage    16:30    3m02s  succeeded
-worker    16:44    3m27s  succeeded
-pr-fixer  16:58    1m10s  running
+AGENT     WORK     STARTED  TOOK   RESULT
+triage    #118     16:30    3m02s  succeeded
+worker    #118     16:44    3m27s  succeeded
+pr-fixer  PR #156  16:58    1m10s  running
 ```
 
 **Put the issue in quotes.** Without them, your shell reads `#` as the start of a comment. For a pull request that doesn't come from an issue's branch, use `"example/app PR #156"`, and for path audits, `"example/app audits"`.
@@ -135,11 +135,14 @@ pr-fixer  16:58    1m10s  running
 | Column | Value |
 |---|---|
 | `AGENT` | The agent's name |
+| `WORK` | What the run worked on: an issue, such as `#118`, a pull request, such as `PR #156`, or the folder of a path audit, `.` for the whole repository. It's `-` if `hl-agentd` didn't record it. |
 | `STARTED` | When the run started, in the host's time zone, with the date if it wasn't today |
 | `TOOK` | How long the run took, or has taken so far. It's `-` when a restart interrupted the run. |
 | `RESULT` | `running`, `succeeded` or `failed`, with the reason |
 
 **A pull request shows up when the run that opened it ends.** `hl-agentd` looks it up by the issue's branch, with the agent's [`stsIdentity`]({{< relref "/reference/agent#agent" >}}). Without one, the pull request shows up when an agent works on it.
+
+**The list has the last 100 runs.** Over that, the oldest finished runs are dropped. A run in progress is always listed.
 
 **The list is kept when `hl-agentd` restarts.** A run that it can't [pick up]({{< relref "/reference/agent#after-a-restart" >}}) becomes `failed`. While `hl-agentd` is down, `watch` keeps the last list on screen and tries again. The list is deleted when `hl-agentd` [closes the session]({{< relref "/reference/agent#when-a-shared-session-closes" >}}) of finished work.
 

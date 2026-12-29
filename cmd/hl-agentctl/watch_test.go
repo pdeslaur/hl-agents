@@ -33,7 +33,12 @@ func TestGroupText(t *testing.T) {
 
 	const key = "example/app #118"
 	oneRun := []dispatcher.RunRecord{run("triage", "succeeded", 16*time.Hour+30*time.Minute, 3*time.Minute+2*time.Second)}
-	const oneRunText = "\nAGENT   STARTED  TOOK   RESULT\ntriage  16:30    3m02s  succeeded\n"
+	oneRun[0].Work = "#118"
+	fixer := run("pr-fixer", "running", 16*time.Hour+58*time.Minute, 0)
+	fixer.Work = "PR #156"
+	hostile := oneRun[0]
+	hostile.Work = "docs\x1b[2J\t\u009b1m\n\u202eapi"
+	const oneRunText = "\nAGENT   WORK  STARTED  TOOK   RESULT\ntriage  #118  16:30    3m02s  succeeded\n"
 	for _, tt := range []struct {
 		name  string
 		group dispatcher.GroupRuns
@@ -41,25 +46,26 @@ func TestGroupText(t *testing.T) {
 	}{
 		{"running run and pull request", dispatcher.GroupRuns{
 			Key: key, Title: "Imports skip the last row", URL: "https://github.com/example/app/issues/118", PullRequest: 156,
-			Runs: append(oneRun[:1:1], run("pr-fixer", "running", 16*time.Hour+58*time.Minute, 0)),
+			Runs: append(oneRun[:1:1], fixer),
 		}, `example/app #118  Imports skip the last row
 https://github.com/example/app/issues/118
 Pull request  #156
 
-AGENT     STARTED  TOOK   RESULT
-triage    16:30    3m02s  succeeded
-pr-fixer  16:58    1m10s  running
+AGENT     WORK     STARTED  TOOK   RESULT
+triage    #118     16:30    3m02s  succeeded
+pr-fixer  PR #156  16:58    1m10s  running
 `},
 		{"no pull request", dispatcher.GroupRuns{Key: key, Title: "Retry", Runs: oneRun}, "example/app #118  Retry\n" + oneRunText},
 		{"failed runs", dispatcher.GroupRuns{Key: key, Runs: []dispatcher.RunRecord{failed, exited, interrupted}}, `example/app #118
 
-AGENT   STARTED           TOOK      RESULT
-triage  2026-12-19 23:00  1h02m03s  failed: mint [2Jtoken: octo-sts 403
-worker  16:00             0m05s     failed: exit code 3
-worker  16:00             -         failed: interrupted
+AGENT   WORK  STARTED           TOOK      RESULT
+triage  -     2026-12-19 23:00  1h02m03s  failed: mint [2Jtoken: octo-sts 403
+worker  -     16:00             0m05s     failed: exit code 3
+worker  -     16:00             -         failed: interrupted
 `},
 		{"long title", dispatcher.GroupRuns{Key: key, Title: strings.Repeat("a", 300), Runs: oneRun}, "example/app #118  " + strings.Repeat("a", 120) + "\n" + oneRunText},
 		{"control characters", dispatcher.GroupRuns{Key: key, Title: "Fix\x1b]0;x\x07\r\n\u202elogin", URL: "https://x/\x1b[2J", Runs: oneRun}, "example/app #118  Fix]0;x login\n" + oneRunText},
+		{"control characters in work", dispatcher.GroupRuns{Key: key, Runs: []dispatcher.RunRecord{hostile}}, "example/app #118\n\nAGENT   WORK            STARTED  TOOK   RESULT\ntriage  docs[2J 1m api  16:30    3m02s  succeeded\n"},
 		{"no runs", dispatcher.GroupRuns{Key: key}, "example/app #118\n\nNo runs yet. Waiting for the first one.\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
