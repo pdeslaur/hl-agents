@@ -212,6 +212,26 @@ func TestPruneDoesNotFollowSymlinks(t *testing.T) {
 	}
 }
 
+func TestPruneIgnoresMissingRoot(t *testing.T) {
+	removed, err := Prune(filepath.Join(t.TempDir(), "missing"), DefaultRetention, time.Now(), nil)
+	if err != nil {
+		t.Errorf("Prune of a missing root = %v, want no error", err)
+	}
+	if len(removed) != 0 {
+		t.Errorf("removed = %v, want nothing", removed)
+	}
+}
+
+func TestPruneReportsRootThatIsNotAFolder(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "transcripts")
+	if err := os.WriteFile(root, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prune(root, DefaultRetention, time.Now(), nil); err == nil {
+		t.Error("Prune of a regular file returned no error, want one")
+	}
+}
+
 func TestSealRestoresModeWithoutFollowingSymlinks(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "run")
