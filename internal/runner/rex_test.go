@@ -897,3 +897,27 @@ func TestRexKrunRunnerErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestRexKrunRunnerCommandFails(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "fails")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho boom >&2\nexit 7\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &RexKrunRunner{RexBin: bin, PodmanBin: bin}
+
+	_, openErr := r.SessionOpen(t.Context(), "s")
+	_, containersErr := r.Containers(t.Context())
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"SessionOpen", openErr, "rex ls failed: exit status 7: boom"},
+		{"Containers", containersErr, "podman ps failed: exit status 7: boom"},
+		{"RemoveContainer", r.RemoveContainer(t.Context(), "c"), "podman rm failed: exit status 7: boom"},
+	} {
+		if tt.err == nil || tt.err.Error() != tt.want {
+			t.Errorf("%s: err = %v, want %q", tt.name, tt.err, tt.want)
+		}
+	}
+}
