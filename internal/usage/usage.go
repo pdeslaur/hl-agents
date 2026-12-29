@@ -100,10 +100,21 @@ func Read(dir string, now time.Time) ([]Window, error) {
 	return windows, nil
 }
 
+type googleGroup struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Buckets     []googleBucket `json:"buckets"`
+}
+
+type googleBucket struct {
+	Window            string   `json:"window"`
+	RemainingFraction *float64 `json:"remaining_fraction"`
+	ResetTime         string   `json:"reset_time"`
+}
+
 // ParseGoogle returns the windows in raw, an agy usage --json report, that apply to model and haven't reset at now.
-// A group whose description lists model applies. Otherwise Gemini models use the group named for Gemini, and other
-// models the rest. With no model, every group applies, so the fullest one decides. A bucket with no reset time is
-// unused, so it gives no window.
+// With no model, every group applies, so the fullest one decides. A bucket with no reset time is unused, so it gives
+// no window.
 func ParseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
 	if len(raw) > maxReportSize {
 		return nil, fmt.Errorf("usage report is larger than %d bytes", maxReportSize)
@@ -111,15 +122,7 @@ func ParseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
 	var report struct {
 		Command struct {
 			Data struct {
-				Groups []struct {
-					Name        string `json:"name"`
-					Description string `json:"description"`
-					Buckets     []struct {
-						Window            string   `json:"window"`
-						RemainingFraction *float64 `json:"remaining_fraction"`
-						ResetTime         string   `json:"reset_time"`
-					} `json:"buckets"`
-				} `json:"groups"`
+				Groups []googleGroup `json:"groups"`
 			} `json:"data"`
 		} `json:"command"`
 	}
@@ -127,30 +130,15 @@ func ParseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
 		return nil, fmt.Errorf("parse usage report: %w", err)
 	}
 
-	groups := report.Command.Data.Groups
-	byDescription := false
-	if model != "" {
-		for _, g := range groups {
-			if groupListsModel(g.Description, model) {
-				byDescription = true
-				break
-			}
+	groups := matchingGoogleGroups(report.Command.Data.Groups, model)
+	if len(groups) == 0 {
+		if model == "" {
+			return nil, errors.New("usage report has no quota groups")
 		}
+		return nil, fmt.Errorf("usage report has no quota group for model %q", model)
 	}
-	gemini := isGeminiModel(model)
 	var windows []Window
-	matched := false
 	for _, g := range groups {
-		if model != "" {
-			if byDescription {
-				if !groupListsModel(g.Description, model) {
-					continue
-				}
-			} else if strings.Contains(strings.ToLower(g.Name), "gemini") != gemini {
-				continue
-			}
-		}
-		matched = true
 		for _, b := range g.Buckets {
 			var name string
 			var length time.Duration
@@ -173,13 +161,29 @@ func ParseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
 			windows = append(windows, Window{Name: g.Name + " " + name, Length: length, UsedPercent: used, ResetsAt: resetsAt.UTC()})
 		}
 	}
-	if !matched {
-		if model == "" {
-			return nil, errors.New("usage report has no quota groups")
-		}
-		return nil, fmt.Errorf("usage report has no quota group for model %q", model)
-	}
 	return windows, nil
+}
+
+// matchingGoogleGroups returns the groups whose description lists model. If none does, Gemini models use the groups
+// named for Gemini, and other models the rest. With no model, every group matches.
+func matchingGoogleGroups(groups []googleGroup, model string) []googleGroup {
+	if model == "" {
+		return groups
+	}
+	var listed, named []googleGroup
+	gemini := isGeminiModel(model)
+	for _, g := range groups {
+		if groupListsModel(g.Description, model) {
+			listed = append(listed, g)
+		}
+		if strings.Contains(strings.ToLower(g.Name), "gemini") == gemini {
+			named = append(named, g)
+		}
+	}
+	if len(listed) > 0 {
+		return listed
+	}
+	return named
 }
 
 // groupListsModel reads descriptions such as "Models within this group: Gemini Neon, Orchestrator (Neon)".
