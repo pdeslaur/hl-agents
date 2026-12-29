@@ -74,6 +74,42 @@ func TestCreateRefusesSymlinkedAgentFolder(t *testing.T) {
 	}
 }
 
+func TestCreateRefusesFoldersOutsideLayout(t *testing.T) {
+	for _, tc := range []struct{ name, dir string }{
+		{"outside root", "sibling/a/run-id"},
+		{"directly under root", "transcripts/run-id"},
+		{"too deep", "transcripts/a/b/run-id"},
+		{"traversal", "transcripts/a/../../outside"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			// filepath.Join would remove the "..".
+			dir := base + "/" + tc.dir
+			if err := Create(filepath.Join(base, "transcripts"), Run{ID: "run-id", Dir: dir}); err == nil {
+				t.Errorf("Create %s returned no error, want one", dir)
+			}
+			entries, err := os.ReadDir(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("Create left %v behind, want nothing", entries)
+			}
+		})
+	}
+}
+
+func TestCreateAcceptsRootWithTrailingSlash(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "transcripts") + "/"
+	r := NewRun(root, "a", "x", time.Now())
+	if err := Create(root, r); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := os.Stat(r.Dir); err != nil {
+		t.Errorf("run folder is missing: %v", err)
+	}
+}
+
 func TestRetriesGetSeparateFolders(t *testing.T) {
 	root := t.TempDir()
 	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
