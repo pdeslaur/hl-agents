@@ -112,13 +112,7 @@ type googleBucket struct {
 	ResetTime         string   `json:"reset_time"`
 }
 
-// ParseGoogle returns the windows in raw, an agy usage --json report, that apply to model and haven't reset at now.
-// With no model, every group applies, so the fullest one decides. A bucket with no reset time is unused, so it gives
-// no window.
-func ParseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
-	if len(raw) > maxReportSize {
-		return nil, fmt.Errorf("usage report is larger than %d bytes", maxReportSize)
-	}
+func parseGoogle(raw []byte, model string, now time.Time) ([]Window, error) {
 	var report struct {
 		Command struct {
 			Data struct {
@@ -250,7 +244,10 @@ func ReadModels(dir string) (string, error) {
 	return string(raw), nil
 }
 
-// ReadGoogle returns the windows in the report that GoogleCommand saved in dir, as ParseGoogle does.
+// ReadGoogle returns the windows in the report that GoogleCommand saved in dir that apply to model and haven't reset
+// at now. The quota groups whose description lists model apply. If none does, Gemini models use the groups named for
+// Gemini, and other models the rest. With no model, every group applies, so the fullest one decides.
+// A bucket with no reset time is unused, so it gives no window.
 // A missing report is an error: the check that should have written it failed.
 func ReadGoogle(dir, model string, now time.Time) ([]Window, error) {
 	raw, err := untrusted.ReadFile(filepath.Join(dir, reportFile), maxReportSize)
@@ -260,5 +257,5 @@ func ReadGoogle(dir, model string, now time.Time) ([]Window, error) {
 	if raw == nil {
 		return nil, fmt.Errorf("read usage report: %w", fs.ErrNotExist)
 	}
-	return ParseGoogle(raw, model, now)
+	return parseGoogle(raw, model, now)
 }
