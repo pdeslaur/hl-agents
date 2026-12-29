@@ -18,7 +18,7 @@ Follow these rules when you write or edit a page in `docs/content/`. They're mod
 
 ## Sections
 
-Every page belongs to one of five sections:
+Every page except the [home page](content/_index.md) belongs to one of five sections:
 
 | Section | Directory | Answers | Length |
 |---|---|---|---|
@@ -30,6 +30,7 @@ Every page belongs to one of five sections:
 
 ### Page shapes
 
+- **Home page**: Say what hl-agents is in a headline and one or two sentences, with a button to the quick start. Then give an overview in cards of one to three short sentences, each linking to the page that explains it. State a limit on the card it affects, and leave configuration to other pages.
 - **Quick start**: State the end result in one or two sentences, list prerequisites, then give numbered steps with runnable commands and a minimal working config through to the first run. Don't teach concepts here — link to Learn for why things work and to Reference for options.
 - **Learn**: Open with the problem or gap, introduce the concept and why it works this way, show one concise working example before any detail, and link to Reference for options. Order pages so a page never relies on a concept introduced later.
 - **Reconcilers**: Every reconciler page has the same shape:
@@ -75,6 +76,8 @@ Write internal links with `relref`, so a broken one fails the build:
 ```markdown
 See [Why hl-agents]({{< relref "/learn/why-hl-agents" >}}).
 ```
+
+The home page's buttons and cards can't use `relref`. Give their `link` a path from the site root without a leading slash, such as `learn/why-hl-agents/`: with the slash, the link breaks once deployed. No check covers these links, so open each one after you change it.
 
 `relref` doesn't check headings. `TestDocsLinks` in [`docs_links_test.go`](../internal/repotest/docs_links_test.go) fails if a link points to a heading that doesn't exist, on the same page or another one.
 
