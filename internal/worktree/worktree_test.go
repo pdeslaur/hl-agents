@@ -22,30 +22,15 @@ func newTestManager(t *testing.T) *Manager {
 		t.Fatal(err)
 	}
 
-	runGit := func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=test",
-			"GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=test",
-			"GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, out)
-		}
-	}
-
-	runGit(tmp, "init", "--bare", origin)
+	gitOutput(t, tmp, "init", "--bare", origin)
 	seed := filepath.Join(tmp, "seed")
-	runGit(tmp, "clone", origin, seed)
+	gitOutput(t, tmp, "clone", origin, seed)
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(seed, "add", "README.md")
-	runGit(seed, "commit", "-m", "init")
-	runGit(seed, "push", "origin", "HEAD")
+	gitOutput(t, seed, "add", "README.md")
+	gitOutput(t, seed, "commit", "-m", "init")
+	gitOutput(t, seed, "push", "origin", "HEAD")
 
 	return &Manager{
 		Root:    filepath.Join(tmp, "worktrees"),
