@@ -437,7 +437,7 @@ func TestOpenGroupsLeavesOutClosedSession(t *testing.T) {
 	r := overviewRunner(t, f)
 	run := startRun(t, r, issueGroup("worker"))
 	run.finish()
-	if err := r.CloseSession(t.Context(), run.tab.SessionID); err != nil {
+	if err := r.closeSession(t.Context(), run.tab.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if keys, err := r.OpenGroups(t.Context()); err != nil || len(keys) != 0 {
