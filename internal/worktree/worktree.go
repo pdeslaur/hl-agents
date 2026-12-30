@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/pdeslaur/hl-agents/internal/keylock"
 )
 
 const mirrorsDir = "_repos"
@@ -26,7 +28,7 @@ type Manager struct {
 	// active holds the worktrees of this process's runs. Any other on disk was left by an interrupted run.
 	active map[string]bool
 	// mirrorLocks has a lock per mirror path.
-	mirrorLocks map[string]chan struct{}
+	mirrorLocks keylock.Locks
 }
 
 // Prepare updates the mirror of repo ("owner/name"), checks out a fresh branch agent/<label>, and returns the
@@ -124,30 +126,11 @@ func (m *Manager) Release(wtPath string) {
 	delete(m.active, wtPath)
 }
 
-func (m *Manager) lockMirror(ctx context.Context, mirrorDir string) (unlock func(), err error) {
-	m.mu.Lock()
-	if m.mirrorLocks == nil {
-		m.mirrorLocks = map[string]chan struct{}{}
-	}
-	held, ok := m.mirrorLocks[mirrorDir]
-	if !ok {
-		held = make(chan struct{}, 1)
-		m.mirrorLocks[mirrorDir] = held
-	}
-	m.mu.Unlock()
-	select {
-	case held <- struct{}{}:
-		return func() { <-held }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
 func (m *Manager) prepare(ctx context.Context, repo, label, existingBranch, token, wtPath string) (string, func() error, error) {
 	authEnv := m.authEnv(token)
 	mirrorDir := filepath.Join(m.Root, mirrorsDir, repo+".git")
 	// This covers the clone from the mirror too, since a fetch by another run can prune refs that it reads.
-	unlock, err := m.lockMirror(ctx, mirrorDir)
+	unlock, err := m.mirrorLocks.Lock(ctx, mirrorDir)
 	if err != nil {
 		return "", nil, fmt.Errorf("wait for mirror %s: %w", repo, err)
 	}
