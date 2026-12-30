@@ -67,7 +67,7 @@ Its options are in [`modules/fleet`](../modules/fleet), and its GitHub calls in 
 
 ## Add a reconciler
 
-1. **Add the options.** In [`modules/fleet/fleet.cue`](../modules/fleet/fleet.cue), define them and add a field to `#Reconciler`. In [`fleet.go`](../modules/fleet/fleet.go), mirror them in Go, add the field to the `Reconciler` struct and check it in `checkReconciler`.
+1. **Add the options.** In [`modules/fleet/fleet.cue`](../modules/fleet/fleet.cue), define them and add a field to `#Reconciler`. In [`fleet.go`](../modules/fleet/fleet.go), mirror them in Go, add the field to the `Reconciler` struct and check it in `Reconciler.Check`.
 2. **Find the work.** Create a folder in `internal/reconcile` with a type that implements `reconcile.Source`. It returns the next `WorkItem`, or nil when there's none. Also implement `reconcile.Matcher`, which selects items from lists that agents share, and a `Resolver` method that returns the `reconcile.Resolver` to look one up. If the reconciler has more to look after, such as answers, implement `reconcile.FollowUp`. Add the GitHub calls it needs to `internal/github`.
 3. **Add hooks, if the reconciler acts around a run.** Implement `reconcile.Hooks`, or `reconcile.Watcher` to also act during the run, and set `Hooks` on the `WorkItem`. `State` returns what a restart needs to restore them.
 4. **Connect it to the dispatcher.** In [`internal/dispatcher/source.go`](../internal/dispatcher/source.go), create the source in `sourceFor`. With hooks, restore them in `hooksFrom`. If they create temporary folders, add the parent folder to `triggerRoots`.

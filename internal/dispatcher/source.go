@@ -67,40 +67,21 @@ func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Sourc
 	if t == nil {
 		return nil, errors.New("reconciler is nil")
 	}
+	if err := t.Check(); err != nil {
+		return nil, err
+	}
 	shared := s.sharedTriggers()
-	count := 0
-	if t.GitHubIssues != nil {
-		count++
-	}
-	if t.GitHubPaths != nil {
-		count++
-	}
-	if t.GitHubPRs != nil {
-		count++
-	}
-	if t.GitHubReviews != nil {
-		count++
-	}
-	if count > 1 {
-		return nil, errors.New("reconciler must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
-	}
 	if t.GitHubIssues != nil {
 		return shared.questions.Source(agentName, agent), nil
 	}
 	if t.GitHubPaths != nil {
-		if len(t.GitHubPaths.Paths) == 0 {
-			return nil, errors.New("githubPaths reconciler requires at least one path pattern")
-		}
 		return shared.audits.Source(agentName, agent)
 	}
 	if t.GitHubPRs != nil {
-		if t.GitHubPRs.MaxCommits < 0 {
-			return nil, errors.New("githubPRs reconciler maxCommits must be positive")
-		}
 		return githubprs.New(t.GitHubPRs, shared.client), nil
 	}
 	if t.GitHubReviews != nil {
 		return shared.reviews.Source(agentName, agent)
 	}
-	return nil, errors.New("unsupported or empty reconciler")
+	return nil, errors.New("unsupported reconciler")
 }

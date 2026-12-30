@@ -344,22 +344,26 @@ func (a Agent) CheckChecksIdentity() error {
 	return nil
 }
 
-// checkReconciler rejects a reconciler that doesn't set exactly one source, or has invalid settings.
 func (a Agent) checkReconciler() error {
 	if a.Reconciler == nil {
 		return nil
 	}
+	return a.Reconciler.Check()
+}
+
+// Check rejects a reconciler that doesn't set exactly one source, or has invalid settings.
+func (r *Reconciler) Check() error {
 	count := 0
-	if a.Reconciler.GitHubIssues != nil {
+	if r.GitHubIssues != nil {
 		count++
 	}
-	if a.Reconciler.GitHubPaths != nil {
+	if r.GitHubPaths != nil {
 		count++
 	}
-	if a.Reconciler.GitHubPRs != nil {
+	if r.GitHubPRs != nil {
 		count++
 	}
-	if a.Reconciler.GitHubReviews != nil {
+	if r.GitHubReviews != nil {
 		count++
 	}
 	if count > 1 {
@@ -368,7 +372,7 @@ func (a Agent) checkReconciler() error {
 	if count == 0 {
 		return fmt.Errorf("reconciler must set one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
-	if p := a.Reconciler.GitHubPaths; p != nil {
+	if p := r.GitHubPaths; p != nil {
 		if len(p.Paths) == 0 {
 			return fmt.Errorf("githubPaths reconciler requires at least one path pattern")
 		}
@@ -376,12 +380,12 @@ func (a Agent) checkReconciler() error {
 			return err
 		}
 	}
-	if p := a.Reconciler.GitHubPRs; p != nil {
+	if p := r.GitHubPRs; p != nil {
 		if p.MaxCommits < 0 {
 			return fmt.Errorf("githubPRs reconciler maxCommits must be positive")
 		}
 	}
-	if p := a.Reconciler.GitHubReviews; p != nil {
+	if p := r.GitHubReviews; p != nil {
 		return checkPathPatterns("githubReviews", p.Paths)
 	}
 	return nil

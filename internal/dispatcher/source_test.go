@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
@@ -78,5 +79,24 @@ func TestSourceForGitHubPaths(t *testing.T) {
 		GitHubPaths:  &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}},
 	}); err == nil {
 		t.Fatal("expected error when both githubIssues and githubPaths are set")
+	}
+}
+
+func TestSourceForRefusesInvalidReconciler(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reconciler *fleet.Reconciler
+		want       string
+	}{
+		"no kind":             {&fleet.Reconciler{}, "must set one of"},
+		"empty path":          {&fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{""}}}, "githubPaths reconciler contains an empty path pattern"},
+		"invalid path":        {&fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/["}}}, "githubPaths reconciler invalid pattern"},
+		"empty review path":   {&fleet.Reconciler{GitHubReviews: &fleet.GitHubReviewsReconciler{Paths: []string{""}}}, "githubReviews reconciler contains an empty path pattern"},
+		"invalid review path": {&fleet.Reconciler{GitHubReviews: &fleet.GitHubReviewsReconciler{Paths: []string{"internal/["}}}, "githubReviews reconciler invalid pattern"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := sourceOf(t, tc.reconciler); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("sourceFor() err = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
