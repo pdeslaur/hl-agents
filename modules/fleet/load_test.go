@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadConfigMergesAgentsDir(t *testing.T) {
@@ -204,5 +205,84 @@ func TestLoadConfigKeepsOutdatedAgentsApart(t *testing.T) {
 	}
 	if got, want := cfg.Outdated["outdated-alone"].AllowHosts, []string{"alone.example.com"}; !slices.Equal(got, want) {
 		t.Errorf("allowHosts of outdated-alone = %v, want its own file's %v", got, want)
+	}
+}
+
+func writeFileAt(t *testing.T, path, data string, mtime time.Time) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfigFingerprint(t *testing.T) {
+	const (
+		fleetJSON  = `{"host": "one"}`
+		agentJSON  = `{"allowHosts": ["a.example.com"]}`
+		sameSize   = `{"allowHosts": ["b.example.com"]}`
+		longerJSON = `{"allowHosts": ["longer.example.com"]}`
+	)
+	before := time.Unix(1_700_000_000, 0)
+	after := before.Add(time.Second)
+	write := func(name, data string, mtime time.Time) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			t.Helper()
+			writeFileAt(t, filepath.Join(dir, name), data, mtime)
+		}
+	}
+	tests := []struct {
+		name    string
+		change  func(t *testing.T, dir string)
+		changed bool
+	}{
+		{"fleet.json changes size", write("fleet.json", `{"host": "three"}`, before), true},
+		{"fleet.json keeps its size", write("fleet.json", `{"host": "two"}`, after), true},
+		{"agent file changes size", write("agents/claude.json", longerJSON, before), true},
+		{"agent file keeps its size", write("agents/claude.json", sameSize, after), true},
+		{"agent file added", write("agents/worker.json", agentJSON, before), true},
+		{"agent file removed", func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "agents", "claude.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"nothing changes", func(*testing.T, string) {}, false},
+		{"other file added", write("agents/notes.txt", "notes", before), false},
+		{"other file modified", write("agents/README.txt", "modified", after), false},
+		{"folder added", func(t *testing.T, dir string) {
+			if err := os.Mkdir(filepath.Join(dir, "agents", "nested.json"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fleetPath := writeConfig(t, fleetJSON, nil)
+			dir := filepath.Dir(fleetPath)
+			writeFileAt(t, fleetPath, fleetJSON, before)
+			writeFileAt(t, filepath.Join(dir, "agents", "claude.json"), agentJSON, before)
+			writeFileAt(t, filepath.Join(dir, "agents", "README.txt"), "ignore", before)
+
+			first := ConfigFingerprint(fleetPath)
+			tc.change(t, dir)
+			if second := ConfigFingerprint(fleetPath); (second != first) != tc.changed {
+				t.Errorf("fingerprint went from %q to %q, want changed = %t", first, second, tc.changed)
+			}
+		})
+	}
+}
+
+func TestConfigFingerprintWithoutAgentsDir(t *testing.T) {
+	fleetPath := filepath.Join(t.TempDir(), "fleet.json")
+	writeFileAt(t, fleetPath, `{}`, time.Unix(1_700_000_000, 0))
+
+	first := ConfigFingerprint(fleetPath)
+	if first == "" {
+		t.Error("fingerprint is empty, want one that describes fleet.json")
+	}
+	if second := ConfigFingerprint(fleetPath); second != first {
+		t.Errorf("fingerprint went from %q to %q, want no change", first, second)
 	}
 }
