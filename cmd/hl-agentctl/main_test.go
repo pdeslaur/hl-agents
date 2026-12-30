@@ -5,8 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -22,29 +20,37 @@ func (h handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return w.Result(), nil
 }
 
+type listCommand struct {
+	run     func(*http.Client, io.Writer) error
+	pattern string
+}
+
+var (
+	agentsCommand = listCommand{cmdAgents, "GET /agents"}
+	runsCommand   = listCommand{cmdRuns, "GET /runs"}
+)
+
+// output returns what cmd prints when hl-agentd answers its pattern, and nothing else, with status and body.
+func output(cmd listCommand, status int, body string) (string, error) {
+	mux := http.NewServeMux()
+	mux.HandleFunc(cmd.pattern, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	})
+	var out strings.Builder
+	err := cmd.run(&http.Client{Transport: handlerTransport{mux}}, &out)
+	return out.String(), err
+}
+
 // table returns the fields of each line that cmd prints when hl-agentd answers with body.
-func table(t *testing.T, cmd func(*http.Client) error, body string) [][]string {
+func table(t *testing.T, cmd listCommand, body string) [][]string {
 	t.Helper()
-	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
-	stdout := os.Stdout
-	os.Stdout = out
-	defer func() { os.Stdout = stdout }()
-	client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(body))
-	})}}
-	if err := cmd(client); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(out.Name())
+	out, err := output(cmd, http.StatusOK, body)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var rows [][]string
-	for line := range strings.Lines(string(raw)) {
+	for line := range strings.Lines(out) {
 		rows = append(rows, strings.Fields(line))
 	}
 	return rows
@@ -56,14 +62,15 @@ func checkColumns(t *testing.T, rows [][]string, want ...string) {
 		t.Fatalf("rows = %q, want %d", rows, len(want))
 	}
 	for i, row := range rows {
-		if got := strings.Join(row[:len(strings.Fields(want[i]))], " "); got != want[i] {
+		columns := min(len(row), len(strings.Fields(want[i])))
+		if got := strings.Join(row[:columns], " "); got != want[i] {
 			t.Errorf("row %d starts with %q, want %q", i, got, want[i])
 		}
 	}
 }
 
 func TestRunsShowCLI(t *testing.T) {
-	rows := table(t, cmdRuns, `[
+	rows := table(t, runsCommand, `[
 		{"label": "issue-12", "agent": "worker", "cli": "agy", "model": "gemini-4-neon-medium", "status": "running"},
 		{"label": "issue-11", "agent": "worker", "status": "running"}
 	]`)
@@ -74,14 +81,14 @@ func TestRunsShowCLI(t *testing.T) {
 }
 
 func TestAgentsShowEveryCLI(t *testing.T) {
-	rows := table(t, cmdAgents, `{"worker": {"clis": [{"image": "a"}, {"image": "b", "cli": "agy", "model": "gemini-3-pro"}]}}`)
+	rows := table(t, agentsCommand, `{"worker": {"clis": [{"image": "a"}, {"image": "b", "cli": "agy", "model": "gemini-3-pro"}]}}`)
 	checkColumns(t, rows,
 		"AGENT CLI MODEL",
 		"worker claude,agy -,gemini-3-pro")
 }
 
 func TestAgentsShowRateLimitUse(t *testing.T) {
-	rows := table(t, cmdAgents, `{
+	rows := table(t, agentsCommand, `{
 		"limited": {"clis": [{"image": "a"}], "rateLimitUse": [{"limit": 3, "per": "1h", "used": 2}, {"limit": 10, "per": "24h", "used": 5}]},
 		"unlimited": {"clis": [{"image": "a"}], "rateLimitUse": []}
 	}`)
@@ -89,6 +96,53 @@ func TestAgentsShowRateLimitUse(t *testing.T) {
 		"AGENT CLI MODEL QUOTA RUNNING",
 		"limited claude - 2/3 per 1h, 5/10 per 24h false",
 		"unlimited claude - - false")
+}
+
+func TestAgentsShowPause(t *testing.T) {
+	got, err := output(agentsCommand, http.StatusOK, `{
+		"broken": {"clis": [{"image": "a"}], "repos": ["o/r"], "paused": {"until": "2026-12-30T01:30:00+02:00", "reason": "no such image", "failures": 3}},
+		"worker": {"clis": [{"image": "a"}], "repos": ["o/r"]}
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `AGENT   CLI     MODEL  QUOTA  RUNNING  PAUSED        SCHEDULE  REPOS
+broken  claude  -      -      false    until 23:30Z  -         o/r
+worker  claude  -      -      false    -             -         o/r
+
+broken is paused until 2026-12-29T23:30:00Z, after 3 run(s) in a row failed before it started. Last: no such image
+`
+	if got != want {
+		t.Errorf("output = %q, want %q", got, want)
+	}
+}
+
+func TestListCommandsReportErrorStatus(t *testing.T) {
+	for _, cmd := range []listCommand{agentsCommand, runsCommand} {
+		t.Run(cmd.pattern, func(t *testing.T) {
+			out, err := output(cmd, http.StatusInternalServerError, "broken\n")
+			if want := "500 Internal Server Error: broken"; err == nil || err.Error() != want {
+				t.Errorf("error = %v, want %q", err, want)
+			}
+			if out != "" {
+				t.Errorf("output = %q, want none", out)
+			}
+		})
+	}
+}
+
+func TestListCommandsRejectInvalidJSON(t *testing.T) {
+	for _, cmd := range []listCommand{agentsCommand, runsCommand} {
+		t.Run(cmd.pattern, func(t *testing.T) {
+			out, err := output(cmd, http.StatusOK, "not JSON")
+			if err == nil {
+				t.Error("error = nil, want a JSON error")
+			}
+			if out != "" {
+				t.Errorf("output = %q, want none", out)
+			}
+		})
+	}
 }
 
 // fakeDaemon answers requests that match pattern with status and body, and records what they ask for.
