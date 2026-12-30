@@ -67,7 +67,7 @@ func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Sourc
 	if t == nil {
 		return nil, errors.New("reconciler is nil")
 	}
-	if err := t.Check(); err != nil {
+	if err := t.Check(agent.Repos); err != nil {
 		return nil, err
 	}
 	shared := s.sharedTriggers()

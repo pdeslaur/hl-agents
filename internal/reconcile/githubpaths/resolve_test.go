@@ -78,15 +78,15 @@ func TestResolveNothingToDo(t *testing.T) {
 		githubtest.TreeEntry{Path: "internal/same", Type: "tree", SHA: "sha-1"},
 	)
 	src := &Source{
-		Paths:  []string{"internal/*"},
-		Client: testClient(gh),
-		Lookup: func(string, string) (Audit, bool) { return Audit{TreeSHA: "sha-1"}, true },
+		PathsFor: samePaths("internal/*"),
+		Client:   testClient(gh),
+		Lookup:   func(string, string) (Audit, bool) { return Audit{TreeSHA: "sha-1"}, true },
 	}
 	for path, want := range map[string]bool{
 		"internal/changed": true,
 		"internal/same":    false,
 		"internal/deleted": false,
-		"cmd/a":            false, // no longer in Paths
+		"cmd/a":            false, // no longer in the patterns
 	} {
 		item, err := src.Resolver([]string{"o/r"}, nil).Resolve(t.Context(), "o/r/"+RunLabel(path))
 		if err != nil {
@@ -101,7 +101,7 @@ func TestResolveNothingToDo(t *testing.T) {
 func TestResolveErrors(t *testing.T) {
 	for _, key := range []string{RunLabel("internal/a"), "o/r/issue-7", "o/r/path-", "o/r/path-internal-a"} {
 		h := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { t.Errorf("unexpected request %s", r.URL) })
-		src := &Source{Paths: []string{"internal/*"}, Client: testClient(h)}
+		src := &Source{PathsFor: samePaths("internal/*"), Client: testClient(h)}
 		if item, err := src.Resolver([]string{"o/r"}, nil).Resolve(t.Context(), key); err == nil {
 			t.Errorf("Resolve(%q) = %+v, want an error", key, item)
 		}
@@ -110,7 +110,7 @@ func TestResolveErrors(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "")
 	gh.Push("commit-1", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-1"})
 	gh.Fail(githubtest.Failure{Method: http.MethodGet, Path: "/repos/o/r/git/trees/commit-1", Times: 1})
-	src := &Source{Paths: []string{"internal/*"}, Client: testClient(gh)}
+	src := &Source{PathsFor: samePaths("internal/*"), Client: testClient(gh)}
 	if item, err := src.Resolver([]string{"o/r"}, nil).Resolve(t.Context(), "o/r/"+RunLabel("internal/a")); err == nil {
 		t.Errorf("Resolve() when GitHub fails = %+v, want an error", item)
 	}
@@ -124,7 +124,7 @@ func TestResolveTruncatedTree(t *testing.T) {
 	mux.HandleFunc("/repos/o/big/git/trees/commit-1", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"sha": "root", "truncated": true, "tree": []}`)
 	})
-	src := &Source{Paths: []string{"internal/*"}, Client: testClient(mux)}
+	src := &Source{PathsFor: samePaths("internal/*"), Client: testClient(mux)}
 	item, err := src.Resolver([]string{"o/big"}, nil).Resolve(t.Context(), "o/big/"+RunLabel("internal/a"))
 	if item != nil || !errors.Is(err, reconcile.ErrTreeTruncated) {
 		t.Errorf("Resolve() = %+v, %v, want ErrTreeTruncated", item, err)

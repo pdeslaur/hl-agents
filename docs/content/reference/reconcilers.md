@@ -227,13 +227,14 @@ Which folders in the agent's `repos` to audit. [Repository paths]({{< relref "/r
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `paths` | list of one or more strings, not empty | *required* | The folders to audit, as exact paths or [`*` patterns]({{< relref "/reconcilers/repository-paths#what-it-picks" >}}), such as `"internal/*"` |
+| `paths` | list of one or more strings, not empty | *required* unless every repository has an entry in `repoPaths` | The folders to audit, as exact paths or [`*` patterns]({{< relref "/reconcilers/repository-paths#what-it-picks" >}}), such as `"internal/*"` |
+| `repoPaths` | map of `owner/name` to a list of one or more strings, not empty | None | The folders to audit in one repository, instead of `paths`. Each key must be in the agent's `repos`, with the same spelling |
 
 ### Which folder goes first
 
 Folders go in the order they were [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}). A poll queues the changed folders of one repository after the other, each time with never-audited ones first, then the one audited longest ago.
 
-[`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) checks every repository in `repos` before it chooses. Never-audited folders go first, then the one audited longest ago. Ties follow the order of `repos`, then of `paths`, then the folder's name.
+[`hl-agentctl reconcile`]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) checks every repository in `repos` before it chooses. Never-audited folders go first, then the one audited longest ago. Ties follow the order of `repos`, then of the repository's patterns, then the folder's name.
 
 **If reading a repository fails, `hl-agentd` logs a warning and checks the rest.**
 

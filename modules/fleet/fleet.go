@@ -4,7 +4,9 @@ package fleet
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +50,40 @@ type GitHubIssuesReconciler struct {
 
 // GitHubPathsReconciler mirrors #GitHubPathsReconciler in fleet.cue.
 type GitHubPathsReconciler struct {
-	Paths []string `json:"paths"`
+	Paths []string `json:"paths,omitempty"`
+	// RepoPaths replaces Paths for the repositories it names. Use PathsFor to read both.
+	RepoPaths map[string][]string `json:"repoPaths,omitempty"`
+}
+
+// PathsFor returns the path patterns for repo, which must be spelled as in the agent's repos.
+func (p *GitHubPathsReconciler) PathsFor(repo string) []string {
+	if paths, ok := p.RepoPaths[repo]; ok {
+		return paths
+	}
+	return p.Paths
+}
+
+func (p *GitHubPathsReconciler) check(repos []string) error {
+	if len(p.Paths) == 0 && len(p.RepoPaths) == 0 {
+		return fmt.Errorf("githubPaths reconciler requires at least one path pattern")
+	}
+	if err := checkPathPatterns("githubPaths", p.Paths); err != nil {
+		return err
+	}
+	for _, repo := range slices.Sorted(maps.Keys(p.RepoPaths)) {
+		if !slices.Contains(repos, repo) {
+			return fmt.Errorf("githubPaths reconciler repoPaths: %q isn't in the agent's repos", repo)
+		}
+		if err := checkPathPatterns("githubPaths", p.RepoPaths[repo]); err != nil {
+			return fmt.Errorf("repoPaths %q: %w", repo, err)
+		}
+	}
+	for _, repo := range repos {
+		if len(p.PathsFor(repo)) == 0 {
+			return fmt.Errorf("githubPaths reconciler has no path pattern for %q: add one to paths or repoPaths", repo)
+		}
+	}
+	return nil
 }
 
 // GitHubPRsReconciler mirrors #GitHubPRsReconciler in fleet.cue.
@@ -353,11 +388,12 @@ func (a Agent) checkReconciler() error {
 	if a.Reconciler == nil {
 		return nil
 	}
-	return a.Reconciler.Check()
+	return a.Reconciler.Check(a.Repos)
 }
 
-// Check rejects a reconciler that doesn't set exactly one source, or has invalid settings.
-func (r *Reconciler) Check() error {
+// Check rejects a reconciler that doesn't set exactly one source, or has invalid settings for an agent with
+// these repos.
+func (r *Reconciler) Check(repos []string) error {
 	count := 0
 	if r.GitHubIssues != nil {
 		count++
@@ -378,10 +414,7 @@ func (r *Reconciler) Check() error {
 		return fmt.Errorf("reconciler must set one of githubIssues, githubPaths, githubPRs, or githubReviews")
 	}
 	if p := r.GitHubPaths; p != nil {
-		if len(p.Paths) == 0 {
-			return fmt.Errorf("githubPaths reconciler requires at least one path pattern")
-		}
-		if err := checkPathPatterns("githubPaths", p.Paths); err != nil {
+		if err := p.check(repos); err != nil {
 			return err
 		}
 	}

@@ -32,14 +32,18 @@ import "github.com/pdeslaur/hl/schema"
 	includeBlocked?: bool
 }
 
-// #GitHubPathsReconciler walks directories matching paths in the agent's repos,
+// #GitHubPathsReconciler walks directories matching path patterns in the agent's repos,
 // offering one path per poll in rotation and skipping paths whose tree SHA
 // hasn't changed since the last completed audit.
 #GitHubPathsReconciler: {
 	// Path patterns to expand against each repo's default branch tree via the
 	// GitHub API. Supports single-segment "*" globs (e.g. "internal/*", "cmd/*")
 	// and exact directory paths (e.g. "internal/dispatcher" or ".").
-	paths: [string & != "", ...(string & != "")]
+	// Required unless every repo has an entry in repoPaths.
+	paths?: [string & != "", ...(string & != "")]
+	// Path patterns that replace paths for one of the agent's repos, by
+	// owner/name as spelled in repos.
+	repoPaths?: [=~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"]: [string & != "", ...(string & != "")]
 }
 
 // #GitHubPRsReconciler polls open pull requests across the agent's repos and

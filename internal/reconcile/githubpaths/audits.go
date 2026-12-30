@@ -56,7 +56,7 @@ func (a *Audits) Source(agentName string, agent fleet.Agent) (*Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open path state: %w", err)
 	}
-	src := &Source{Paths: agent.Reconciler.GitHubPaths.Paths, Client: a.Client}
+	src := &Source{PathsFor: agent.Reconciler.GitHubPaths.PathsFor, Client: a.Client}
 	if st != nil {
 		src.Lookup = st.Get
 	}

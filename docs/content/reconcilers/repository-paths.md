@@ -51,7 +51,9 @@ Claude Code works without approval prompts [by default]({{< relref "/reference/a
 
 ## What it picks
 
-**Patterns match folders, not files.** Each entry in `paths` is an exact folder, such as `"internal/dispatcher"` or `"."` for the repository root, or a pattern such as `"internal/*"`. `*` doesn't cross `/`.
+**Patterns match folders, not files.** Each pattern in `paths` is an exact folder, such as `"internal/dispatcher"` or `"."` for the repository root, or uses `*`, such as `"internal/*"`. `*` doesn't cross `/`.
+
+**A repository can have its own patterns.** Its entry in `repoPaths`, such as `repoPaths: "example/plugin": ["."]`, replaces `paths` for that repository.
 
 **Folders that changed are [queued]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}), and the one that was queued first goes first.** In each repository, a poll queues never-audited folders first, then the one audited longest ago.
 
@@ -71,7 +73,7 @@ Claude Code works without approval prompts [by default]({{< relref "/reference/a
 
 ## Reference
 
-- [`#GitHubPathsReconciler`]({{< relref "/reference/reconcilers#githubpathsreconciler" >}}) and [`#Issues`]({{< relref "/reference/agent#issues" >}}) for reconciler and issue options (`paths`, `maxOpenIssues`, `labels`)
+- [`#GitHubPathsReconciler`]({{< relref "/reference/reconcilers#githubpathsreconciler" >}}) and [`#Issues`]({{< relref "/reference/agent#issues" >}}) for reconciler and issue options (`paths`, `repoPaths`, `maxOpenIssues`, `labels`)
 - [Guest files and variables]({{< relref "/reference/guest-files-and-variables#report_findings" >}}) for the `report_findings` tool, its format and limits, how findings become issues, and `prior.json`
 - [Prompt variables]({{< relref "/reference/prompt-variables#repository-paths" >}}) for the variables that `prompt` can use
 - [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}) for the shared loop, GitHub access and `hl-agentctl reconcile`
