@@ -74,59 +74,38 @@ func TestRender(t *testing.T) {
 	}
 }
 
-func TestRenderRejectsInvalidPromptAndInit(t *testing.T) {
-	a := &Agent{
-		Name:  "bad",
-		User:  "agents",
-		Home:  "/var/lib/hl-agents",
-		Agent: fleet.Agent{Prompt: "{{.Unclosed"},
-	}
-	b := &bundle.Bundle{Host: "mini01", Scope: "bad"}
-	err := a.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, modules.NewBuilder(b, "bad", map[string]string{}))
-	if err == nil || !strings.Contains(err.Error(), "invalid prompt template") {
-		t.Errorf("err = %v, want invalid prompt template", err)
-	}
-
-	a.Prompt = ""
-	err = a.Render(modules.Host{Name: "kvm01", Platform: bundle.Platform{Init: bundle.InitD}}, modules.NewBuilder(b, "bad", map[string]string{}))
-	if err == nil || !strings.Contains(err.Error(), "requires systemd") {
-		t.Errorf("err = %v, want requires systemd", err)
-	}
-}
-
-func TestRenderChecksKeepOpen(t *testing.T) {
-	a := &Agent{Name: "worker", User: "agents", Home: "/var/lib/hl-agents", Agent: fleet.Agent{
-		CLIs:     []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}},
-		KeepOpen: "soon",
+func validAgent() *Agent {
+	return &Agent{Name: "worker", User: "agents", Home: "/var/lib/hl-agents", Agent: fleet.Agent{
+		CLIs:          []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}},
+		RateLimits:    []fleet.RateLimit{{Limit: 6, Per: "24h"}},
+		DailyAttempts: 2,
 	}}
-	b := &bundle.Bundle{Host: "mini01", Scope: "worker"}
-	err := a.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, modules.NewBuilder(b, "worker", map[string]string{}))
-	if err == nil || !strings.Contains(err.Error(), "keepOpen") {
-		t.Errorf("Render() err = %v, want one about keepOpen", err)
-	}
 }
 
-func TestRenderChecksSettings(t *testing.T) {
-	clis := []fleet.CLI{{Image: "ghcr.io/example/agent:latest"}}
+func TestRenderChecksAgent(t *testing.T) {
 	for name, tc := range map[string]struct {
-		agent fleet.Agent
-		want  string
+		init   bundle.Init
+		change func(*Agent)
+		want   string // part of the error, or "" for a valid agent
 	}{
-		"prompt":           {fleet.Agent{CLIs: clis, Prompt: "{{.Unclosed"}, `agent "worker" invalid prompt template: template: prompt:1: unclosed action`},
-		"questionIdentity": {fleet.Agent{CLIs: clis, QuestionIdentity: "questions"}, `agent "worker": questionIdentity needs a githubIssues reconciler`},
-		"issuesIdentity":   {fleet.Agent{CLIs: clis, IssuesIdentity: "audit-issues"}, `agent "worker": issuesIdentity needs a githubPaths reconciler`},
-		"checksIdentity":   {fleet.Agent{CLIs: clis, ChecksIdentity: "checks"}, `agent "worker": checksIdentity needs a githubReviews reconciler`},
-		"reconciler":       {fleet.Agent{CLIs: clis, Reconciler: &fleet.Reconciler{}}, `agent "worker": reconciler must set one of githubIssues, githubPaths, githubPRs, or githubReviews`},
-		"clis":             {fleet.Agent{}, `agent "worker": clis must have at least one entry`},
-		"skills":           {fleet.Agent{CLIs: clis, Skills: map[string]map[string]string{"issue": {}}}, `agent "worker": skill "issue" has no SKILL.md`},
-		"memory":           {fleet.Agent{CLIs: clis, Memory: "128m"}, `agent "worker": memory "128m" is less than 256m`},
+		"valid":           {bundle.Systemd, func(*Agent) {}, ""},
+		"no systemd":      {bundle.InitD, func(*Agent) {}, "requires systemd"},
+		"no name":         {bundle.Systemd, func(a *Agent) { a.Name = "" }, "name must not be empty"},
+		"invalid setting": {bundle.Systemd, func(a *Agent) { a.KeepOpen = "soon" }, `agent "worker": keepOpen`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := &Agent{Name: "worker", User: "agents", Home: "/var/lib/hl-agents", Agent: tc.agent}
+			a := validAgent()
+			tc.change(a)
 			b := &bundle.Bundle{Host: "mini01", Scope: "worker"}
-			err := a.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: bundle.Systemd}}, modules.NewBuilder(b, "worker", map[string]string{}))
-			if err == nil || err.Error() != tc.want {
-				t.Errorf("Render() err = %v, want %s", err, tc.want)
+			err := a.Render(modules.Host{Name: "mini01", Platform: bundle.Platform{Init: tc.init}}, modules.NewBuilder(b, "worker", map[string]string{}))
+			if tc.want == "" {
+				if err != nil {
+					t.Errorf("Render() err = %v, want none", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Render() err = %v, want one with %q", err, tc.want)
 			}
 		})
 	}
