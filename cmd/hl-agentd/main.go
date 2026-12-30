@@ -252,11 +252,14 @@ func loadConfig(ctx context.Context, fleetPath string) (fleet.Config, error) {
 // watchConfig reloads the agents on SIGHUP, which `hl agent apply` sends. It also polls the config, so that removals
 // such as `hl agent remove` take effect without a restart.
 func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) {
-	log := clog.FromContext(ctx)
 	sighup := make(chan os.Signal, 1)
 	signal.Notify(sighup, syscall.SIGHUP)
 	defer signal.Stop(sighup)
+	watchConfigCh(ctx, fleetPath, srv, sighup)
+}
 
+func watchConfigCh(ctx context.Context, fleetPath string, srv *dispatcher.Server, reloadCh <-chan os.Signal) {
+	log := clog.FromContext(ctx)
 	lastFP := fleet.ConfigFingerprint(fleetPath)
 	reload := func(force bool) {
 		fp := fleet.ConfigFingerprint(fleetPath)
@@ -278,7 +281,7 @@ func watchConfig(ctx context.Context, fleetPath string, srv *dispatcher.Server) 
 		select {
 		case <-ctx.Done():
 			return
-		case <-sighup:
+		case <-reloadCh:
 			reload(true)
 		case <-ticker.C:
 			reload(false)
