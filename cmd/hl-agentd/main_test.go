@@ -3,18 +3,25 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/chainguard-dev/clog"
 
 	"github.com/pdeslaur/hl-agents/internal/dispatcher"
+	"github.com/pdeslaur/hl-agents/modules/fleet"
 )
 
 func TestEventSocket(t *testing.T) {
@@ -133,4 +140,189 @@ func TestOverviewCommand(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("command = %q, want %q", got, want)
 	}
+}
+
+type configWatch struct {
+	dir    string
+	srv    *dispatcher.Server
+	reload chan os.Signal
+	log    bytes.Buffer
+	stop   context.CancelFunc
+	done   chan struct{}
+}
+
+// startConfigWatch runs watchConfigCh on a config with the agent "worker", and must be called in a synctest bubble.
+func startConfigWatch(t *testing.T) *configWatch {
+	t.Helper()
+	w := &configWatch{dir: t.TempDir(), reload: make(chan os.Signal, 1), done: make(chan struct{})}
+	if err := os.Mkdir(filepath.Join(w.dir, "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Every load logs that skipped can't run.
+	w.write(t, "fleet.json", `{"agents":{"skipped":{"keepOpen":true}}}`)
+	w.write(t, "agents/worker.json", agentJSON("old"))
+	fleetPath := filepath.Join(w.dir, "fleet.json")
+	cfg, err := fleet.LoadConfig(fleetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.srv = &dispatcher.Server{Config: cfg}
+
+	ctx, cancel := context.WithCancel(clog.WithLogger(t.Context(), clog.New(slog.NewTextHandler(&w.log, nil))))
+	w.stop = cancel
+	go func() {
+		defer close(w.done)
+		watchConfigCh(ctx, fleetPath, w.srv, w.reload)
+	}()
+	synctest.Wait()
+	return w
+}
+
+func agentJSON(image string) string {
+	return `{"clis":[{"image":"` + image + `"}],"rateLimits":[]}`
+}
+
+// write gives every file the same time, so polling only sees an edit that changes the file's size.
+func (w *configWatch) write(t *testing.T, name, data string) {
+	t.Helper()
+	path := filepath.Join(w.dir, name)
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mtime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *configWatch) poll() {
+	time.Sleep(5 * time.Second)
+	synctest.Wait()
+}
+
+// wantAgents compares the image of each agent that the server lists.
+func (w *configWatch) wantAgents(t *testing.T, want map[string]string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	w.srv.Handler(t.Context()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agents", nil))
+	var agents map[string]dispatcher.AgentStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &agents); err != nil {
+		t.Fatalf("GET /agents = %d %q: %v", rec.Code, rec.Body, err)
+	}
+	got := map[string]string{}
+	for name, a := range agents {
+		got[name] = a.CLIs[0].Image
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("agents = %v, want %v", got, want)
+	}
+}
+
+func TestWatchConfigPollsForChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startConfigWatch(t)
+
+		w.write(t, "agents/added.json", agentJSON("added"))
+		w.poll()
+		w.wantAgents(t, map[string]string{"worker": "old", "added": "added"})
+
+		w.write(t, "agents/worker.json", agentJSON("changed"))
+		w.poll()
+		w.wantAgents(t, map[string]string{"worker": "changed", "added": "added"})
+
+		if err := os.Remove(filepath.Join(w.dir, "agents", "added.json")); err != nil {
+			t.Fatal(err)
+		}
+		w.poll()
+		w.wantAgents(t, map[string]string{"worker": "changed"})
+	})
+}
+
+func TestWatchConfigSkipsUnchangedConfig(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startConfigWatch(t)
+		w.poll()
+		if got := w.log.String(); got != "" {
+			t.Errorf("log before any change = %q, want nothing", got)
+		}
+
+		w.write(t, "agents/worker.json", agentJSON("changed"))
+		w.poll()
+		w.wantAgents(t, map[string]string{"worker": "changed"})
+		w.log.Reset()
+		w.poll()
+		if got := w.log.String(); got != "" {
+			t.Errorf("log after the change was loaded = %q, want nothing", got)
+		}
+	})
+}
+
+func TestWatchConfigReloadsOnSignal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startConfigWatch(t)
+		w.write(t, "agents/worker.json", agentJSON("new"))
+		w.poll()
+		w.wantAgents(t, map[string]string{"worker": "old"}) // the edit looks unchanged
+
+		w.reload <- syscall.SIGHUP
+		synctest.Wait()
+		w.wantAgents(t, map[string]string{"worker": "new"})
+	})
+}
+
+func TestWatchConfigKeepsAgentsWhenLoadFails(t *testing.T) {
+	tests := []struct {
+		name     string
+		breakCfg func(t *testing.T, w *configWatch)
+	}{
+		{"broken fleet.json", func(t *testing.T, w *configWatch) { w.write(t, "fleet.json", `{`) }},
+		{"broken agent file", func(t *testing.T, w *configWatch) { w.write(t, "agents/worker.json", `{`) }},
+		{"missing fleet.json", func(t *testing.T, w *configWatch) {
+			if err := os.Remove(filepath.Join(w.dir, "fleet.json")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := startConfigWatch(t)
+				tt.breakCfg(t, w)
+				w.poll()
+				if got := w.log.String(); !strings.Contains(got, "reload agent config failed") {
+					t.Errorf("log = %q, want it to contain %q", got, "reload agent config failed")
+				}
+				w.wantAgents(t, map[string]string{"worker": "old"})
+			})
+		})
+	}
+}
+
+func TestWatchConfigLoadsFixedConfig(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startConfigWatch(t)
+		fixed := agentJSON("fixed")
+		// As long as fixed, so that only a retry of the failed load finds the fix.
+		w.write(t, "agents/worker.json", strings.Repeat("{", len(fixed)))
+		w.poll()
+		w.wantAgents(t, map[string]string{"worker": "old"})
+
+		w.write(t, "agents/worker.json", fixed)
+		w.poll()
+		w.wantAgents(t, map[string]string{"worker": "fixed"})
+	})
+}
+
+func TestWatchConfigStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startConfigWatch(t)
+		w.stop()
+		synctest.Wait()
+		// Waiting on done would hang, because the ticker keeps the bubble's clock moving.
+		select {
+		case <-w.done:
+		default:
+			t.Error("still watching after its context was canceled, want it to stop")
+		}
+	})
 }
