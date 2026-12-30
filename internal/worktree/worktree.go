@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/pdeslaur/hl-agents/internal/keylock"
 )
 
 const mirrorsDir = "_repos"
@@ -25,6 +27,8 @@ type Manager struct {
 	mu sync.Mutex
 	// active holds the worktrees of this process's runs. Any other on disk was left by an interrupted run.
 	active map[string]bool
+	// mirrorLocks has a lock per mirror path.
+	mirrorLocks keylock.Locks
 }
 
 // Prepare updates the mirror of repo ("owner/name"), checks out a fresh branch agent/<label>, and returns the
@@ -125,6 +129,12 @@ func (m *Manager) Release(wtPath string) {
 func (m *Manager) prepare(ctx context.Context, repo, label, existingBranch, token, wtPath string) (string, func() error, error) {
 	authEnv := m.authEnv(token)
 	mirrorDir := filepath.Join(m.Root, mirrorsDir, repo+".git")
+	// This covers the clone from the mirror too, since a fetch by another run can prune refs that it reads.
+	unlock, err := m.mirrorLocks.Lock(ctx, mirrorDir)
+	if err != nil {
+		return "", nil, fmt.Errorf("wait for mirror %s: %w", repo, err)
+	}
+	defer unlock()
 	if _, err := os.Stat(mirrorDir); os.IsNotExist(err) {
 		if err := os.MkdirAll(filepath.Dir(mirrorDir), 0o750); err != nil {
 			return "", nil, fmt.Errorf("create mirror parent dir: %w", err)
