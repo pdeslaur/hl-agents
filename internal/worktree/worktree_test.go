@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -13,7 +14,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func newTestManager(t *testing.T) *Manager {
@@ -75,8 +78,9 @@ func TestManagerPrepareAndCleanup(t *testing.T) {
 	}
 }
 
-func TestManagerPrepareWithToken(t *testing.T) {
-	// Keep the developer's git settings, password prompts and proxy out of the test.
+// isolateGit keeps the developer's git settings, password prompts and proxy out of the test.
+func isolateGit(t *testing.T) {
+	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
@@ -84,6 +88,10 @@ func TestManagerPrepareWithToken(t *testing.T) {
 	for _, name := range []string{"HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
 		t.Setenv(name, "")
 	}
+}
+
+func TestManagerPrepareWithToken(t *testing.T) {
+	isolateGit(t)
 
 	const token = "test-token"
 	creds := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
@@ -188,6 +196,84 @@ func TestManagerPrepareSameLabelDifferentAgents(t *testing.T) {
 
 	if triage == polish {
 		t.Fatalf("both agents got worktree %s", triage)
+	}
+}
+
+func TestManagerPrepareTogether(t *testing.T) {
+	mgr := newTestManager(t)
+	seed := filepath.Join(t.TempDir(), "seed")
+	gitOutput(t, ".", "clone", mgr.BaseURL+"/pdeslaur/demo.git", seed)
+
+	// The first round creates the mirror. The second updates it.
+	for round := range 2 {
+		gitOutput(t, seed, "commit", "--allow-empty", "-m", "update")
+		gitOutput(t, seed, "push", "origin", "HEAD")
+		want := gitOutput(t, seed, "rev-parse", "HEAD")
+
+		var wg sync.WaitGroup
+		var paths [4]string
+		var errs [4]error
+		for i := range paths {
+			wg.Go(func() {
+				paths[i], _, errs[i] = mgr.Prepare(t.Context(), "pdeslaur/demo", "claude", fmt.Sprintf("run-%d-%d", round, i), "")
+			})
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("round %d: Prepare %d: %v", round, i, err)
+				continue
+			}
+			if got := gitOutput(t, paths[i], "rev-parse", "HEAD"); got != want {
+				t.Errorf("round %d: HEAD of clone %d = %s, want %s", round, i, got, want)
+			}
+		}
+	}
+}
+
+func TestManagerPrepareDuringSlowClone(t *testing.T) {
+	isolateGit(t)
+	mgr := newTestManager(t)
+	remoteRoot := strings.TrimPrefix(mgr.BaseURL, "file://")
+	gitOutput(t, filepath.Join(remoteRoot, "pdeslaur", "demo.git"), "update-server-info")
+
+	files := http.FileServer(http.Dir(remoteRoot))
+	started := make(chan struct{}, 1)
+	finish := make(chan struct{})
+	srv := newLoopbackServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/pdeslaur/slow.git/") {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+			<-finish
+		}
+		files.ServeHTTP(w, r)
+	}))
+	mgr.BaseURL = srv.URL
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(finish)
+	wg.Go(func() {
+		// It fails in the end, because the remote has no such repository.
+		_, _, _ = mgr.Prepare(context.Background(), "pdeslaur/slow", "claude", "run-1", "")
+	})
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the slow clone didn't contact the remote within 30s")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, _, err := mgr.Prepare(ctx, "pdeslaur/demo", "claude", "run-2", ""); err != nil {
+		t.Errorf("Prepare on another repository: %v, want it not to wait", err)
+	}
+
+	cancel()
+	if _, _, err := mgr.Prepare(ctx, "pdeslaur/slow", "claude", "run-3", ""); !errors.Is(err, context.Canceled) {
+		t.Errorf("Prepare on the same repository after cancel = %v, want %v", err, context.Canceled)
 	}
 }
 
