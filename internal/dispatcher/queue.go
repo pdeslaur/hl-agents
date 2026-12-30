@@ -181,7 +181,7 @@ func (s *Server) runEnded(rec *RunRecord) {
 }
 
 func (s *Server) followUpIdle(ctx context.Context, name string) {
-	unlock, err := s.lookups.lock(ctx, name)
+	unlock, err := s.lookups.Lock(ctx, name)
 	if err != nil {
 		return
 	}
@@ -192,8 +192,7 @@ func (s *Server) followUpIdle(ctx context.Context, name string) {
 	}
 }
 
-// followUp does the FollowUp of an agent's reconciler, and queues what it returns as urgent. The conditions of lookUp
-// apply.
+// followUp does the FollowUp of an agent's reconciler, and queues what it returns as urgent.
 func (s *Server) followUp(ctx context.Context, name string, agent fleet.Agent) {
 	src, err := s.triggerSource(name, agent)
 	if err != nil {
@@ -235,7 +234,7 @@ func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority 
 // prepareQueued prepares a run on the item that key names, or returns nil when the item needs no work.
 func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routine bool, pollInterval time.Duration) (*preparedRun, error) {
 	log := clog.FromContext(ctx).With("agent", key.Agent, "key", key.Key)
-	unlock, err := s.lookups.lock(ctx, key.Agent)
+	unlock, err := s.lookups.Lock(ctx, key.Agent)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +345,7 @@ func (s *Server) nextSlot(name string, agent fleet.Agent) time.Time {
 }
 
 // lookUp returns the item that key names, or nil when it needs no work. Only call it with the agent's lookups lock and
-// while the agent isn't running, or a question that a run is posting could be posted twice.
+// while the agent isn't running, or a review in progress would be taken for an abandoned one.
 func (s *Server) lookUp(ctx context.Context, key workqueue.WorkKey, agent fleet.Agent) (*reconcile.WorkItem, error) {
 	src, err := s.triggerSource(key.Agent, agent)
 	if err != nil {
