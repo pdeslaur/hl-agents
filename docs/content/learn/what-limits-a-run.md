@@ -3,13 +3,14 @@ title: What limits a run
 weight: 4
 ---
 
-An unattended agent can burn through your model subscription, retry a broken setup or hang in a microVM. Five limits keep runs in check, and most of them are on by default.
+An unattended agent can burn through your model subscription, retry a broken setup or hang in a microVM. Six limits keep runs in check, and most of them are on by default.
 
 | Limit | What it counts | When it resets |
 |---|---|---|
 | Rate limits | Runs an agent starts in a period, such as 24 hours | As each run gets older than the period |
 | Daily attempts | Runs on one issue, pull request, commit to review or path | Midnight UTC, or when you answer the agent's question on the issue |
 | Usage limit | How much of your model subscription is used | When the plan's own limit does |
+| Runs at once | Runs of an agent that are in progress | As each run ends |
 | Time limit | How long one run takes | Every run |
 | Pause | Runs in a row that fail before the agent starts | When a run starts, or `hl-agentd` restarts |
 
@@ -49,6 +50,20 @@ By default, there is no [`usageLimit`]({{< relref "/reference/agent#usagelimit" 
 **An agent with several [`clis`]({{< relref "/reference/agent#agent" >}}) runs on the first one under its limit.** If none has room, the run is refused. [Some runs don't switch]({{< relref "/reference/agent#which-cli-a-run-uses" >}}) to another CLI.
 
 See [Keep part of your subscription]({{< relref "/guides/configure-agents/keep-part-of-your-subscription" >}}) to set up a Claude or Google usage limit.
+
+## Runs at once
+
+By default, an agent has one run at a time. Set [`concurrency`]({{< relref "/reference/agent#agent" >}}) to let one with independent work, such as a reviewer, have several:
+
+```cue {partial=true}
+agents: "reviewer": concurrency: 3
+```
+
+**The agent never has two runs on the same work.** A run by a reconciler waits while another run of the agent has its [label]({{< relref "/learn/how-a-run-works#label" >}}), even in another repository. Reviews of one pull request or one commit also wait for each other.
+
+**Runs you start with `hl-agentctl run` count, but are never held back.**
+
+**Runs at once can go further over `usageLimit` than one could.** Those that start together see the same usage report.
 
 ## Time limit
 

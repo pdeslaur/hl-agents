@@ -3,7 +3,7 @@ title: Pull request reviews
 weight: 5
 ---
 
-The pull request reviews reconciler picks open pull requests whose latest commit passed CI, one at a time, and runs an agent that reviews the commit and shows the result as a check. Pair it with the [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}) reconciler to have a second agent fix what the review finds.
+The pull request reviews reconciler picks open pull requests whose latest commit passed CI, one at a time by default, and runs an agent that reviews the commit and shows the result as a check. Pair it with the [GitHub pull requests]({{< relref "/reconcilers/github-pull-requests" >}}) reconciler to have a second agent fix what the review finds.
 
 These two agents work together on `agent/` pull requests in `example/app`:
 

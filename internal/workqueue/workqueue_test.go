@@ -15,12 +15,11 @@ import (
 
 // fixture runs a queue whose work goes on until the test finishes it.
 type fixture struct {
-	t        *testing.T
-	path     string
-	q        *Queue
-	perAgent int
-	results  map[string]chan error
-	stop     func()
+	t       *testing.T
+	path    string
+	q       *Queue
+	results map[string]chan error
+	stop    func()
 
 	mu      sync.Mutex
 	started []string
@@ -54,7 +53,7 @@ func (f *fixture) run() {
 	results := f.results
 	go func() {
 		defer close(starts)
-		f.q.Run(ctx, f.perAgent, func(ctx context.Context, key WorkKey, _ int) error {
+		f.q.Run(ctx, func(ctx context.Context, key WorkKey, _ int) error {
 			name := key.Agent + key.Key
 			starts <- name
 			select {
@@ -147,7 +146,7 @@ func TestKeyFoundWhileProcessedGetsAnotherTurn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newFixture(t)
-				f.perAgent = 2
+				f.q.SetLimits(map[string]int{"a": 2})
 				f.run()
 				f.enqueue("a1", 0)
 				f.enqueue("a1", 0)
@@ -233,25 +232,45 @@ func TestFindingPostponedWorkBringsItForward(t *testing.T) {
 }
 
 func TestLimitPerAgent(t *testing.T) {
-	for _, tt := range []struct {
-		perAgent int
-		want     []string
+	for name, tt := range map[string]struct {
+		limits map[string]int
+		want   []string
 	}{
-		{perAgent: 0, want: []string{"a1", "b1"}},
-		{perAgent: 2, want: []string{"a1", "a2", "b1"}},
+		"not set":   {nil, []string{"a1", "b1"}},
+		"zero":      {map[string]int{"a": 0}, []string{"a1", "b1"}},
+		"different": {map[string]int{"a": 2, "b": 1}, []string{"a1", "a2", "b1"}},
 	} {
-		t.Run(fmt.Sprint(tt.perAgent), func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newFixture(t)
-				f.perAgent = tt.perAgent
+				f.q.SetLimits(tt.limits)
 				f.run()
-				for _, name := range []string{"a1", "a2", "a3", "b1"} {
+				for _, name := range []string{"a1", "a2", "a3", "b1", "b2"} {
 					f.enqueue(name, 0)
 				}
 				f.checkStarted(tt.want...)
 			})
 		})
 	}
+}
+
+func TestLimitChangesWhileRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		for _, name := range []string{"a1", "a2", "a3"} {
+			f.enqueue(name, 0)
+		}
+		f.checkStarted("a1")
+		f.q.SetLimits(map[string]int{"a": 2})
+		f.checkStarted("a2")
+
+		f.q.SetLimits(map[string]int{"a": 1})
+		f.finish("a1", nil)
+		f.checkStarted()
+		f.finish("a2", nil)
+		f.checkStarted("a3")
+	})
 }
 
 func TestRestartKeepsWork(t *testing.T) {
@@ -314,7 +333,7 @@ func TestRunWaitsForWorkWhenStopped(t *testing.T) {
 			time.Sleep(time.Minute)
 			cancel()
 		}()
-		f.q.Run(ctx, 1, func(ctx context.Context, _ WorkKey, _ int) error {
+		f.q.Run(ctx, func(ctx context.Context, _ WorkKey, _ int) error {
 			<-ctx.Done()
 			time.Sleep(time.Second)
 			cleanedUp++
@@ -443,7 +462,7 @@ func TestRunPassesPriority(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var got []int
-		go f.q.Run(ctx, 1, func(_ context.Context, _ WorkKey, priority int) error {
+		go f.q.Run(ctx, func(_ context.Context, _ WorkKey, priority int) error {
 			got = append(got, priority)
 			if len(got) == 1 {
 				return postponeBy(time.Hour)
@@ -502,6 +521,23 @@ func TestMakeReadyEndsDelays(t *testing.T) {
 		f.checkStarted()
 		time.Sleep(time.Second)
 		f.checkStarted("a1")
+	})
+}
+
+func TestHasReadyIgnoresKeyBeingProcessed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.run()
+		f.enqueue("a1", 0)
+		f.checkStarted("a1")
+		f.enqueue("a1", 5)
+		if f.q.HasReady("a", 5) {
+			t.Error("HasReady() = true for a key that's being processed, want false")
+		}
+		f.enqueue("a2", 5)
+		if !f.q.HasReady("a", 5) {
+			t.Error("HasReady() = false with another key ready, want true")
+		}
 	})
 }
 

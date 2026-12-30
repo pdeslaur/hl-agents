@@ -33,7 +33,7 @@ func TestSchedulesWaitFullIntervalAfterSlowRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const interval = 5 * time.Minute
 		runs := &scheduleRuns{began: time.Now(), delay: 3 * interval}
-		s := schedules{isRunning: notRunning, run: runs.run}
+		s := schedules{isBusy: notRunning, run: runs.run}
 		s.update(t.Context(), map[string]time.Duration{"slow": interval})
 
 		time.Sleep(interval + runs.delay + interval)
@@ -63,7 +63,7 @@ func TestSchedulesUpdateDuringRun(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// The first run is from 10m to 67m.
 				runs := &scheduleRuns{began: time.Now(), delay: 57 * time.Minute}
-				s := schedules{isRunning: notRunning, run: runs.run}
+				s := schedules{isBusy: notRunning, run: runs.run}
 				s.update(t.Context(), map[string]time.Duration{"a": old})
 
 				time.Sleep(15 * time.Minute)
@@ -89,7 +89,7 @@ func TestSchedulesSkipAgentThatIsRunning(t *testing.T) {
 		runs := &scheduleRuns{began: time.Now()}
 		// A run that no schedule started, until 15m.
 		isRunning := func(string) bool { return time.Since(runs.began) < 15*time.Minute }
-		s := schedules{isRunning: isRunning, run: runs.run}
+		s := schedules{isBusy: isRunning, run: runs.run}
 		s.update(t.Context(), map[string]time.Duration{"a": 10 * time.Minute})
 
 		time.Sleep(25 * time.Minute)

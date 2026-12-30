@@ -7,23 +7,23 @@ import (
 
 const maxRunHistory = 100
 
-// runHistory knows the last maxRunHistory runs, and how many runs each agent has going. The zero value is ready to use.
+// runHistory knows the last maxRunHistory runs, and which runs are going. The zero value is ready to use.
 type runHistory struct {
 	mu sync.Mutex
 	// runs are oldest first. A run can drop out while it's still going.
 	runs []*RunRecord
-	// running counts each agent's runs until end, which is later than their status says: it includes the cleanup.
-	running map[string]int
+	// going has every run until end, which is later than its status says: it includes the cleanup.
+	going map[*RunRecord]bool
 }
 
 // start adds rec. From then on, change it with update and read what can change with copyOf.
 func (h *runHistory) start(rec *RunRecord) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.running == nil {
-		h.running = map[string]int{}
+	if h.going == nil {
+		h.going = map[*RunRecord]bool{}
 	}
-	h.running[rec.Agent]++
+	h.going[rec] = true
 	h.runs = append(h.runs, rec)
 	if len(h.runs) > maxRunHistory {
 		h.runs = h.runs[len(h.runs)-maxRunHistory:]
@@ -33,9 +33,7 @@ func (h *runHistory) start(rec *RunRecord) {
 func (h *runHistory) end(rec *RunRecord) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.running[rec.Agent] > 0 {
-		h.running[rec.Agent]--
-	}
+	delete(h.going, rec)
 }
 
 // update calls change with rec, which may have dropped out of the history. change can't use the history.
@@ -74,10 +72,24 @@ func (h *runHistory) bySession(id string) (RunRecord, bool) {
 	return RunRecord{}, false
 }
 
-func (h *runHistory) isRunning(agent string) bool {
+func (h *runHistory) isRunning(agent string) bool { return h.count(agent) > 0 }
+
+// count returns how many runs agent has going.
+func (h *runHistory) count(agent string) int {
+	return h.countFunc(agent, func(string, string) bool { return true })
+}
+
+// countFunc returns how many runs agent has going whose repo and label match.
+func (h *runHistory) countFunc(agent string, match func(repo, label string) bool) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.running[agent] > 0
+	n := 0
+	for rec := range h.going {
+		if rec.Agent == agent && match(rec.Repo, rec.Label) {
+			n++
+		}
+	}
+	return n
 }
 
 // inProgress reports whether the run in container has no result yet.

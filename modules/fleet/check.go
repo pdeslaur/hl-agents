@@ -123,6 +123,9 @@ func (a Agent) checkLimits() error {
 	if a.DailyAttempts < 1 {
 		return fmt.Errorf("dailyAttempts %d must be 1 or more", a.DailyAttempts)
 	}
+	if a.Concurrency < 0 {
+		return fmt.Errorf("concurrency %d must be 1 or more", a.Concurrency)
+	}
 	for _, repo := range a.Repos {
 		if !repoPattern.MatchString(repo) {
 			return fmt.Errorf("repos: %q isn't an owner/name", repo)

@@ -192,10 +192,7 @@ func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcil
 }
 
 func (s *Source) resolve(ctx context.Context, repo, token, label string) (*reconcile.WorkItem, error) {
-	var number int
-	if parts := strings.SplitN(label, "-", 3); len(parts) == 3 {
-		number = reconcile.PRNumber(parts[0] + "-" + parts[1])
-	}
+	number, _ := parseRunLabel(label)
 	if number == 0 {
 		return nil, fmt.Errorf("%q is not the label of a review: %w", label, reconcile.ErrNotAKey)
 	}
@@ -288,6 +285,26 @@ func runLabel(number int, sha string) string {
 	return fmt.Sprintf("%s-%s", reconcile.PRRunLabel(number), sha[:min(len(sha), shortSHALen)])
 }
 
+// parseRunLabel returns the pull request and the commit in a label from runLabel, or zero values for another label.
+func parseRunLabel(label string) (number int, commit string) {
+	parts := strings.SplitN(label, "-", 3)
+	if len(parts) != 3 {
+		return 0, ""
+	}
+	if number = reconcile.PRNumber(parts[0] + "-" + parts[1]); number == 0 {
+		return 0, ""
+	}
+	return number, parts[2]
+}
+
+// Overlap reports whether the labels a and b are of reviews in one repository that can't go on at once: those of one
+// pull request, or of one commit, which share a check.
+func Overlap(a, b string) bool {
+	numberA, commitA := parseRunLabel(a)
+	numberB, commitB := parseRunLabel(b)
+	return numberA != 0 && numberB != 0 && (numberA == numberB || commitA == commitB)
+}
+
 // needsReview reports whether CI passed on pr's latest commit and no review of it is completed. A skipped
 // check isn't a review. It returns reconcile.ErrNotReady while CI gets time to start.
 func (s *Source) needsReview(ctx context.Context, token, repo string, pr github.PullRequest) (bool, error) {
@@ -325,7 +342,7 @@ func (s *Source) needsReview(ctx context.Context, token, repo string, pr github.
 	}
 	for _, run := range runs {
 		if run.App == checkApp && run.Name == s.CheckName {
-			// The dispatcher looks nothing up while the agent runs, so an unfinished review was abandoned.
+			// The dispatcher looks no commit up while a run reviews it, so an unfinished review was abandoned.
 			if run.Status == StatusCompleted && run.Conclusion != ConclusionSkipped {
 				return false, nil
 			}

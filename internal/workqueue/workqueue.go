@@ -45,6 +45,7 @@ type Queue struct {
 	// A key that was found again while it's processed is in both maps.
 	waiting    map[WorkKey]turn
 	processing map[WorkKey]turn
+	limits     map[string]int
 	changed    chan struct{}
 }
 
@@ -147,13 +148,23 @@ func (q *Queue) MakeReady() {
 	q.wake()
 }
 
-// HasReady reports whether a key of agent with at least this priority is ready and waits for its turn.
+// SetLimits replaces how many keys of each agent Run works on at once. An agent that isn't in limits has 1. Don't
+// change limits afterwards.
+func (q *Queue) SetLimits(limits map[string]int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.limits = limits
+	q.wake()
+}
+
+// HasReady reports whether a key of agent with at least this priority is ready and waits for its turn. One that's
+// still being processed can't have another turn yet.
 func (q *Queue) HasReady(agent string, priority int) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	now := time.Now()
 	for key, t := range q.waiting {
-		if key.Agent == agent && t.Priority >= priority && !t.ReadyAt.After(now) {
+		if _, processing := q.processing[key]; !processing && key.Agent == agent && t.Priority >= priority && !t.ReadyAt.After(now) {
 			return true
 		}
 	}
@@ -169,17 +180,17 @@ func (e *requeueError) Error() string { return "try again at " + e.at.UTC().Form
 func RequeueAt(t time.Time) error { return &requeueError{at: t} }
 
 // Run processes ready keys, with their priority, until ctx ends, then waits for the
-// calls to process that are still going. It works on up to perAgent keys of each agent at once, or 1 if
-// perAgent is lower. Only one Run may be active at a time.
+// calls to process that are still going. It works on as many keys of each agent at once as SetLimits
+// allows. Only one Run may be active at a time.
 //
 // A key is done when process returns nil or any error but RequeueAt, which is
 // only logged. Once ctx has ended, the key is kept whatever process returns, because
 // its work may not be over.
-func (q *Queue) Run(ctx context.Context, perAgent int, process func(ctx context.Context, key WorkKey, priority int) error) {
+func (q *Queue) Run(ctx context.Context, process func(ctx context.Context, key WorkKey, priority int) error) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	for ctx.Err() == nil {
-		key, priority, readyAt, ok := q.next(max(perAgent, 1))
+		key, priority, readyAt, ok := q.next()
 		if ok {
 			workers.Go(func() { q.finish(ctx, key, process(ctx, key, priority)) })
 			continue
@@ -198,7 +209,7 @@ func (q *Queue) Run(ctx context.Context, perAgent int, process func(ctx context.
 
 // next takes the key to process now. Without one, it returns when the first
 // postponed key is ready, or zero if there's none.
-func (q *Queue) next(perAgent int) (key WorkKey, priority int, readyAt time.Time, ok bool) {
+func (q *Queue) next() (key WorkKey, priority int, readyAt time.Time, ok bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -208,7 +219,7 @@ func (q *Queue) next(perAgent int) (key WorkKey, priority int, readyAt time.Time
 	}
 	now := time.Now()
 	for k, t := range q.waiting {
-		if _, processing := q.processing[k]; processing || busy[k.Agent] >= perAgent {
+		if _, processing := q.processing[k]; processing || busy[k.Agent] >= max(q.limits[k.Agent], 1) {
 			continue
 		}
 		if t.ReadyAt.After(now) {

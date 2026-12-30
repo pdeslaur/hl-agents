@@ -1031,7 +1031,7 @@ func TestCleanUpUnreadable(t *testing.T) {
 			if !s.held("claude", "issue-7") {
 				t.Error("an issue whose agent may still be working isn't held")
 			}
-			if got := s.runs.running["claude"]; got != 1 {
+			if got := s.runs.count("claude"); got != 1 {
 				t.Errorf("%d runs picked up, want the one that can be read", got)
 			}
 		}

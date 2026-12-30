@@ -8,10 +8,10 @@ import (
 	"github.com/chainguard-dev/clog"
 )
 
-// schedules runs agents at their intervals, one scheduled run at a time per agent. Set isRunning and run before update.
+// schedules runs agents at their intervals, one scheduled run at a time per agent. Set isBusy and run before update.
 type schedules struct {
-	// isRunning reports whether agent has a run going, scheduled or not.
-	isRunning func(agent string) bool
+	// isBusy reports whether agent has all the runs going that it can have at once, scheduled or not.
+	isBusy func(agent string) bool
 	// run does one scheduled run of agent and returns once it's over.
 	run func(ctx context.Context, agent string)
 
@@ -90,7 +90,7 @@ func (s *schedules) begin(agent string) bool {
 		return false
 	}
 	// Only after the claim, or another loop could start a run in between.
-	if s.isRunning(agent) {
+	if s.isBusy(agent) {
 		s.end(agent)
 		return false
 	}

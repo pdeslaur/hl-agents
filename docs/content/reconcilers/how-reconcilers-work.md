@@ -16,7 +16,7 @@ A **reconciler** is the loop that lets an agent pick up work on its own: find wo
 
 ## How the loop runs
 
-This agent works on open issues labeled `agent` in `example/app`, one at a time:
+This agent works on open issues labeled `agent` in `example/app`, one at a time by default:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"
@@ -34,15 +34,15 @@ agents: "issues": {
 ```
 
 1. **Find work.** Every [`pollInterval`]({{< relref "/reference/fleet#githubsource" >}}), 2 minutes by default, `hl-agentd` reads each repository once for all agents and queues what each `reconciler` matches. With [GitHub events]({{< relref "/guides/set-up/start-work-from-github-events" >}}), it also looks at what changed without waiting for the next poll.
-2. **Check limits.** As soon as the agent is free, `hl-agentd` takes the first item in its queue. It checks the agent's [limits]({{< relref "/learn/what-limits-a-run" >}}), and on GitHub that the item still needs work.
+2. **Check limits.** As soon as the agent has room for a run, `hl-agentd` takes the first item in its queue. It checks the agent's [limits]({{< relref "/learn/what-limits-a-run" >}}), and on GitHub that the item still needs work.
 3. **Run the agent.** `hl-agentd` starts one [run]({{< relref "/learn/how-a-run-works" >}}) in a fresh microVM and waits for it to end.
 4. **Follow up.** Depending on the reconciler, `hl-agentd` posts a [question]({{< relref "/reconcilers/questions-and-answers" >}}), records an audited path, files audit findings as issues, or publishes a review as a check.
 
 **Work starts in the order it was queued.** An older issue that becomes ready later waits behind those already queued. An issue whose [question]({{< relref "/reconcilers/questions-and-answers" >}}) you answered goes first, then work from [events]({{< relref "/reference/http-api#post-events" >}}) other than pushes.
 
-**Runs start back to back.** While work is queued, the agent starts on the next item right after a run ends. To spread runs out, set [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}), such as one run per `"6h"`. A `reconciler` can't be combined with a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}).
+**Runs start back to back.** While work is queued, the agent starts on the next item right after a run ends. To have several runs go on at once, set [`concurrency`]({{< relref "/learn/what-limits-a-run#runs-at-once" >}}). To spread runs out, set [`rateLimits`]({{< relref "/learn/what-limits-a-run#rate-limits" >}}), such as one run per `"6h"`. A `reconciler` can't be combined with a [`schedule`]({{< relref "/learn/what-starts-a-run#schedules" >}}).
 
-**Work that can't start yet stays queued.** It waits while the agent is running, paused or at a limit, and the queue survives a restart of `hl-agentd`.
+**Work that can't start yet stays queued.** It waits while the agent has as many runs as it can have at once, is paused or is at a limit, and the queue survives a restart of `hl-agentd`.
 
 **`prompt` is required when `reconciler` is set.** `hl-agentd` renders it as a Go template with the work item's fields and passes it as the last argument to `command`.
 
@@ -66,4 +66,4 @@ With `-async`, the command returns once a run starts. Without it, it waits for t
 
 **Without a `reconciler`, `reconcile` doesn't look for work.** It always starts a run using `prompt` if set.
 
-**`no actionable work` doesn't always mean an empty queue.** `hl-agentctl reconcile` prints it (and [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) returns `204`) when nothing matches, when the agent is already running, or when one repository failed while another succeeded. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) to diagnose skipped runs and work items.
+**`no actionable work` doesn't always mean an empty queue.** `hl-agentctl reconcile` prints it (and [`POST /reconcile`]({{< relref "/reference/http-api#post-reconcile" >}}) returns `204`) when nothing matches, when the agent has as many runs as its `concurrency` allows, or when one repository failed while another succeeded. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) to diagnose skipped runs and work items.

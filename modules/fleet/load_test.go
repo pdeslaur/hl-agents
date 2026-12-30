@@ -143,6 +143,24 @@ func TestLoadConfigSkipsUnreadableAgents(t *testing.T) {
 	}
 }
 
+func TestAgentFileWithoutConcurrencyHasOneRun(t *testing.T) {
+	const older = `{"clis": [{"image": "ghcr.io/example/agent:latest"}], "rateLimits": [], "dailyAttempts": 2}`
+	cfg, err := LoadConfig(writeConfig(t, `{}`, map[string]string{"older": older}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok := cfg.Agents["older"]
+	if !ok {
+		t.Fatalf("agents = %v, outdated = %v, want older in agents", cfg.Agents, cfg.Outdated)
+	}
+	if err := a.Check("older"); err != nil {
+		t.Errorf("Check() err = %v, want nil", err)
+	}
+	if got := a.MaxRuns(); got != 1 {
+		t.Errorf("MaxRuns() = %d, want 1", got)
+	}
+}
+
 func TestLoadConfigFails(t *testing.T) {
 	const badHosts = `{"keepOpen": true, "allowHosts": "github.com"}`
 	tests := []struct {

@@ -29,7 +29,7 @@ type Resolver interface {
 // of its agent. Lists don't show it.
 type FollowUp interface {
 	// FollowUp does that, and returns the keys of the items that should go before others. It's safe to call
-	// while the agent is running.
+	// while the agent has runs going.
 	FollowUp(ctx context.Context) []string
 }
 

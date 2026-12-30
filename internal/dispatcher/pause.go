@@ -15,7 +15,7 @@ import (
 type Pause struct {
 	Until  time.Time `json:"until"`
 	Reason string    `json:"reason"`
-	// Failures counts the runs in a row that failed this way.
+	// Failures counts the runs in a row that failed this way. Those that were going at the same time count as one.
 	Failures int `json:"failures"`
 }
 
@@ -40,14 +40,25 @@ type pauses struct {
 	byAgent map[string]Pause
 }
 
-func (p *pauses) fail(agent, reason string, now time.Time) Pause {
+// failures returns how many failures in a row agent has, to pass to fail once a run that starts now has failed.
+func (p *pauses) failures(agent string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.byAgent[agent].Failures
+}
+
+// fail pauses agent after a run that started when it had before failures.
+func (p *pauses) fail(agent string, before int, reason string, now time.Time) Pause {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.byAgent == nil {
 		p.byAgent = map[string]Pause{}
 	}
 	pause := p.byAgent[agent]
-	pause.Failures++
+	// Otherwise, a run that was going at the same time has counted the failure.
+	if pause.Failures <= before {
+		pause.Failures++
+	}
 	pause.Until = now.Add(pauseFor(pause.Failures)).UTC()
 	pause.Reason = reason
 	p.byAgent[agent] = pause
@@ -83,6 +94,7 @@ func (s *Server) clock() time.Time {
 // setupFailed ends p as failed when its agent never started working, and pauses the agent. The run doesn't use an
 // attempt on its work item, but it still counts towards rateLimits.
 func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, err error) {
+	p.neverStarted = true
 	// A run that has a saved file isn't over while hl-agentd is stopping: its next start cleans up.
 	if p.saved == nil || !s.stopping() {
 		s.afterRun(ctx, p, reconcile.End{Result: reconcile.NotStarted, ExitCode: exitCode})
@@ -95,7 +107,7 @@ func (s *Server) setupFailed(ctx context.Context, p *preparedRun, exitCode int, 
 		}
 	}
 
-	pause := s.pauses.fail(p.record.Agent, p.label+": "+err.Error(), s.clock())
+	pause := s.pauses.fail(p.record.Agent, p.failuresBefore, p.label+": "+err.Error(), s.clock())
 	log.Warn("agent paused: run failed before the agent started", "agent", p.record.Agent, "label", p.label,
 		"until", pause.Until.Format(time.RFC3339), "failures", pause.Failures, "err", err, "cli", p.record.CLI)
 }
