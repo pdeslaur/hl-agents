@@ -39,9 +39,9 @@ func main() {
 	var err error
 	switch args[0] {
 	case "agents":
-		err = cmdAgents(client)
+		err = cmdAgents(client, os.Stdout)
 	case "runs":
-		err = cmdRuns(client)
+		err = cmdRuns(client, os.Stdout)
 	case "watch":
 		err = cmdWatch(context.Background(), client, os.Stdout, args[1:])
 	case "run":
@@ -77,7 +77,7 @@ func unixClient(sock string) *http.Client {
 	}
 }
 
-func cmdAgents(c *http.Client) error {
+func cmdAgents(c *http.Client, out io.Writer) error {
 	resp, err := c.Get("http://unix/agents")
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func cmdAgents(c *http.Client) error {
 	}
 	slices.Sort(names)
 
-	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "AGENT\tCLI\tMODEL\tQUOTA\tRUNNING\tPAUSED\tSCHEDULE\tREPOS")
 	var paused []string
 	for _, name := range names {
@@ -122,15 +122,15 @@ func cmdAgents(c *http.Client) error {
 		return err
 	}
 	if len(paused) > 0 {
-		fmt.Println()
+		fmt.Fprintln(out)
 		for _, line := range paused {
-			fmt.Println(line)
+			fmt.Fprintln(out, line)
 		}
 	}
 	return nil
 }
 
-func cmdRuns(c *http.Client) error {
+func cmdRuns(c *http.Client, out io.Writer) error {
 	resp, err := c.Get("http://unix/runs")
 	if err != nil {
 		return err
@@ -144,7 +144,7 @@ func cmdRuns(c *http.Client) error {
 	if err := json.NewDecoder(resp.Body).Decode(&runs); err != nil {
 		return err
 	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "LABEL\tAGENT\tCLI\tMODEL\tREPO\tSTATUS\tEXIT\tSESSION\tERROR")
 	for _, r := range runs {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.Label, r.Agent, orDash(r.CLI), orDash(r.Model), orDash(r.Repo), r.Status, r.ExitCode, r.SessionID, r.Error)
