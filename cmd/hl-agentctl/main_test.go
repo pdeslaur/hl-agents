@@ -1,12 +1,17 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/pdeslaur/hl-agents/internal/dispatcher"
 )
 
 type handlerTransport struct{ http.Handler }
@@ -84,4 +89,131 @@ func TestAgentsShowRateLimitUse(t *testing.T) {
 		"AGENT CLI MODEL QUOTA RUNNING",
 		"limited claude - 2/3 per 1h, 5/10 per 24h false",
 		"unlimited claude - - false")
+}
+
+// fakeDaemon answers requests that match pattern with status and body, and records what they ask for.
+func fakeDaemon[T any](t *testing.T, pattern string, status int, body string) (*http.Client, *[]T) {
+	t.Helper()
+	var requests []T
+	mux := http.NewServeMux()
+	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		var req T
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		requests = append(requests, req)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	})
+	return &http.Client{Transport: handlerTransport{mux}}, &requests
+}
+
+func TestRunSendsRequestAndPrintsRun(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		status int
+		want   dispatcher.DispatchRequest
+	}{
+		{"finished", []string{"worker"}, http.StatusOK, dispatcher.DispatchRequest{Agent: "worker"}},
+		{
+			"started with every option",
+			[]string{"worker", "-repo", "acme/site", "-label", "try-1", "-async", "--", "sh", "-c", "echo hi", "-label"},
+			http.StatusAccepted,
+			dispatcher.DispatchRequest{
+				Agent:   "worker",
+				Repo:    "acme/site",
+				Label:   "try-1",
+				Async:   true,
+				Command: []string{"sh", "-c", "echo hi", "-label"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, requests := fakeDaemon[dispatcher.DispatchRequest](t, "POST /runs", tc.status, `{"label": "try-1"}`+"\n")
+			var out strings.Builder
+			if err := cmdRun(client, &out, tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if want := []dispatcher.DispatchRequest{tc.want}; !reflect.DeepEqual(*requests, want) {
+				t.Errorf("requests = %+v, want %+v", *requests, want)
+			}
+			if got, want := out.String(), `{"label": "try-1"}`+"\n"; got != want {
+				t.Errorf("output = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestReconcileSendsRequestAndPrintsResult(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		status  int
+		body    string
+		want    dispatcher.ReconcileRequest
+		wantOut string
+	}{
+		{"finished", []string{"worker"}, http.StatusOK, `{"label": "issue-12"}` + "\n", dispatcher.ReconcileRequest{Agent: "worker"}, `{"label": "issue-12"}` + "\n"},
+		{"started", []string{"worker", "-async"}, http.StatusAccepted, `{"label": "issue-12"}` + "\n", dispatcher.ReconcileRequest{Agent: "worker", Async: true}, `{"label": "issue-12"}` + "\n"},
+		{"nothing to do", []string{"worker"}, http.StatusNoContent, "", dispatcher.ReconcileRequest{Agent: "worker"}, "no actionable work\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, requests := fakeDaemon[dispatcher.ReconcileRequest](t, "POST /reconcile", tc.status, tc.body)
+			var out strings.Builder
+			if err := cmdReconcile(client, &out, tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if want := []dispatcher.ReconcileRequest{tc.want}; !reflect.DeepEqual(*requests, want) {
+				t.Errorf("requests = %+v, want %+v", *requests, want)
+			}
+			if got := out.String(); got != tc.wantOut {
+				t.Errorf("output = %q, want %q", got, tc.wantOut)
+			}
+		})
+	}
+}
+
+var startCommands = []struct {
+	name    string
+	pattern string
+	cmd     func(*http.Client, io.Writer, []string) error
+}{
+	{"run", "POST /runs", cmdRun},
+	{"reconcile", "POST /reconcile", cmdReconcile},
+}
+
+func TestStartCommandsReportRefusal(t *testing.T) {
+	for _, tc := range startCommands {
+		t.Run(tc.name, func(t *testing.T) {
+			client, _ := fakeDaemon[any](t, tc.pattern, http.StatusTooManyRequests, "limit\n")
+			var out strings.Builder
+			err := tc.cmd(client, &out, []string{"worker"})
+			if want := "429 Too Many Requests: limit"; err == nil || err.Error() != want {
+				t.Errorf("error = %v, want %q", err, want)
+			}
+			if out.Len() > 0 {
+				t.Errorf("output = %q, want none", out.String())
+			}
+		})
+	}
+}
+
+func TestStartCommandsRejectBadArguments(t *testing.T) {
+	for _, tc := range startCommands {
+		for name, args := range map[string][]string{
+			"no agent name":  nil,
+			"unknown option": {"worker", "-bogus"},
+		} {
+			t.Run(tc.name+" with "+name, func(t *testing.T) {
+				client, requests := fakeDaemon[any](t, tc.pattern, http.StatusOK, "{}")
+				if err := tc.cmd(client, io.Discard, args); err == nil {
+					t.Error("error = nil, want one")
+				}
+				if len(*requests) > 0 {
+					t.Errorf("requests = %v, want none", *requests)
+				}
+			})
+		}
+	}
 }

@@ -45,9 +45,9 @@ func main() {
 	case "watch":
 		err = cmdWatch(context.Background(), client, os.Stdout, args[1:])
 	case "run":
-		err = cmdRun(client, args[1:])
+		err = cmdRun(client, os.Stdout, args[1:])
 	case "reconcile":
-		err = cmdReconcile(client, args[1:])
+		err = cmdReconcile(client, os.Stdout, args[1:])
 	default:
 		usage()
 		os.Exit(2)
@@ -159,7 +159,7 @@ func orDash(s string) string {
 	return s
 }
 
-func cmdRun(c *http.Client, args []string) error {
+func cmdRun(c *http.Client, out io.Writer, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("agent name is required")
 	}
@@ -192,11 +192,11 @@ func cmdRun(c *http.Client, args []string) error {
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
 	}
-	fmt.Println(strings.TrimSpace(string(b)))
+	fmt.Fprintln(out, strings.TrimSpace(string(b)))
 	return nil
 }
 
-func cmdReconcile(c *http.Client, args []string) error {
+func cmdReconcile(c *http.Client, out io.Writer, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("agent name is required")
 	}
@@ -220,13 +220,13 @@ func cmdReconcile(c *http.Client, args []string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNoContent {
-		fmt.Println("no actionable work")
+		fmt.Fprintln(out, "no actionable work")
 		return nil
 	}
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
 	}
-	fmt.Println(strings.TrimSpace(string(b)))
+	fmt.Fprintln(out, strings.TrimSpace(string(b)))
 	return nil
 }
