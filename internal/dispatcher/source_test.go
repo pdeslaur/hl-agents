@@ -70,7 +70,7 @@ func TestSourceForGitHubPaths(t *testing.T) {
 		t.Fatalf("sourceFor(githubPaths) error = %v", err)
 	}
 	ps, ok := src.(*githubpaths.Source)
-	if !ok || !slices.Equal(ps.Paths, []string{"internal/*"}) {
+	if !ok || !slices.Equal(ps.PathsFor("example/app"), []string{"internal/*"}) {
 		t.Fatalf("sourceFor(githubPaths) = %#v", src)
 	}
 

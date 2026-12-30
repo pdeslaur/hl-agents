@@ -731,6 +731,33 @@ func TestRenderChecksReconciler(t *testing.T) {
 	}
 }
 
+func TestCheckComparesRepoPathsWithRepos(t *testing.T) {
+	for name, tc := range map[string]struct {
+		paths     []string
+		repoPaths map[string][]string
+		want      string
+	}{
+		"entry for every repo":     {nil, map[string][]string{"example/app": {"."}, "example/plugin": {"cmd/*"}}, ""},
+		"paths for the other repo": {[]string{"internal/*"}, map[string][]string{"example/plugin": {"."}}, ""},
+		"repo without patterns":    {nil, map[string][]string{"example/plugin": {"."}}, `has no path pattern for "example/app"`},
+		"entry not in repos":       {[]string{"internal/*"}, map[string][]string{"example/other": {"."}}, `"example/other" isn't in the agent's repos`},
+		"entry in another case":    {[]string{"internal/*"}, map[string][]string{"Example/App": {"."}}, `"Example/App" isn't in the agent's repos`},
+		"invalid pattern":          {[]string{"internal/*"}, map[string][]string{"example/app": {"internal/["}}, `repoPaths "example/app": githubPaths reconciler invalid pattern`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := Agent{
+				CLIs: []CLI{{Image: "ghcr.io/example/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Prompt: "Audit",
+				Repos:      []string{"example/app", "example/plugin"},
+				Reconciler: &Reconciler{GitHubPaths: &GitHubPathsReconciler{Paths: tc.paths, RepoPaths: tc.repoPaths}},
+			}
+			err := a.Check("a")
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Check() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestCheckRefusesInvalidReviewPath(t *testing.T) {
 	a := Agent{
 		CLIs: []CLI{{Image: "ghcr.io/pdeslaur/agent-claude:latest"}}, RateLimits: []RateLimit{{Limit: 10, Per: "24h"}}, DailyAttempts: 2, Prompt: "Review",
@@ -1091,6 +1118,11 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 		"reviews excludeLabels":        {"reconciler", `{githubReviews: {excludeLabels: [""]}}`, "githubReviews reconciler excludeLabels "},
 		"reviews authors":              {"reconciler", `{githubReviews: {authors: [""]}}`, "githubReviews reconciler authors "},
 		"reviews paths":                {"reconciler", `{githubReviews: {paths: [""]}}`, "githubReviews reconciler contains an empty path pattern"},
+		"paths empty pattern":          {"reconciler", `{githubPaths: {paths: [""]}}`, "githubPaths reconciler contains an empty path pattern"},
+		"repoPaths":                    {"reconciler", `{githubPaths: {repoPaths: "example/app": [".", "internal/*"]}}`, ""},
+		"repoPaths with paths":         {"reconciler", `{githubPaths: {paths: ["cmd/*"], repoPaths: "example/app": ["."]}}`, ""},
+		"repoPaths empty list":         {"reconciler", `{githubPaths: {paths: ["cmd/*"], repoPaths: "example/app": []}}`, `githubPaths reconciler has no path pattern for "example/app"`},
+		"repoPaths empty pattern":      {"reconciler", `{githubPaths: {repoPaths: "example/app": [".", ""]}}`, `repoPaths "example/app": githubPaths reconciler contains an empty path pattern`},
 		"issues.labels":                {"issues.labels", `["a"]`, ""},
 		"empty issues.labels":          {"issues.labels", `["a", ""]`, "issues.labels "},
 	} {

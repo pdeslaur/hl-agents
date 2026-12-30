@@ -96,7 +96,7 @@ func (f *fixture) setAgents(agents map[string]fleet.Agent) {
 		case a.Reconciler.GitHubPRs != nil:
 			return githubprs.New(a.Reconciler.GitHubPRs, client), nil
 		case a.Reconciler.GitHubPaths != nil:
-			return &githubpaths.Source{Paths: a.Reconciler.GitHubPaths.Paths}, nil
+			return &githubpaths.Source{PathsFor: a.Reconciler.GitHubPaths.PathsFor}, nil
 		}
 		return nil, errors.New("no reconciler")
 	})

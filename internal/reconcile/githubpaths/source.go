@@ -34,18 +34,16 @@ type Work struct {
 // Source implements reconcile.Source with the matching directory audited longest ago, and passes over those
 // whose tree SHA hasn't changed since their last completed audit.
 type Source struct {
-	Paths  []string
-	Client *github.Client
-	Lookup LookupFunc
+	// PathsFor returns the path patterns for a repository.
+	PathsFor func(repo string) []string
+	Client   *github.Client
+	Lookup   LookupFunc
 	// hooks returns the Hooks of an audit, and adds the open findings to its work.
 	hooks func(ctx context.Context, repo string, work *Work) (reconcile.Hooks, error)
 }
 
 // Next returns the next path to audit, or nil when all matching paths are unchanged or skipped.
 func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.TokenFunc, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {
-	if len(s.Paths) == 0 {
-		return nil, errors.New("githubPaths reconciler: paths must not be empty")
-	}
 	log := clog.FromContext(ctx)
 
 	var candidates []candidate
@@ -106,7 +104,8 @@ type candidate struct {
 
 func byLastAudit(a, b candidate) int { return a.auditedAt.Compare(b.auditedAt) }
 
-// changed returns the folders in head that match s.Paths and changed since their last audit, in the order of s.Paths.
+// changed returns the folders in head that match repo's patterns and changed since their last audit, in the order of
+// the patterns.
 func (s *Source) changed(repo string, head reconcile.Head) ([]candidate, error) {
 	var trees []TreeEntry
 	for _, e := range head.Tree.Entries {
@@ -114,7 +113,7 @@ func (s *Source) changed(repo string, head reconcile.Head) ([]candidate, error) 
 			trees = append(trees, TreeEntry{Path: e.Path, SHA: e.SHA})
 		}
 	}
-	matched, err := ExpandPaths(s.Paths, head.Tree.SHA, trees)
+	matched, err := ExpandPaths(s.PathsFor(repo), head.Tree.SHA, trees)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +178,7 @@ func (s *Source) lastAudit(repo, path string) Audit {
 // labelRe matches what RunLabel returns.
 var labelRe = regexp.MustCompile(`^path-[A-Za-z0-9_-]+-[0-9a-f]{8}$`)
 
-// Resolver returns the Resolver for the folders of repos that match s.Paths.
+// Resolver returns the Resolver for the folders of repos that match their patterns.
 func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {
 	return reconcile.NewResolver(repos, tokenFor, s.resolve)
 }

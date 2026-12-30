@@ -25,6 +25,11 @@ func testClient(h http.Handler) *github.Client {
 	}
 }
 
+// samePaths returns a Source.PathsFor that gives every repository the same patterns.
+func samePaths(patterns ...string) func(string) []string {
+	return func(string) []string { return patterns }
+}
+
 // queriesTo returns the queries of the requests that gh received for path.
 func queriesTo(gh *githubtest.GitHub, path string) []url.Values {
 	var out []url.Values
@@ -143,8 +148,8 @@ func TestSourceRotationAndSkipping(t *testing.T) {
 
 	audits := map[string]Audit{}
 	src := &Source{
-		Paths:  []string{"internal/*", "cmd/*"},
-		Client: testClient(gh),
+		PathsFor: samePaths("internal/*", "cmd/*"),
+		Client:   testClient(gh),
 		Lookup: func(repo, p string) (Audit, bool) {
 			rec, ok := audits[repo+" "+p]
 			return rec, ok
@@ -261,7 +266,7 @@ func TestSourceTruncatedTree(t *testing.T) {
 	mux.HandleFunc("/repos/o/big/git/trees/commit-1", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"sha": "root", "truncated": true, "tree": []}`)
 	})
-	src := &Source{Paths: []string{"internal/*"}, Client: testClient(mux)}
+	src := &Source{PathsFor: samePaths("internal/*"), Client: testClient(mux)}
 
 	item, err := src.Next(context.Background(), []string{"o/big"}, nil, nil)
 	if item != nil || !errors.Is(err, reconcile.ErrTreeTruncated) {
@@ -363,7 +368,7 @@ func TestSourceStateWithoutCommits(t *testing.T) {
 
 	gh := githubtest.New(t, "o/r", "")
 	gh.Push("commit-1", githubtest.TreeEntry{Path: "cmd", Type: "tree", SHA: "sha-cmd-1"})
-	src := &Source{Paths: []string{".", "cmd"}, Lookup: st.Get, Client: testClient(gh)}
+	src := &Source{PathsFor: samePaths(".", "cmd"), Lookup: st.Get, Client: testClient(gh)}
 
 	item, err := src.Next(context.Background(), []string{"o/r"}, nil, nil)
 	if err != nil || item != nil {
