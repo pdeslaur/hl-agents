@@ -178,6 +178,10 @@ import "github.com/pdeslaur/hl/schema"
 	rateLimits: *[{limit: 10, per: "24h"}] | [...#RateLimit]
 	// Most runs per UTC day on one work item found by the reconciler.
 	dailyAttempts: *2 | (int & >=1)
+	// Most runs that the reconciler, schedule or "hl-agentctl reconcile" can have
+	// going at once, counting those started by hand. Each has its own microVM
+	// with memory of its own.
+	concurrency: *1 | (int & >=1)
 	// How long the run's Rex tab stays open after the agent finishes, as a Go
 	// duration. "0s" closes it right away. The agent starting again, such as
 	// after a prompt, restarts the wait.
@@ -213,8 +217,9 @@ import "github.com/pdeslaur/hl/schema"
 	// one: use rateLimits to limit how often it runs.
 	schedule?: string
 	// Optional work source. The agent starts as soon as hl-agentd found and
-	// queued work, the agent is free and its limits allow. hl-agentd only consumes
-	// quota and boots a microVM when the reconciler yields actionable work.
+	// queued work, the agent has room for a run and its limits allow. hl-agentd
+	// only consumes quota and boots a microVM when the reconciler yields
+	// actionable work.
 	reconciler?: #Reconciler
 	// Go text/template prompt appended to command on reconciled runs (put "-p"
 	// at the end of command for headless print mode, or omit it for interactive

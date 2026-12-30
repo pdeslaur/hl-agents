@@ -77,7 +77,7 @@ A run that fails before the agent starts [pauses]({{< relref "/learn/what-limits
 - Rex can't open the tab.
 - Podman exits with `125`, `126` or `127`, such as for a missing `oauth` file.
 
-**A pause lasts 10 minutes, and doubles with each failure in a row, up to 2 hours.** When it expires by itself, the failure count stays, so another failure in a row pauses for longer.
+**A pause lasts 10 minutes, and doubles with each failure in a row, up to 2 hours.** Runs that were going at the same time count as one failure. When it expires by itself, the failure count stays, so another failure in a row pauses for longer.
 
 **It only holds back runs that `hl-agentd` starts on its own**, for a `schedule` or a `reconciler`. [`run`](#run) and [`reconcile`](#reconcile) ignore it, and other agents keep running.
 
@@ -189,7 +189,7 @@ hl-agentctl reconcile issues -async
 
 **Without a `reconciler`, it starts a run right away.** The run uses the agent's `prompt`, if it has one.
 
-**It doesn't start a run while the agent is already running.** It prints `no actionable work` then too.
+**It doesn't start more runs than [`concurrency`]({{< relref "/reference/agent#agent" >}}) allows**, which is one at a time by default. It prints `no actionable work` then too.
 
 **It runs while the agent is paused.** That way you can test a fix to the setup right away. See [Pause]({{< relref "/learn/what-limits-a-run#pause" >}}).
 

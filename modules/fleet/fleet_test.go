@@ -1052,6 +1052,9 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 		"dailyAttempts 1":              {"dailyAttempts", `1`, ""},
 		"dailyAttempts 0":              {"dailyAttempts", `0`, "dailyAttempts 0 "},
 		"dailyAttempts negative":       {"dailyAttempts", `-1`, "dailyAttempts -1 "},
+		"concurrency 1":                {"concurrency", `1`, ""},
+		"concurrency 3":                {"concurrency", `3`, ""},
+		"concurrency negative":         {"concurrency", `-1`, "concurrency -1 "},
 		"no repos":                     {"repos", `[]`, ""},
 		"repo":                         {"repos", `["my-org/my_app.go"]`, ""},
 		"repo without owner":           {"repos", `["example/app", "app"]`, `repos: "app" `},
@@ -1139,6 +1142,34 @@ func TestCheckMatchesCUESchema(t *testing.T) {
 			err = a.Check("a")
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), `agent "a": `+tc.want)) {
 				t.Errorf("Check() err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestConcurrencyInCUESchema(t *testing.T) {
+	def := moduletest.Definition(t, cueModule(t), "#Agent")
+	for name, tc := range map[string]struct {
+		setting string
+		want    int64 // 0 for an error
+	}{
+		"default":      {"", 1},
+		"set":          {"concurrency: 3", 3},
+		"zero":         {"concurrency: 0", 0},
+		"not whole":    {"concurrency: 1.5", 0},
+		"not a number": {`concurrency: "3"`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent := def.Unify(def.Context().CompileString(`{clis: [{image: "ghcr.io/example/agent:latest"}], ` + tc.setting + `}`))
+			err := agent.Validate(cue.Concrete(true))
+			if (err == nil) != (tc.want > 0) {
+				t.Fatalf("schema err = %v, want valid = %t", err, tc.want > 0)
+			}
+			if err != nil {
+				return
+			}
+			if got, err := agent.LookupPath(cue.ParsePath("concurrency")).Int64(); err != nil || got != tc.want {
+				t.Errorf("concurrency = %d, %v, want %d", got, err, tc.want)
 			}
 		})
 	}

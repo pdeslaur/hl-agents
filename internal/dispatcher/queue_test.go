@@ -197,7 +197,7 @@ func TestQueuedWorkWaitsWithoutRequests(t *testing.T) {
 		setup func(*queueFixture)
 		want  time.Duration
 	}{
-		{"paused", func(f *queueFixture) { f.pauses.fail("worker", "no token", time.Now()) }, 10 * time.Minute},
+		{"paused", func(f *queueFixture) { f.pauses.fail("worker", 0, "no token", time.Now()) }, 10 * time.Minute},
 		{"rateLimits", func(f *queueFixture) { countRuns(f.t, f.Server, "worker", 10) }, 24 * time.Hour},
 		{"running", func(f *queueFixture) {
 			rec := &RunRecord{Agent: "worker"}
@@ -413,7 +413,7 @@ func TestQueuedWorkIsDroppedWithoutLookup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newQueueFixture(t, nil)
-				f.pauses.fail("worker", "no token", time.Now())
+				f.pauses.fail("worker", 0, "no token", time.Now())
 				f.found(1, 2)
 				f.start()
 				f.checkQueued(2)

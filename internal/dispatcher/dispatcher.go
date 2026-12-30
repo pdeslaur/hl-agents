@@ -23,6 +23,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubreviews"
 	"github.com/pdeslaur/hl-agents/internal/runner"
 	"github.com/pdeslaur/hl-agents/internal/transcript"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
@@ -192,7 +193,7 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.schedCtx = ctx
-	s.schedules.isRunning, s.schedules.run = s.runs.isRunning, s.runScheduled
+	s.schedules.isBusy, s.schedules.run = s.isBusy, s.runScheduled
 	s.schedules.update(s.schedCtx, s.intervalsLocked(ctx))
 }
 
@@ -267,7 +268,7 @@ func logCompleted(ctx context.Context, msg string, rec RunRecord) {
 	clog.FromContext(ctx).Info(msg, append(attrs, "cli", rec.CLI)...)
 }
 
-// Reconcile starts a run on an agent's next work. It returns nil when there's none or the agent is already running.
+// Reconcile starts a run on an agent's next work. It returns nil when there's none or the agent is busy.
 func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*RunRecord, error) {
 	p, err := s.prepareNext(ctx, agentName)
 	if p == nil || err != nil {
@@ -283,7 +284,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 	return &rec, nil
 }
 
-// prepareNext returns nil when there's no work or the agent is already running.
+// prepareNext returns nil when there's no work or the agent is busy.
 func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRun, error) {
 	unlock, err := s.lookups.Lock(ctx, agentName)
 	if err != nil {
@@ -294,14 +295,14 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errUnknownAgent, agentName)
 	}
-	if s.runs.isRunning(agentName) {
+	if s.isBusy(agentName) {
 		return nil, nil
 	}
 
 	if agent.Reconciler == nil {
 		req := DispatchRequest{Agent: agentName}
 		if agent.Prompt != "" {
-			label := fmt.Sprintf("%s-%d", agentName, time.Now().Unix())
+			label := s.newLabel(agentName)
 			var repo string
 			if len(agent.Repos) == 1 {
 				repo = agent.Repos[0]
@@ -332,6 +333,10 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 			clog.FromContext(ctx).Warn("skipping work item: an interrupted run may still be working on it", "agent", agentName, "repo", repo, "label", label)
 			return true
 		}
+		if s.isWorkedOn(agentName, agent, repo, label) {
+			clog.FromContext(ctx).Info("skipping work item: another run is working on it", "agent", agentName, "repo", repo, "label", label)
+			return true
+		}
 		return s.attemptsUsed(ctx, agentName, agent, repo, label)
 	}
 	item, err := src.Next(ctx, agent.Repos, s.tokenFor(agentName, agent), skip)
@@ -346,6 +351,32 @@ func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRu
 		return nil, err
 	}
 	return s.prepare(ctx, req)
+}
+
+// isBusy reports whether the agent has all the runs going that it can have at once.
+func (s *Server) isBusy(name string) bool {
+	agent, _ := s.agentConfig(name)
+	return s.runs.count(name) >= agent.MaxRuns()
+}
+
+// isWorkedOn reports whether a run of the agent is going that a run on repo's item with label would clash with. Call it
+// after held: a picked-up run counts as going before it's no longer held.
+func (s *Server) isWorkedOn(name string, agent fleet.Agent, repo, label string) bool {
+	reviews := agent.Reconciler != nil && agent.Reconciler.GitHubReviews != nil
+	return s.runs.countFunc(name, func(runRepo, runLabel string) bool {
+		// Labels name the clone, whatever the repository.
+		return runLabel == label || reviews && runRepo == repo && githubreviews.Overlap(runLabel, label)
+	}) > 0
+}
+
+// newLabel returns a label with the time, for a run that has none. No run of the agent that's going has it.
+func (s *Server) newLabel(agent string) string {
+	for at := time.Now().Unix(); ; at++ {
+		label := fmt.Sprintf("%s-%d", agent, at)
+		if s.runs.countFunc(agent, func(_, runLabel string) bool { return runLabel == label }) == 0 {
+			return label
+		}
+	}
 }
 
 func (s *Server) triggerSource(agentName string, agent fleet.Agent) (reconcile.Source, error) {
@@ -466,6 +497,10 @@ type preparedRun struct {
 	interactive *interactiveSession
 	// resumes is set when interactive had a run before.
 	resumes bool
+	// failuresBefore is how many failures in a row the agent had when the run was prepared.
+	failuresBefore int
+	// neverStarted is set once the run failed before the agent started.
+	neverStarted bool
 	// opened, when set, is closed once the run's Rex tab is open.
 	opened chan struct{}
 }
@@ -558,7 +593,7 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 	}
 	label := req.Label
 	if label == "" {
-		label = fmt.Sprintf("%s-%d", req.Agent, time.Now().Unix())
+		label = s.newLabel(req.Agent)
 	}
 
 	rec := &RunRecord{
@@ -613,6 +648,8 @@ func (s *Server) prepare(ctx context.Context, req DispatchRequest) (*preparedRun
 		transcripts: tr,
 		interactive: req.interactive,
 		resumes:     resumes,
+
+		failuresBefore: s.pauses.failures(req.Agent),
 	}
 	s.saveGroupRun(ctx, p)
 	return p, nil
@@ -688,7 +725,7 @@ func (s *Server) DispatchAsync(ctx context.Context, req DispatchRequest) (RunRec
 }
 
 func (s *Server) execute(ctx context.Context, p *preparedRun) {
-	// Last, so the agent doesn't count as idle before the cleanup is done.
+	// Last, so the run doesn't count as over before the cleanup is done.
 	defer s.runEnded(p.record)
 	r := newRunSetup(s, p)
 	defer r.cleanUp()

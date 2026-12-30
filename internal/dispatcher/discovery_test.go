@@ -38,7 +38,7 @@ func TestAgentsShareOnePoll(t *testing.T) {
 		f.watch()
 		f.Config.Agents["other"] = f.agent
 		for _, agent := range []string{"worker", "other"} {
-			f.pauses.fail(agent, "no token", time.Now())
+			f.pauses.fail(agent, 0, "no token", time.Now())
 		}
 		f.Runner = runnerFunc(func(req runner.RunRequest) (runner.RunResult, error) {
 			checkNoToken(t, req, "tok-reader")
@@ -79,7 +79,7 @@ func TestAnsweredIssueGoesFirst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newQueueFixture(t, nil)
 		f.watch()
-		f.pauses.fail("worker", "no token", time.Now())
+		f.pauses.fail("worker", 0, "no token", time.Now())
 		answer := f.openQuestion()
 		f.start()
 		f.waitUntil(5 * time.Minute)
@@ -183,7 +183,7 @@ func TestQueuedWorkStopsWaitingWhenReasonIsGone(t *testing.T) {
 		want  string
 	}{
 		"restart ends a pause": {
-			block: func(f *queueFixture) { f.pauses.fail("worker", "no token", time.Now()) },
+			block: func(f *queueFixture) { f.pauses.fail("worker", 0, "no token", time.Now()) },
 			end: func(f *queueFixture) {
 				f.stop()
 				f.open()
@@ -192,7 +192,7 @@ func TestQueuedWorkStopsWaitingWhenReasonIsGone(t *testing.T) {
 			want: "issue-1 after 1m0s",
 		},
 		"run by hand ends a pause": {
-			block: func(f *queueFixture) { f.pauses.fail("worker", "no token", time.Now()) },
+			block: func(f *queueFixture) { f.pauses.fail("worker", 0, "no token", time.Now()) },
 			end: func(f *queueFixture) {
 				if _, err := f.Dispatch(f.t.Context(), DispatchRequest{Agent: "worker", Label: "by-hand"}); err != nil {
 					f.t.Fatal(err)

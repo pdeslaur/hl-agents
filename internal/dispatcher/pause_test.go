@@ -175,7 +175,7 @@ func TestPausesGrowEndAndClear(t *testing.T) {
 		t.Fatalf("pause before any failure = %+v, want none", got)
 	}
 
-	p.fail("worker", "no token", now)
+	p.fail("worker", 0, "no token", now)
 	want := Pause{Until: now.Add(10 * time.Minute), Reason: "no token", Failures: 1}
 	if got, ok := p.current("worker", now); !ok || got != want {
 		t.Errorf("first pause = %+v, %v; want %+v", got, ok, want)
@@ -191,15 +191,21 @@ func TestPausesGrowEndAndClear(t *testing.T) {
 
 	// A pause that's over still counts towards the next one.
 	want = Pause{Until: now.Add(20 * time.Minute), Reason: "no clone", Failures: 2}
-	if got := p.fail("worker", "no clone", now); got != want {
+	if got := p.fail("worker", 1, "no clone", now); got != want {
 		t.Errorf("second pause = %+v, want %+v", got, want)
+	}
+
+	// One that was going when the second failed.
+	want.Until, want.Reason = now.Add(21*time.Minute), "no mirror"
+	if got := p.fail("worker", 1, "no mirror", now.Add(time.Minute)); got != want {
+		t.Errorf("pause after a second failure at once = %+v, want %+v", got, want)
 	}
 
 	p.clear("worker")
 	if got, ok := p.current("worker", now); ok {
 		t.Errorf("pause after clear = %+v, want none", got)
 	}
-	if got := p.fail("worker", "no token", now); got.Failures != 1 {
+	if got := p.fail("worker", 0, "no token", now); got.Failures != 1 {
 		t.Errorf("failures after clear = %d, want 1", got.Failures)
 	}
 }

@@ -204,7 +204,7 @@ func TestBurstOfEventsStartsOneRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newEventFixture(t, nil)
 		// Keeps the item in the queue.
-		f.pauses.fail("worker", "no token", time.Now())
+		f.pauses.fail("worker", 0, "no token", time.Now())
 		f.start()
 		f.waitUntil(time.Minute)
 		f.addWork(3)
@@ -240,7 +240,7 @@ func TestEventDuringRunGivesItemAnotherTurn(t *testing.T) {
 func TestEventGoesAfterAnswerAndBeforePolledWork(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newEventFixture(t, nil)
-		f.pauses.fail("worker", "no token", time.Now())
+		f.pauses.fail("worker", 0, "no token", time.Now())
 		for _, number := range []int{3, 4, 5} {
 			f.addWork(number)
 		}
@@ -269,7 +269,7 @@ func TestEventGetsAroundNoLimit(t *testing.T) {
 func TestEventWithoutWorkQueuesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newEventFixture(t, nil)
-		f.pauses.fail("worker", "no token", time.Now())
+		f.pauses.fail("worker", 0, "no token", time.Now())
 		f.start()
 		f.found(1)
 		f.gh.AddIssue(githubtest.Issue{Number: 3, Title: "Done", Labels: []string{"agent"}, State: "closed"})

@@ -43,14 +43,14 @@ agents: "deps": {
 
 ## Queued work
 
-**With a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}), an agent finds its own work.** A **reconciler** is the whole loop: find work, check limits, run the agent, follow up. `hl-agentd` polls GitHub for work and queues it. With [GitHub events]({{< relref "/guides/set-up/start-work-from-github-events" >}}), it also queues work seconds after something changes. The agent starts on it as soon as it's free and its [limits]({{< relref "/learn/what-limits-a-run" >}}) allow, so it can start one run right after another. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
+**With a [`reconciler`]({{< relref "/reference/reconcilers#reconciler" >}}), an agent finds its own work.** A **reconciler** is the whole loop: find work, check limits, run the agent, follow up. `hl-agentd` polls GitHub for work and queues it. With [GitHub events]({{< relref "/guides/set-up/start-work-from-github-events" >}}), it also queues work seconds after something changes. The agent starts on it as soon as it has room for a run and its [limits]({{< relref "/learn/what-limits-a-run" >}}) allow, so it can start one run right after another. See [How reconcilers work]({{< relref "/reconcilers/how-reconcilers-work" >}}).
 
-**Queued work waits while the agent can't run.** It stays queued while the agent is already running, paused or over its limits, and starts once the agent can run, also after `hl-agentd` restarts.
+**Queued work waits while the agent can't run.** It stays queued while the agent has as many runs as its [`concurrency`]({{< relref "/learn/what-limits-a-run#runs-at-once" >}}) allows, is paused or is over its limits, and starts once the agent can run, also after `hl-agentd` restarts.
 
 ## When a schedule skips a run
 
-A schedule skips a run when the agent is already running, paused or over its limits. `hl-agentd` logs the reason and tries again at the next interval. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) for every skip reason and log message.
+A schedule skips a run when the agent has as many runs as its [`concurrency`]({{< relref "/learn/what-limits-a-run#runs-at-once" >}}) allows, is paused or is over its limits. It never starts a run while its last one is still going. `hl-agentd` logs the reason and tries again at the next interval. See [Why didn't my agent run?]({{< relref "/guides/fix-problems/why-didnt-my-agent-run" >}}) for every skip reason and log message.
 
-**A hung agent holds back its next run until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).** `hl-agentd` then ends the run, so another one can start. To end it sooner, see [Stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}).
+**A hung scheduled run holds back the next one until its [`ttl`]({{< relref "/learn/what-limits-a-run#time-limit" >}}).** `hl-agentd` then ends the run, so another one can start. To end it sooner, see [Stop a stuck agent]({{< relref "/guides/fix-problems/stop-a-stuck-agent" >}}).
 
 Next, read [What limits a run]({{< relref "/learn/what-limits-a-run" >}}), or follow [Run on a schedule]({{< relref "/guides/give-agents-work/run-on-a-schedule" >}}) to put an agent on a schedule.

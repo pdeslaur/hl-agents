@@ -79,10 +79,10 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 |---|---|---|
 | `clis` | list of objects | The agent's CLIs, in order of preference, with the fields of [`#CLI`]({{< relref "/reference/agent#cli" >}}). Those that aren't set are left out. |
 | `repos`, `ttl`, `rateLimits`, `keepOpen` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's settings |
-| `memory`, `dailyAttempts`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `reconciler`, `prompt` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
+| `memory`, `dailyAttempts`, `concurrency`, `stsIdentity`, `questionIdentity`, `allowHosts`, `schedule`, `reconciler`, `prompt` | As in [`#Agent`]({{< relref "/reference/agent#agent" >}}) | The agent's optional settings. Those that aren't set are left out. |
 | `rateLimitUse` | list of objects | The use of each of the `rateLimits`, in the same order: its `limit` and `per`, and `used`, the runs that count toward it |
 | `running` | bool | Whether `hl-agentd` is waiting for a run of this agent |
-| `paused` | object | Set while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), left out otherwise: `until`, when the pause ends; `reason`, the last run's label and error; `failures`, the runs in a row that failed before the agent started. |
+| `paused` | object | Set while the agent is [paused]({{< relref "/learn/what-limits-a-run#pause" >}}), left out otherwise: `until`, when the pause ends; `reason`, the last run's label and error; `failures`, the runs in a row that failed before the agent started, where those that were going at the same time count as one. |
 
 | Status | Meaning |
 |---|---|
@@ -297,7 +297,7 @@ The response is a [run record](#run-record), or empty with `204`.
 |---|---|
 | `200` | The run is finished. It can have failed, so read `status`. |
 | `202` | A run is accepted, with `async` |
-| `204` | No run started. There's no work, the agent is already running, or `hl-agentd` [couldn't read one of the repositories]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) while another succeeded. |
+| `204` | No run started. There's no work, the agent has as many runs as its [`concurrency`]({{< relref "/reference/agent#agent" >}}) allows, or `hl-agentd` [couldn't read one of the repositories]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) while another succeeded. |
 | `400` | The body isn't valid JSON, or there's work, but one of the agent's settings is invalid |
 | `404` | The agent doesn't exist |
 | `429` | There's work, but the agent reached one of its `rateLimits`, or every plan it can use is over its `usageLimit` |
@@ -352,7 +352,7 @@ HTTP/1.1 202 Accepted
 
 **A push doesn't change the order of the queue.** What it finds goes behind work from other events, as [polled work]({{< relref "/reconcilers/how-reconcilers-work#how-the-loop-runs" >}}) does.
 
-**Events about the same thing are merged.** `hl-agentd` reads an item, a commit or a branch at most once per 30 seconds, or per `pollInterval` if that's shorter. A later event waits until then. While an agent is idle, the same limit applies to its checks for answers.
+**Events about the same thing are merged.** `hl-agentd` reads an item, a commit or a branch at most once per 30 seconds, or per `pollInterval` if that's shorter. A later event waits until then. While an agent has room for a run, the same limit applies to its checks for answers.
 
 **Accepted events aren't saved.** If `hl-agentd` stops or can't read GitHub, the next poll finds the work.
 

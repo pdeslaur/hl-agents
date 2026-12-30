@@ -24,20 +24,21 @@ const (
 	busyRetry = time.Minute
 	// failedRetry is when to try again after a failed lookup or preparation, or a full usageLimit.
 	failedRetry = 10 * time.Minute
-	// followUpInterval is the longest time between two FollowUps of an idle agent.
+	// followUpInterval is the longest time between two FollowUps of an agent that isn't busy.
 	followUpInterval = 2 * time.Minute
 	// notReadyRetry is when to look up an item again that wasn't ready.
 	notReadyRetry = 2 * time.Minute
-	// lookupInterval is the shortest time between two routine lookups of one item, and between two FollowUps of an idle
+	// lookupInterval is the shortest time between two routine lookups of one item, and between two FollowUps of an
 	// agent.
 	lookupInterval = 30 * time.Second
 	// urgent is the priority of an item that goes before all other work, such as an issue that was just answered.
 	urgent = discovery.EventPriority + 1
 )
 
-// RunQueue finds work for the agents with a reconciler, and runs them on it until ctx ends, one at a time per agent. It
-// polls GitHub once per pollInterval, reads what EventHandler accepts, and keeps the work in q. A pollInterval that's
-// shorter than the queue's own delays between requests to GitHub shortens them too. Call it once, after RestoreRuns.
+// RunQueue finds work for the agents with a reconciler, and runs them on it until ctx ends, up to MaxRuns at once per
+// agent. It polls GitHub once per pollInterval, reads what EventHandler accepts, and keeps the work in q. A pollInterval
+// that's shorter than the queue's own delays between requests to GitHub shortens them too. Call it once, after
+// RestoreRuns.
 func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval time.Duration) {
 	router := discovery.NewRouter(q)
 	var poller *discovery.Poller
@@ -57,7 +58,7 @@ func (s *Server) RunQueue(ctx context.Context, q *workqueue.Queue, pollInterval 
 		finders.Go(func() { poller.RunChanges(ctx, min(lookupInterval, pollInterval)) })
 	}
 	finders.Go(func() { s.followUpAll(ctx, min(followUpInterval, pollInterval), min(lookupInterval, pollInterval)) })
-	q.Run(ctx, 1, func(ctx context.Context, key workqueue.WorkKey, priority int) error {
+	q.Run(ctx, func(ctx context.Context, key workqueue.WorkKey, priority int) error {
 		return s.runQueued(ctx, key, priority, pollInterval)
 	})
 }
@@ -82,6 +83,11 @@ func (s *Server) updateQueueLocked(ctx context.Context) {
 		}
 		return m, nil
 	})
+	limits := map[string]int{}
+	for name, agent := range s.Config.Agents {
+		limits[name] = agent.MaxRuns()
+	}
+	s.queue.SetLimits(limits)
 	s.queue.MakeReady()
 }
 
@@ -100,8 +106,8 @@ func (s *Server) retryQueued() {
 	}
 }
 
-// followUpAll does the FollowUp of idle agents now and then once per interval, until ctx ends. It does those that are due
-// in between, but not within dueInterval of the agent's last one.
+// followUpAll does the FollowUp of agents that aren't busy now and then once per interval, until ctx ends. It does those
+// that are due in between, but not within dueInterval of the agent's last one.
 func (s *Server) followUpAll(ctx context.Context, interval, dueInterval time.Duration) {
 	s.mu.Lock()
 	wake := s.followUpWake
@@ -126,8 +132,8 @@ func (s *Server) followUpAll(ctx context.Context, interval, dueInterval time.Dur
 	}
 }
 
-// followUpPass does the FollowUp of all idle agents, or only of those for which it's due. It returns how long the first
-// due one that came too early has to wait, or zero without one.
+// followUpPass does the FollowUp of all agents that aren't busy, or only of those for which it's due. It returns how long
+// the first due one that came too early has to wait, or zero without one.
 func (s *Server) followUpPass(ctx context.Context, all bool, dueInterval time.Duration) (wait time.Duration) {
 	s.mu.Lock()
 	names := slices.Sorted(maps.Keys(s.Config.Agents))
@@ -137,7 +143,7 @@ func (s *Server) followUpPass(ctx context.Context, all bool, dueInterval time.Du
 		early := dueInterval - s.clock().Sub(pacing.followedUp)
 		switch {
 		case all || pacing.followUpDue && early <= 0:
-			s.followUpIdle(ctx, name)
+			s.followUpIfFree(ctx, name)
 		case pacing.followUpDue && (wait == 0 || early < wait):
 			wait = early
 		}
@@ -173,21 +179,21 @@ func (s *Server) commented(repo string, issue int) {
 	}
 }
 
-// runEnded makes the agent of rec idle, unless it has another run.
+// runEnded makes room for another run of rec's agent.
 func (s *Server) runEnded(rec *RunRecord) {
 	s.runs.end(rec)
 	// The queue can be empty, and then nothing else does a FollowUp that became due during the run.
 	s.wakeFollowUps()
 }
 
-func (s *Server) followUpIdle(ctx context.Context, name string) {
+func (s *Server) followUpIfFree(ctx context.Context, name string) {
 	unlock, err := s.lookups.Lock(ctx, name)
 	if err != nil {
 		return
 	}
 	defer unlock()
 	agent, ok := s.agentConfig(name)
-	if ok && agent.Reconciler != nil && !s.runs.isRunning(name) {
+	if ok && agent.Reconciler != nil && !s.isBusy(name) {
 		s.followUp(ctx, name, agent)
 	}
 }
@@ -224,11 +230,14 @@ func (s *Server) runQueued(ctx context.Context, key workqueue.WorkKey, priority 
 		return ctx.Err()
 	}
 	logCompleted(ctx, "queued run completed", s.runs.copyOf(p.record))
-	// A run that started would have cleared the pause.
+	if !p.neverStarted {
+		return nil
+	}
 	if pause, ok := s.paused(key.Agent); ok {
 		return postpone("agent paused: "+pause.Reason, pause.Until)
 	}
-	return nil
+	// Another run that did start has cleared the pause.
+	return postpone("run failed before the agent started", s.clock())
 }
 
 // prepareQueued prepares a run on the item that key names, or returns nil when the item needs no work.
@@ -246,12 +255,12 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 		return nil, nil
 	}
 	pacing := s.pace.of(key.Agent, key.Key)
-	_, label, err := reconcile.ParseItemKey(key.Key)
+	repo, label, err := reconcile.ParseItemKey(key.Key)
 	if err != nil {
 		return nil, err
 	}
 	// Before the lookup, so that waiting costs no GitHub calls.
-	if err := s.cantStart(key.Agent, agent, label, pacing, routine); err != nil {
+	if err := s.cantStart(key.Agent, agent, repo, label, pacing, routine); err != nil {
 		return nil, err
 	}
 	if routine {
@@ -304,8 +313,8 @@ func (s *Server) prepareQueued(ctx context.Context, key workqueue.WorkKey, routi
 	return nil, postpone(err.Error(), retry)
 }
 
-// cantStart returns an error that postpones the item with label when its agent can't start on it now.
-func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing pacing, routine bool) error {
+// cantStart returns an error that postpones repo's item with label when its agent can't start on it now.
+func (s *Server) cantStart(name string, agent fleet.Agent, repo, label string, pacing pacing, routine bool) error {
 	now := s.clock()
 	if pause, ok := s.paused(name); ok {
 		return postpone("agent paused: "+pause.Reason, pause.Until)
@@ -322,11 +331,14 @@ func (s *Server) cantStart(name string, agent fleet.Agent, label string, pacing 
 	}
 	// Whole minutes, so that all of the agent's items are ready at once and the first in line goes.
 	retry := now.Truncate(busyRetry).Add(busyRetry)
-	if s.runs.isRunning(name) {
+	if s.isBusy(name) {
 		return postpone("agent already running", retry)
 	}
 	if s.held(name, label) {
 		return postpone("an interrupted run may still be working on it", retry)
+	}
+	if s.isWorkedOn(name, agent, repo, label) {
+		return postpone("another run is working on it", retry)
 	}
 	return nil
 }
@@ -345,7 +357,7 @@ func (s *Server) nextSlot(name string, agent fleet.Agent) time.Time {
 }
 
 // lookUp returns the item that key names, or nil when it needs no work. Only call it with the agent's lookups lock and
-// while the agent isn't running, or a review in progress would be taken for an abandoned one.
+// while no run of the agent works on the item, or a review in progress would be taken for an abandoned one.
 func (s *Server) lookUp(ctx context.Context, key workqueue.WorkKey, agent fleet.Agent) (*reconcile.WorkItem, error) {
 	src, err := s.triggerSource(key.Agent, agent)
 	if err != nil {

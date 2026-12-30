@@ -621,12 +621,13 @@ func (s *Server) pickUp(ctx context.Context, run *savedRun) (follow func(), _ er
 		p.group = &runner.Group{Key: run.Group}
 	}
 	run.interrupted, run.hooks = false, nil
+	// Before it's no longer held, or another run could start on its label in between.
+	s.runs.start(p.record)
 	s.mu.Lock()
 	run.going = true
 	delete(s.heldRuns, run.ContainerName)
 	s.mu.Unlock()
 	s.keepRun(run)
-	s.runs.start(p.record)
 	s.saveGroupRun(ctx, p)
 	s.holdTranscripts(p.record.TranscriptDir)
 	if is != nil && is.ConversationDir != "" {

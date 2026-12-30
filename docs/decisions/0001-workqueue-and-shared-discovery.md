@@ -74,7 +74,7 @@ type WorkKey struct {
 ```
 
 - The workqueue treats `Key` as opaque; only the source's triggers interpret its structure (such as splitting `owner/repo` and `issue-42` for GitHub).
-- Follow-ups, such as reading the answers to questions, don't go through the Router. The dispatcher does them for idle agents every 2 minutes, or every `pollInterval` if that's shorter, and before routine work if the last one is older than that. Answers are read with the agent's `questionIdentity`. An answered question enqueues `WorkKey{Agent, "github", "owner/repo/issue-N"}` with elevated priority.
+- Follow-ups, such as reading the answers to questions, don't go through the Router. The dispatcher does them for agents with room for a run every 2 minutes, or every `pollInterval` if that's shorter, and before routine work if the last one is older than that. Answers are read with the agent's `questionIdentity`. An answered question enqueues `WorkKey{Agent, "github", "owner/repo/issue-N"}` with elevated priority.
 - Manual commands don't use the queue. `hl-agentctl run` starts a run directly, and `hl-agentctl reconcile` searches GitHub itself.
 
 ### 4. Key-Based Workqueue
@@ -83,10 +83,10 @@ type WorkKey struct {
 
 - **Deduplication:** A key is queued at most once. The Router adds keys with `Queue.Add`, which leaves a key that is waiting, delayed or in flight as it is. Follow-ups use `Queue.Enqueue`, which makes the key ready now, keeps the higher priority, and gives an in-flight key another turn once its current one finishes.
 - **Priority:** Keys from follow-ups, such as newly answered questions, dequeue ahead of routine work.
-- **Pace:** Work starts as soon as the agent is free and its limits allow. `rateLimits` set its pace. Routine work is looked up at most once every 30 seconds for each key, or once per `pollInterval` if that's shorter, because lists don't show everything that makes an item need work.
+- **Pace:** Work starts as soon as the agent has room for a run and its limits allow. `rateLimits` set its pace. Routine work is looked up at most once every 30 seconds for each key, or once per `pollInterval` if that's shorter, because lists don't show everything that makes an item need work.
 - **Delayed requeue (`RequeueAt`):** When a worker cannot run a key yet, it returns the exact time to try again instead of dropping the key: `pause.Until` when the agent is `Paused`, the next free slot at `rateLimits`, and 10 minutes later at `usageLimit`, which is checked once for all of the agent's keys, or after a failed lookup. It doesn't wait for the plan's limit to reset, because a run can be allowed before that.
 - **Persistence:** Queue state is persisted to a JSON file under `<stateDir>/workqueue.json` (matching the stores for quotas, questions, and audited paths) so queued work survives `hl-agentd` restarts and live config reloads. Delays are saved too, but `Queue.MakeReady` ends them when `hl-agentd` starts, when it loads another config, and when a run that started clears a pause, because their reasons may be gone. The time between lookups of a key, and between checks of a full `usageLimit`, still applies.
-- **Per-agent concurrency:** The worker pool enforces per-agent concurrency (1, as before, and cleanly extensible later).
+- **Per-agent concurrency:** The worker pool enforces each agent's `concurrency`, 1 by default.
 
 ### 5. Level-Triggered `Resolver` (Building on `reconcile.Hooks`)
 

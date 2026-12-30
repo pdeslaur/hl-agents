@@ -98,6 +98,25 @@ func TestResolvePublishesSkippedCheck(t *testing.T) {
 	}
 }
 
+func TestOverlap(t *testing.T) {
+	const a, b = "0123456789abcdef", "fedcba9876543210"
+	for name, tt := range map[string]struct {
+		a, b string
+		want bool
+	}{
+		"same review":                {runLabel(7, a), runLabel(7, a), true},
+		"two commits":                {runLabel(7, a), runLabel(7, b), true},
+		"one commit in two PRs":      {runLabel(7, a), runLabel(8, a), true},
+		"two PRs":                    {runLabel(7, a), runLabel(8, b), false},
+		"label of a run by hand":     {"fix-the-login", runLabel(7, a), false},
+		"two labels of runs by hand": {"fix-the-login", "fix-the-login", false},
+	} {
+		if got := Overlap(tt.a, tt.b); got != tt.want {
+			t.Errorf("%s: Overlap(%q, %q) = %t, want %t", name, tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
 func TestResolveErrors(t *testing.T) {
 	rs, gh := newReviews(t)
 	for _, key := range []string{"o/r/pr-7", "o/r/issue-7", "o/r/path-7-111111111111", "o/r/x"} {

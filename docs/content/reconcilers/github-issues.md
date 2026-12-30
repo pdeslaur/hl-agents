@@ -5,9 +5,9 @@ aliases:
   - /guides/github-issues/
 ---
 
-The GitHub issues reconciler picks open issues that match your filters, one at a time, and runs an agent on a new `agent/issue-<n>` branch so it can open a pull request.
+The GitHub issues reconciler picks open issues that match your filters, one at a time by default, and runs an agent on a new `agent/issue-<n>` branch so it can open a pull request.
 
-This agent works on open issues labeled `agent` in `example/app`, one at a time:
+This agent works on open issues labeled `agent` in `example/app`:
 
 ```cue
 sources: github: observerIdentity: "hl-agents-reader"

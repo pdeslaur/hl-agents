@@ -41,6 +41,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [When a run reaches its `ttl`](#when-a-run-reaches-its-ttl). |
 | `rateLimits` | list of [`#RateLimit`](#ratelimit) | `[{limit: 10, per: "24h"}]` | The most runs the agent can start in any period of each length. A run starts only when all of them have room. `[]` sets no limit. See [what counts](#what-counts-toward-the-limits). |
 | `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by the `reconciler`. See [what counts](#what-counts-toward-the-limits). |
+| `concurrency` | int, 1 or more | `1` | How many runs the agent can have [at once]({{< relref "/learn/what-limits-a-run#runs-at-once" >}}). Each has its own microVM, so `3` can take three times the `memory`. |
 | `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes](#when-a-tab-closes). `"0s"` closes it right away. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
 | `questionIdentity` | string, not the same as any agent's `stsIdentity` | None, which turns questions off | The name of the octo-sts trust policy that `hl-agentd` uses to post the agent's [question]({{< relref "/reconcilers/questions-and-answers" >}}) and record your answer. It needs a `githubIssues` reconciler. |
@@ -86,7 +87,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 
 **The counts are saved on disk.** Restarting `hl-agentd` doesn't reset them.
 
-**`rateLimits` count runs, not cost.** They don't limit tokens, time or how many runs go on at once.
+**`rateLimits` count runs, not cost.** They don't limit tokens or time. [`concurrency`](#agent) limits how many runs go on at once.
 
 **Runs are only remembered for the longest `per`.** When you add a longer one, runs that started before the old one don't count toward it.
 

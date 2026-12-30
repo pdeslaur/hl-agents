@@ -129,6 +129,8 @@ type Agent struct {
 	// RateLimits must all have room for a run to start. An empty list is no limit, and nil is invalid.
 	RateLimits    []RateLimit `json:"rateLimits"`
 	DailyAttempts int         `json:"dailyAttempts,omitempty"`
+	// Concurrency is 0 in a file that an older hl wrote. Use MaxRuns to read it.
+	Concurrency int `json:"concurrency,omitempty"`
 	// KeepOpen is how long a run's Rex tab stays open after the agent finishes, a Go duration, 2 minutes when it's empty.
 	KeepOpen    string `json:"keepOpen,omitempty"`
 	STSIdentity string `json:"stsIdentity,omitempty"`
@@ -149,6 +151,9 @@ type Agent struct {
 	// Skills are mounted read-only where the agent's CLI reads them. Each name maps file names to their text.
 	Skills skill.Skills `json:"skills,omitempty"`
 }
+
+// MaxRuns returns how many runs a can have at once.
+func (a Agent) MaxRuns() int { return max(a.Concurrency, 1) }
 
 // Name returns the program that c's image runs.
 func (c CLI) Name() string {
