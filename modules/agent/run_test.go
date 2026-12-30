@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -14,10 +15,12 @@ type fakeHost struct {
 	rec      dispatcher.RunRecord
 	startErr error
 	showErr  error
+	req      dispatcher.InteractiveRequest
 	shown    string
 }
 
-func (h *fakeHost) StartInteractive(context.Context, dispatcher.InteractiveRequest) (dispatcher.RunRecord, error) {
+func (h *fakeHost) StartInteractive(_ context.Context, req dispatcher.InteractiveRequest) (dispatcher.RunRecord, error) {
+	h.req = req
 	return h.rec, h.startErr
 }
 
@@ -59,13 +62,59 @@ Select it in the Rex app.
 	}
 }
 
-func TestRunFlags(t *testing.T) {
-	for _, args := range [][]string{{}, {"claude", "--resume", "x", "--repo", "app"}, {"claude", "--resume", "x", "--label", "y"}} {
-		cmd := runCmd()
-		cmd.SetArgs(args)
-		cmd.SilenceUsage, cmd.SilenceErrors = true, true
-		if err := cmd.ExecuteContext(t.Context()); err == nil {
-			t.Errorf("run %v was accepted", args)
-		}
+func TestRunRefusesFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"no agent", []string{}, "accepts 1 arg(s), received 0"},
+		{"resume and repo", []string{"claude", "--resume", "x", "--repo", "app"}, "[resume repo]"},
+		{"resume and label", []string{"claude", "--resume", "x", "--label", "y"}, "[resume label]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := newRunCmd(func(rexhost.Host) agentHost {
+				t.Fatalf("run %v was accepted, want an error with %q", tc.args, tc.wantErr)
+				return nil
+			})
+			cmd.SetArgs(tc.args)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			if err := cmd.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("run %v: err = %v, want %q", tc.args, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestRunSendsRequest(t *testing.T) {
+	t.Setenv("HL_AGENTS_REX_HOST", "lab")
+	t.Setenv("HL_AGENTD_SOCK", "/run/test.sock")
+	for _, tc := range []struct {
+		name string
+		args []string
+		want dispatcher.InteractiveRequest
+	}{
+		{"new session", []string{"claude", "--repo", "app", "--label", "fix"}, dispatcher.InteractiveRequest{Agent: "claude", Repo: "app", Label: "fix"}},
+		{"resumed session", []string{"claude", "--resume", "fix"}, dispatcher.InteractiveRequest{Agent: "claude", Resume: "fix"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeHost{rec: dispatcher.RunRecord{SessionID: "session:1"}}
+			var gotHost rexhost.Host
+			cmd := newRunCmd(func(h rexhost.Host) agentHost {
+				gotHost = h
+				return fake
+			})
+			cmd.SetArgs(tc.args)
+			cmd.SetOut(io.Discard)
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("run %v: %v", tc.args, err)
+			}
+			if gotHost.Rex != "lab" || gotHost.Socket != "/run/test.sock" {
+				t.Errorf("host = %q, socket = %q, want lab and /run/test.sock", gotHost.Rex, gotHost.Socket)
+			}
+			if fake.req != tc.want {
+				t.Errorf("request = %+v, want %+v", fake.req, tc.want)
+			}
+		})
 	}
 }

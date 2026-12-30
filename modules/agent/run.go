@@ -30,6 +30,11 @@ func commands() []*cobra.Command {
 }
 
 func runCmd() *cobra.Command {
+	return newRunCmd(func(h rexhost.Host) agentHost { return h })
+}
+
+// newRunCmd takes connect so that tests never run rex.
+func newRunCmd(connect func(rexhost.Host) agentHost) *cobra.Command {
 	var repo, label, resume string
 	cmd := &cobra.Command{
 		Use:   "run <name>",
@@ -48,7 +53,8 @@ Use --resume with the session's label to go on where you left off.`,
 				return err
 			}
 			req := dispatcher.InteractiveRequest{Agent: args[0], Repo: repo, Label: label, Resume: resume}
-			return runAgent(cmd.Context(), rexhost.Host{Rex: cfg.RexHost, Socket: cfg.Socket}, req, cmd.OutOrStdout())
+			host := connect(rexhost.Host{Rex: cfg.RexHost, Socket: cfg.Socket})
+			return runAgent(cmd.Context(), host, req, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "the repository to clone, with or without its owner; optional if the agent has only one")
