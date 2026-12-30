@@ -191,6 +191,11 @@ func TestRenderEmbeddedBins(t *testing.T) {
 		return buf.Bytes()
 	}
 
+	prev := hl.AgentBins()
+	if prev == nil {
+		prev = fstest.MapFS{} // RegisterAgentBins panics on nil
+	}
+	t.Cleanup(func() { hl.RegisterAgentBins(prev) })
 	hl.RegisterAgentBins(fstest.MapFS{
 		"bin/hl-agentd-linux-amd64.gz":   {Data: gzipBytes("agentd-bin")},
 		"bin/hl-agentctl-linux-amd64.gz": {Data: gzipBytes("agentctl-bin")},
