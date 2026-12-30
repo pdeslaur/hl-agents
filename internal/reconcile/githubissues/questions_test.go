@@ -3,10 +3,13 @@ package githubissues
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pdeslaur/hl-agents/internal/github"
@@ -64,7 +67,7 @@ func ask(t *testing.T, qs *Questions, issue int) {
 	t.Helper()
 	draft := askquestion.Draft{Question: "Which flag?", Options: []string{"--foo", "--bar"}, Recommendation: 1}
 	if err := qs.ask(t.Context(), "worker", askingAgent(), askRepo, issue, draft, ""); err != nil {
-		t.Fatalf("ask() error = %v", err)
+		t.Errorf("ask() error = %v", err)
 	}
 }
 
@@ -152,4 +155,75 @@ func TestNextAnsweredIssueNoLongerMatches(t *testing.T) {
 	if _, ok := qs.Store.Get(askRepo, 2); ok {
 		t.Error("question still open after its answer")
 	}
+}
+
+// holdAnswer keeps back GitHub's answer to the first request with this method and path until release is closed.
+func holdAnswer(qs *Questions, gh *githubtest.GitHub, method, path string) (release chan struct{}) {
+	release = make(chan struct{})
+	var held atomic.Bool
+	qs.Client.HTTPClient = &http.Client{Transport: githubtest.Transport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gh.ServeHTTP(w, r)
+		if r.Method == method && r.URL.Path == path && held.CompareAndSwap(false, true) {
+			<-release
+		}
+	}))}
+	return release
+}
+
+func TestFollowUpWhileQuestionIsPosted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		qs, gh := newQuestions(t, new([]string))
+		release := holdAnswer(qs, gh, http.MethodPost, "/repos/"+askRepo+"/issues/1/comments")
+		go ask(t, qs, 1)
+		synctest.Wait()
+		go qs.Source("worker", askingAgent()).FollowUp(t.Context())
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+
+		if posts := gh.Comments(1); len(posts) != 1 {
+			t.Errorf("posts = %d, want 1", len(posts))
+		}
+		if q, ok := qs.Store.Get(askRepo, 1); !ok || !q.Posted() {
+			t.Errorf("question = %+v, %v, want it open and posted", q, ok)
+		}
+	})
+}
+
+func TestAnswerRecordedOnceByTwoFollowUps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var resets []string
+		qs, gh := newQuestions(t, &resets)
+		ask(t, qs, 1)
+		answer(gh, 1)
+		// The first one has read the issue, but not updated it yet.
+		release := holdAnswer(qs, gh, http.MethodGet, "/repos/"+askRepo+"/issues/1")
+		src := qs.Source("worker", askingAgent())
+		var first, second []string
+		go func() { first = src.FollowUp(t.Context()) }()
+		synctest.Wait()
+		go func() { second = src.FollowUp(t.Context()) }()
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+
+		if got, want := slices.Concat(first, second), []string{"o/r/issue-1"}; !slices.Equal(got, want) {
+			t.Errorf("answered issues of both = %q, want %q", got, want)
+		}
+		updates := 0
+		for _, r := range gh.Writes() {
+			if r.Method == http.MethodPatch {
+				updates++
+			}
+		}
+		if updates != 1 {
+			t.Errorf("issue updated %d times, want once", updates)
+		}
+		if n := strings.Count(gh.Issue(1).Body, "> Option 2: --bar"); n != 1 {
+			t.Errorf("answer is in the issue %d times, want once:\n%s", n, gh.Issue(1).Body)
+		}
+		if want := []string{"worker o/r issue-1"}; !slices.Equal(resets, want) {
+			t.Errorf("attempts reset for %q, want %q", resets, want)
+		}
+	})
 }

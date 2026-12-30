@@ -28,8 +28,8 @@ type Resolver interface {
 // FollowUp is implemented by a Source that has more to look after on GitHub than new items, such as the open questions
 // of its agent. Lists don't show it.
 type FollowUp interface {
-	// FollowUp does that, and returns the keys of the items that should go before others. Don't call it while the
-	// agent is running.
+	// FollowUp does that, and returns the keys of the items that should go before others. It's safe to call
+	// while the agent is running.
 	FollowUp(ctx context.Context) []string
 }
 

@@ -1,7 +1,6 @@
 package dispatcher
 
 import (
-	"context"
 	"maps"
 	"sync"
 	"time"
@@ -71,29 +70,4 @@ func (p *pace) change(agent string, f func(*agentPace)) {
 		p.agents[agent] = a
 	}
 	f(a)
-}
-
-// agentLocks has a lock per agent. The zero value is ready to use.
-type agentLocks struct {
-	mu      sync.Mutex
-	byAgent map[string]chan struct{}
-}
-
-func (l *agentLocks) lock(ctx context.Context, agent string) (unlock func(), err error) {
-	l.mu.Lock()
-	if l.byAgent == nil {
-		l.byAgent = map[string]chan struct{}{}
-	}
-	held, ok := l.byAgent[agent]
-	if !ok {
-		held = make(chan struct{}, 1)
-		l.byAgent[agent] = held
-	}
-	l.mu.Unlock()
-	select {
-	case held <- struct{}{}:
-		return func() { <-held }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 }

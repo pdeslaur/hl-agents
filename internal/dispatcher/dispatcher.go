@@ -19,6 +19,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/harness"
+	"github.com/pdeslaur/hl-agents/internal/keylock"
 	"github.com/pdeslaur/hl-agents/internal/quota"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
@@ -148,7 +149,8 @@ type Server struct {
 	pauses    pauses
 	schedules schedules
 	pace      pace
-	lookups   agentLocks
+	// lookups has a lock per agent.
+	lookups keylock.Locks
 
 	mu sync.Mutex
 	// schedCtx is done when hl-agentd is stopping, nil before RestoreRuns or StartScheduler.
@@ -283,7 +285,7 @@ func (s *Server) Reconcile(ctx context.Context, agentName string, async bool) (*
 
 // prepareNext returns nil when there's no work or the agent is already running.
 func (s *Server) prepareNext(ctx context.Context, agentName string) (*preparedRun, error) {
-	unlock, err := s.lookups.lock(ctx, agentName)
+	unlock, err := s.lookups.Lock(ctx, agentName)
 	if err != nil {
 		return nil, err
 	}
