@@ -108,7 +108,7 @@ func TestRender(t *testing.T) {
 		}
 	}
 
-	var foundCfg, foundNet, foundProxy bool
+	var foundCfg, foundNet, foundRex, foundProxy bool
 	for _, file := range bnd.Files {
 		switch file.Path {
 		case "/var/lib/hl-agents/config/fleet.json":
@@ -132,6 +132,7 @@ func TestRender(t *testing.T) {
 				t.Errorf("expected Internal=true in hl-agents.network: %s", file.Parts[0].Text)
 			}
 		case "/var/lib/hl-agents/.config/systemd/user/rex-server.service":
+			foundRex = true
 			if !strings.Contains(file.Parts[0].Text, "--tailscale --tailscale-hostname mini01-agents") {
 				t.Errorf("expected tailscale flags in rex-server.service: %s", file.Parts[0].Text)
 			}
@@ -151,8 +152,8 @@ func TestRender(t *testing.T) {
 			}
 		}
 	}
-	if !foundCfg || !foundNet || !foundProxy {
-		t.Errorf("missing rendered files: cfg=%v net=%v proxy=%v", foundCfg, foundNet, foundProxy)
+	if !foundCfg || !foundNet || !foundRex || !foundProxy {
+		t.Errorf("missing rendered files: cfg=%v net=%v rex=%v proxy=%v", foundCfg, foundNet, foundRex, foundProxy)
 	}
 
 	wantModes := map[string]uint32{
