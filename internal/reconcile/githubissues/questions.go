@@ -10,6 +10,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
+	"github.com/pdeslaur/hl-agents/internal/keylock"
 	"github.com/pdeslaur/hl-agents/internal/mcptools/askquestion"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
 	"github.com/pdeslaur/hl-agents/internal/untrusted"
@@ -32,6 +33,10 @@ type Questions struct {
 	Poll time.Duration
 	// ResetAttempts gives a work item a fresh set of dailyAttempts.
 	ResetAttempts func(agentName, repo, label string) error
+
+	// locks has a lock per Question.Key, held while the question is posted or its answer recorded, so that neither
+	// happens twice.
+	locks keylock.Locks
 }
 
 // Source returns the Source for an agent with a githubIssues reconciler.
@@ -94,6 +99,11 @@ func (qs *Questions) ask(ctx context.Context, agentName string, agent fleet.Agen
 		Recommendation: d.Recommendation,
 		CreatedAt:      time.Now().UTC(),
 	}
+	unlock, err := qs.locks.Lock(ctx, q.Key())
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	added, err := qs.Store.Add(q)
 	if err != nil {
 		return err
@@ -173,6 +183,16 @@ func (qs *Questions) sweep(ctx context.Context, agentName string, agent fleet.Ag
 
 func (qs *Questions) sweepOne(ctx context.Context, agentName string, agent fleet.Agent, q Question) (answered bool, _ error) {
 	log := clog.FromContext(ctx)
+	unlock, err := qs.locks.Lock(ctx, q.Key())
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	// It can have been posted, answered or replaced since the caller read it.
+	q, ok := qs.Store.Get(q.Repo, q.Issue)
+	if !ok || q.Agent != agentName {
+		return false, nil
+	}
 	tok, err := qs.token(ctx, agent, q.Repo)
 	if err != nil {
 		return false, err

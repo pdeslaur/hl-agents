@@ -481,7 +481,7 @@ func TestAnswerFoundDuringLookupGoesFirst(t *testing.T) {
 		f := newQueueFixture(t, nil)
 		f.start()
 		f.waitUntil(time.Minute)
-		unlock, err := f.lookups.lock(t.Context(), "worker")
+		unlock, err := f.lookups.Lock(t.Context(), "worker")
 		if err != nil {
 			t.Fatal(err)
 		}

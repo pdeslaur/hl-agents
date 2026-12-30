@@ -150,8 +150,7 @@ func (s *Source) workItem(repo string, iss *reconcile.Issue) *reconcile.WorkItem
 }
 
 // Resolver returns the Resolver for the issues in repos. It also records the answer to the agent's question on an
-// issue, and an issue with an open question needs no work. Don't look up an issue while the agent has a run on it: a
-// question that the run is posting could be posted twice.
+// issue, and an issue with an open question needs no work.
 func (s *Source) Resolver(repos []string, tokenFor reconcile.TokenFunc) reconcile.Resolver {
 	return reconcile.NewResolver(repos, tokenFor, s.resolve)
 }
