@@ -53,7 +53,7 @@ Everything runs on the host as one dedicated user, `agents` by default.
 │                    │ krun microVM        │                    │
 │                    │ agent image + /work │                    │
 │                    └──────────┬──────────┘                    │
-│                               │ internal network, no gateway  │
+│                               │ internal network              │
 │                               ▼                               │
 │                        hl-agents-proxy ───────────────────────┼──▶ internet
 └───────────────────────────────────────────────────────────────┘    (no LAN, no tailnet)

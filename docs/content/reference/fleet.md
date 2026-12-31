@@ -52,7 +52,7 @@ The settings for a host. All of them are optional, except that `sources` is requ
 | `user` | string | `"agents"` | The dedicated user that runs everything, with lingering enabled. `hl` creates it. |
 | `uid` | int, 1000 or more | `3000` | The user ID and group ID of `user` |
 | `home` | string, an absolute path | `"/var/lib/hl-agents"` | The home of `user`. It holds the binaries, configuration, state, clones and the `hl-agentd.sock` socket. |
-| `network` | string | `"hl-agents"` | The name of the Podman network that the microVMs are on. The proxy's way out is a second network, `<network>-egress`. |
+| `network` | string | `"hl-agents"` | The name of the Podman network that the microVMs are on. Its subnet is `10.87.89.0/24`. The proxy's way out is a second network, `<network>-egress`. |
 | `proxyPort` | int, 1024 to 65535 | `3128` | The port that the egress proxy listens on, inside `network` |
 | `proxyImage` | [image](#images) | `"ghcr.io/pdeslaur/hl-agents/proxy:latest"` | The egress proxy's container image |
 | `tailscale` | bool | `true` | Serve Rex on your tailnet |

@@ -38,7 +38,7 @@
 │                    │ krun microVM        │                    │
 │                    │ agent image + /work │                    │
 │                    └──────────┬──────────┘                    │
-│                               │ internal network, no gateway  │
+│                               │ internal network              │
 │                               ▼                               │
 │                        hl-agents-proxy ───────────────────────┼──▶ internet
 └───────────────────────────────────────────────────────────────┘    (no LAN, no tailnet)

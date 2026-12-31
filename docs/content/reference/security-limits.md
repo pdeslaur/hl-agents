@@ -33,7 +33,7 @@ This page lists what a microVM can reach and every known limit of hl-agents' iso
 
 ## Network
 
-**Programs must use the proxy.** The microVM sits on an internal network with no gateway, so a program that ignores `HTTP_PROXY` and `HTTPS_PROXY` can't connect. `hl-agents-proxy` handles HTTP requests and `CONNECT` tunnels. It doesn't carry UDP.
+**Programs must use the proxy.** The microVM sits on an internal network whose gateway doesn't forward traffic, so a program that ignores `HTTP_PROXY` and `HTTPS_PROXY` can't connect. `hl-agents-proxy` handles HTTP requests and `CONNECT` tunnels. It doesn't carry UDP.
 
 **Cloning doesn't use the proxy.** `hl-agentd` clones the repository and mints the GitHub token on the host before the microVM starts. Pushing happens in the microVM, so it uses the proxy.
 

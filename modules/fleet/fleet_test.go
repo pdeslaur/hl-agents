@@ -71,8 +71,11 @@ func TestRender(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 
-	if len(bnd.Packages) != 3 || bnd.Packages[0] != "podman" || bnd.Packages[1] != "crun-krun" || bnd.Packages[2] != "git-core" {
-		t.Errorf("packages = %v, want [podman crun-krun git-core]", bnd.Packages)
+	if want := []string{"podman", "crun-krun", "passt", "git-core"}; !slices.Equal(bnd.Packages, want) {
+		t.Errorf("packages = %v, want %v", bnd.Packages, want)
+	}
+	if want := []bundle.Requirement{{Program: "podman", MinVersion: "5.5.0"}}; !slices.Equal(bnd.Requires, want) {
+		t.Errorf("requires = %v, want %v", bnd.Requires, want)
 	}
 	if len(bnd.Users) != 1 || bnd.Users[0].Name != "agents" || !bnd.Users[0].Linger {
 		t.Errorf("users = %+v", bnd.Users)
@@ -128,8 +131,16 @@ func TestRender(t *testing.T) {
 			}
 		case "/var/lib/hl-agents/.config/containers/systemd/hl-agents.network":
 			foundNet = true
-			if !strings.Contains(file.Parts[0].Text, "Internal=true") {
-				t.Errorf("expected Internal=true in hl-agents.network: %s", file.Parts[0].Text)
+			for _, want := range []string{
+				"Internal=true\n",
+				"NetworkDeleteOnStop=true\n",
+				"Subnet=10.87.89.0/24\n",
+				"Gateway=10.87.89.1\n",
+				"PodmanArgs=--route=0.0.0.0/0,10.87.89.1,1000\n",
+			} {
+				if !strings.Contains(file.Parts[0].Text, want) {
+					t.Errorf("hl-agents.network has no %q:\n%s", want, file.Parts[0].Text)
+				}
 			}
 		case "/var/lib/hl-agents/.config/systemd/user/rex-server.service":
 			foundRex = true

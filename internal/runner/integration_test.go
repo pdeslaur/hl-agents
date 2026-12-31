@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,6 +91,38 @@ func TestIntegrationNotStarted(t *testing.T) {
 		t.Errorf("result = %+v, want Podman's exit code 125", res)
 	}
 	checkNoContainer(t, r, req)
+}
+
+// TestIntegrationLoopback runs itself in the container, where it connects to a server on a random local port.
+func TestIntegrationLoopback(t *testing.T) {
+	const guestEnv = "HL_TEST_GUEST"
+	if os.Getenv(guestEnv) != "" {
+		s := httptest.NewServer(http.NotFoundHandler())
+		defer s.Close()
+		res, err := s.Client().Get(s.URL)
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		res.Body.Close()
+		return
+	}
+
+	r, ctx := newRealRunner(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := realRequest(t, r, "exec /runner.test -test.run='^TestIntegrationLoopback$'")
+	req.Mounts = []Mount{{Name: "test binary", HostPath: self, GuestPath: "/runner.test", ReadOnly: true, Relabel: RelabelShared}}
+	req.ExtraEnv = map[string]string{guestEnv: "1"}
+
+	res, err := r.Run(ctx, req)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !res.Exited || res.ExitCode != 0 {
+		t.Errorf("result = %+v, want exited with code 0", res)
+	}
 }
 
 // newRealRunner returns a runner with a Rex server of its own, and a context for the test's run.
