@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,12 +113,32 @@ type GitHubReviewsReconciler struct {
 	CheckName     string   `json:"checkName,omitempty"`
 }
 
+// DefaultFixBranchPrefix is the default for GitHubBranchReconciler.BranchPrefix.
+const DefaultFixBranchPrefix = "agent/fix-main"
+
+// fixBranchPrefixPattern mirrors branchPrefix of #GitHubBranchReconciler in fleet.cue. A run works on agent/<label>, and
+// a label can't have a slash.
+var fixBranchPrefixPattern = regexp.MustCompile(`^agent/[A-Za-z0-9_][A-Za-z0-9_-]*([.][A-Za-z0-9_-]+)*$`)
+
+// GitHubBranchReconciler mirrors #GitHubBranchReconciler in fleet.cue.
+type GitHubBranchReconciler struct {
+	BranchPrefix string `json:"branchPrefix,omitempty"`
+}
+
+func (b *GitHubBranchReconciler) check() error {
+	if b.BranchPrefix != "" && !fixBranchPrefixPattern.MatchString(b.BranchPrefix) {
+		return fmt.Errorf("githubBranch reconciler branchPrefix %q must be agent/ and a name of letters, digits, _, - and single dots", b.BranchPrefix)
+	}
+	return nil
+}
+
 // Reconciler mirrors #Reconciler in fleet.cue.
 type Reconciler struct {
 	GitHubIssues  *GitHubIssuesReconciler  `json:"githubIssues,omitempty"`
 	GitHubPaths   *GitHubPathsReconciler   `json:"githubPaths,omitempty"`
 	GitHubPRs     *GitHubPRsReconciler     `json:"githubPRs,omitempty"`
 	GitHubReviews *GitHubReviewsReconciler `json:"githubReviews,omitempty"`
+	GitHubBranch  *GitHubBranchReconciler  `json:"githubBranch,omitempty"`
 }
 
 // UsageLimit mirrors #UsageLimit in fleet.cue.
@@ -407,11 +428,14 @@ func (r *Reconciler) Check(repos []string) error {
 	if r.GitHubReviews != nil {
 		count++
 	}
+	if r.GitHubBranch != nil {
+		count++
+	}
 	if count > 1 {
-		return fmt.Errorf("reconciler must set only one of githubIssues, githubPaths, githubPRs, or githubReviews")
+		return fmt.Errorf("reconciler must set only one of githubIssues, githubPaths, githubPRs, githubReviews, or githubBranch")
 	}
 	if count == 0 {
-		return fmt.Errorf("reconciler must set one of githubIssues, githubPaths, githubPRs, or githubReviews")
+		return fmt.Errorf("reconciler must set one of githubIssues, githubPaths, githubPRs, githubReviews, or githubBranch")
 	}
 	if p := r.GitHubPaths; p != nil {
 		if err := p.check(repos); err != nil {
@@ -422,6 +446,9 @@ func (r *Reconciler) Check(repos []string) error {
 		if p.MaxCommits < 0 {
 			return fmt.Errorf("githubPRs reconciler maxCommits must be positive")
 		}
+	}
+	if b := r.GitHubBranch; b != nil {
+		return b.check()
 	}
 	if p := r.GitHubReviews; p != nil {
 		return checkPathPatterns("githubReviews", p.Paths)

@@ -1,6 +1,6 @@
 ---
 title: Repository paths
-weight: 6
+weight: 7
 aliases:
   - /guides/github-paths/
 ---

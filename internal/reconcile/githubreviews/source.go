@@ -58,35 +58,9 @@ func (s *Source) Next(ctx context.Context, repos []string, tokenFor reconcile.To
 	if s.publish != nil {
 		s.publish(ctx)
 	}
-	log := clog.FromContext(ctx)
-	var errs []error
-	polled := false
-	for _, repo := range repos {
-		var tok string
-		if tokenFor != nil {
-			var err error
-			tok, err = tokenFor(ctx, repo)
-			if err != nil {
-				log.Warn("githubReviews reconciler: mint token failed", "repo", repo, "err", err)
-				errs = append(errs, fmt.Errorf("mint token %s: %w", repo, err))
-				continue
-			}
-		}
-		item, err := s.nextInRepo(ctx, repo, tok, skip)
-		if err != nil {
-			log.Warn("githubReviews reconciler: poll failed", "repo", repo, "err", err)
-			errs = append(errs, fmt.Errorf("poll %s: %w", repo, err))
-			continue
-		}
-		polled = true
-		if item != nil {
-			return item, nil
-		}
-	}
-	if !polled && len(errs) > 0 {
-		return nil, fmt.Errorf("githubReviews reconciler: all repositories failed: %w", errors.Join(errs...))
-	}
-	return nil, nil
+	return reconcile.NextInRepos(ctx, "githubReviews", repos, tokenFor, func(ctx context.Context, repo, token string) (*reconcile.WorkItem, error) {
+		return s.nextInRepo(ctx, repo, token, skip)
+	})
 }
 
 func (s *Source) nextInRepo(ctx context.Context, repo, token string, skip reconcile.SkipFunc) (*reconcile.WorkItem, error) {

@@ -134,6 +134,7 @@ func (r *Router) watched() []watched {
 			k := &out[i].kinds
 			k.Issues = k.Issues || kinds.Issues
 			k.PullRequests = k.PullRequests || kinds.PullRequests
+			k.DefaultBranch = k.DefaultBranch || kinds.DefaultBranch
 			k.Head = k.Head || kinds.Head
 		}
 	}

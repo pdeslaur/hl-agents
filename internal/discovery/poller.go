@@ -93,7 +93,7 @@ func (p *Poller) discardRefused(token string, err error) {
 
 func (p *Poller) read(ctx context.Context, token string, w watched) (reconcile.Items, error) {
 	var items reconcile.Items
-	var issuesErr, prsErr, headErr error
+	var issuesErr, prsErr, branchErr, headErr error
 	if w.kinds.Issues {
 		items.Issues, issuesErr = p.client.ListAllOpenIssues(ctx, token, w.repo)
 	}
@@ -103,11 +103,17 @@ func (p *Poller) read(ctx context.Context, token string, w watched) (reconcile.I
 			items.Issues = nil
 		}
 	}
+	if w.kinds.DefaultBranch {
+		var branch reconcile.Branch
+		if branch, branchErr = reconcile.ReadDefaultBranch(ctx, p.client, token, w.repo); branchErr == nil {
+			items.DefaultBranch = &branch
+		}
+	}
 	if w.kinds.Head {
 		var head reconcile.Head
 		if head, headErr = reconcile.ReadHead(ctx, p.client, token, w.repo); headErr == nil {
 			items.Head = &head
 		}
 	}
-	return items, errors.Join(issuesErr, prsErr, headErr)
+	return items, errors.Join(issuesErr, prsErr, branchErr, headErr)
 }

@@ -60,6 +60,7 @@ Open the reconciler's folder. It has everything that only this reconciler does: 
 |---|---|---|
 | `githubIssues` | [`internal/reconcile/githubissues`](../internal/reconcile/githubissues) | Give the agent a tool to ask a question, and post the question on the issue |
 | `githubPRs` | [`internal/reconcile/githubprs`](../internal/reconcile/githubprs) | None |
+| `githubBranch` | [`internal/reconcile/githubbranch`](../internal/reconcile/githubbranch) | None |
 | `githubPaths` | [`internal/reconcile/githubpaths`](../internal/reconcile/githubpaths) | Give the agent a tool to report findings, file them as issues, and record the audit |
 | `githubReviews` | [`internal/reconcile/githubreviews`](../internal/reconcile/githubreviews) | Give the agent a tool to report its review, start a check, and end it with the review |
 
@@ -156,4 +157,4 @@ Use each word only for the meaning it has here, in code and in docs. Some names 
 | **Session** | A Rex session, which has a tab for each of its runs. Runs that reconcilers start in the same repository share one. |
 | **Source** | The part of a reconciler that finds work items, and looks up queued ones |
 | **Sweep** | One look for work outside the queue, which starts one run at most: by `hl-agentctl reconcile`, or a schedule |
-| **Work item** | One thing for an agent to work on: an issue, a pull request or a folder |
+| **Work item** | One thing for an agent to work on: an issue, a pull request, a folder or a broken commit of a default branch |

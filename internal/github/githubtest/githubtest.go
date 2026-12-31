@@ -65,6 +65,8 @@ type Issue struct {
 	Assignees []string
 	UpdatedAt time.Time
 	HeadSHA   string
+	// BaseBranch is the branch to merge into. When empty, it's the default branch.
+	BaseBranch string
 	// HeadRepo is the fork that has Branch. When empty, it's the repository itself.
 	HeadRepo string
 	// HeadRepoDeleted marks a pull request from a fork that no longer exists.
@@ -201,6 +203,7 @@ type GitHub struct {
 	comments      map[int][]Comment
 	labels        map[string]bool        // by lowercase name
 	commit        string                 // that the default branch points to
+	commitChecks  map[string]checks      // by commit
 	trees         map[string][]TreeEntry // by commit
 	requests      []Request
 	failures      []*Failure
@@ -208,6 +211,11 @@ type GitHub struct {
 	lastIssue     int
 	lastCommentID int64
 	lastCheckID   int64
+}
+
+type checks struct {
+	suites []CheckSuite
+	runs   []CheckRun
 }
 
 type waiter struct {
@@ -226,6 +234,8 @@ func New(t testing.TB, repo, token string) *GitHub {
 		comments: map[int][]Comment{},
 		labels:   map[string]bool{},
 		trees:    map[string][]TreeEntry{},
+
+		commitChecks: map[string]checks{},
 	}
 	base := "/repos/" + repo
 	g.mux.HandleFunc("GET "+base, g.getRepo)
@@ -314,6 +324,13 @@ func (g *GitHub) Push(commit string, entries ...TreeEntry) {
 	defer g.mu.Unlock()
 	g.commit = commit
 	g.trees[commit] = slices.Clone(entries)
+}
+
+// SetChecks replaces the checks of a commit that needs no pull request, such as one from Push.
+func (g *GitHub) SetChecks(commit string, suites []CheckSuite, runs []CheckRun) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.commitChecks[commit] = checks{slices.Clone(suites), slices.Clone(runs)}
 }
 
 // Issue returns the issue with this number, and stops the test if there is none.
@@ -514,8 +531,8 @@ func (g *GitHub) listCheckSuites(w http.ResponseWriter, r *http.Request) {
 		g.unknown(w, r)
 		return
 	}
-	g.replyChecks(w, r, "check_suites", func(pr *Issue) (out []object) {
-		for _, suite := range pr.CheckSuites {
+	g.replyChecks(w, r, "check_suites", func(c checks) (out []object) {
+		for _, suite := range c.suites {
 			out = append(out, checkSuiteJSON(suite))
 		}
 		return out
@@ -527,8 +544,8 @@ func (g *GitHub) listCheckRuns(w http.ResponseWriter, r *http.Request) {
 		g.unknown(w, r)
 		return
 	}
-	g.replyChecks(w, r, "check_runs", func(pr *Issue) (out []object) {
-		for _, run := range pr.CheckRuns {
+	g.replyChecks(w, r, "check_runs", func(c checks) (out []object) {
+		for _, run := range c.runs {
 			out = append(out, checkRunJSON(run))
 		}
 		return out
@@ -598,16 +615,18 @@ func (in checkRunRequest) apply(run *CheckRun) {
 	}
 }
 
-func (g *GitHub) replyChecks(w http.ResponseWriter, r *http.Request, key string, checks func(*Issue) []object) {
+func (g *GitHub) replyChecks(w http.ResponseWriter, r *http.Request, key string, toJSON func(checks) []object) {
 	sha := r.PathValue("sha")
-	found := false
-	var out []object
+	_, found := g.trees[sha]
+	own, ok := g.commitChecks[sha]
+	found = found || ok
+	out := toJSON(own)
 	for _, issue := range g.issues {
 		if issue.HeadSHA != sha {
 			continue
 		}
 		found = true
-		out = append(out, checks(issue)...)
+		out = append(out, toJSON(checks{issue.CheckSuites, issue.CheckRuns})...)
 	}
 	if !found {
 		reply(w, http.StatusUnprocessableEntity, object{"message": "No commit found for SHA: " + sha})
@@ -912,7 +931,7 @@ func (g *GitHub) pullRequestJSON(pr *Issue) object {
 		"html_url":   g.htmlURL(pr),
 		"user":       object{"login": pr.Author},
 		"head":       head,
-		"base":       object{"ref": defaultBranch, "repo": object{"full_name": g.repo}},
+		"base":       object{"ref": cmp.Or(pr.BaseBranch, defaultBranch), "repo": object{"full_name": g.repo}},
 		"updated_at": pr.UpdatedAt,
 		"merged_at":  nil,
 	}

@@ -131,7 +131,7 @@ pr-fixer  PR #156  16:58    1m10s  running
 | Column | Value |
 |---|---|
 | `AGENT` | The agent's name |
-| `WORK` | What the run worked on: an issue, such as `#118`, a pull request, such as `PR #156`, or the folder of a path audit, `.` for the whole repository. It's `-` if `hl-agentd` didn't record it. |
+| `WORK` | What the run worked on: an issue, such as `#118`, a pull request, such as `PR #156`, the folder of a path audit, `.` for the whole repository, or a broken default branch and its commit, such as `main@1a2b3c4d5e6f`. It's `-` if `hl-agentd` didn't record it. |
 | `STARTED` | When the run started, in the host's time zone, with the date if it wasn't today |
 | `TOOK` | How long the run took, or has taken so far. It's `-` when a restart interrupted the run. |
 | `RESULT` | `running`, `succeeded` or `failed`, with the reason |
