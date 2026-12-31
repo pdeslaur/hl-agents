@@ -363,6 +363,97 @@ func setPaths(a *fleet.Agent) {
 	a.Prompt = "Audit {{.Data.Path}}"
 }
 
+func setBranch(a *fleet.Agent) {
+	a.QuestionIdentity = ""
+	a.Reconciler = &fleet.Reconciler{GitHubBranch: &fleet.GitHubBranchReconciler{}}
+	a.Prompt = "Fix {{.Data.Branch}}"
+}
+
+// pushBroken makes commit the latest of main, with a failed check and one with lintStatus.
+func (f *queueFixture) pushBroken(commit, lintStatus string, entries ...githubtest.TreeEntry) {
+	f.gh.Push(commit, entries...)
+	f.gh.SetChecks(commit, nil, []githubtest.CheckRun{
+		{Name: "test", Status: "completed", Conclusion: "failure"},
+		{Name: "lint", Status: lintStatus},
+	})
+}
+
+func TestLastCheckOfDefaultBranchStartsFix(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, setBranch)
+		f.gh.Push("commit-1")
+		f.start()
+		f.waitUntil(time.Hour)
+		const completed = `{"action":"completed","sha":"commit-2"}`
+		f.pushBroken("commit-2", "in_progress")
+		f.sendData("github.check_run", completed)
+		f.checkStarts()
+
+		f.waitUntil(time.Hour + time.Minute)
+		f.pushBroken("commit-2", "completed")
+		f.sendData("github.check_run", completed)
+		f.checkStarts("fix-main-commit-2 after 1h1m0s")
+	})
+}
+
+func TestCheckOnlyQueuesWhatHasItsCommit(t *testing.T) {
+	const fix, pr = "fix-main-commit-3 after 1h0m0s", "pr-7 after 1h0m0s"
+	type setters map[string]func(*fleet.Agent)
+	all := setters{"main": setBranch, "ci": setPRs, "auditor": setPaths}
+	for name, tt := range map[string]struct {
+		agents setters
+		commit string
+		want   []string
+	}{
+		"latest commit":                        {setters{"main": setBranch}, "commit-3", []string{fix}},
+		"older commit":                         {setters{"main": setBranch}, "commit-2", nil},
+		"commit of another branch":             {setters{"main": setBranch}, "commit-1", nil},
+		"latest commit, only pull requests":    {setters{"ci": setPRs}, "commit-3", nil},
+		"latest commit, only audits":           {setters{"auditor": setPaths}, "commit-3", nil},
+		"latest commit, all agents":            {all, "commit-3", []string{fix}},
+		"commit of a pull request, all agents": {all, "commit-1", []string{pr}},
+		"older commit of main, all agents":     {all, "commit-2", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newEventFixture(t, nil)
+				f.Config.Agents = map[string]fleet.Agent{}
+				for agent, set := range tt.agents {
+					a := questionAgent()
+					set(&a)
+					f.Config.Agents[agent] = a
+				}
+				f.gh.Push("commit-0")
+				f.start()
+				f.waitUntil(time.Hour)
+				f.pushBroken("commit-2", "completed")
+				f.pushBroken("commit-3", "completed", githubtest.TreeEntry{Path: "internal/a", Type: "tree", SHA: "sha-a"})
+				// Its latest commit is commit-1.
+				f.gh.AddIssue(failingPR())
+				f.sendData("github.check_suite", fmt.Sprintf(`{"action":"completed","sha":%q}`, tt.commit))
+				f.waitUntil(2 * time.Hour)
+				f.checkStarts(tt.want...)
+			})
+		})
+	}
+}
+
+func TestCheckQueuesFixWhenPullRequestsCantBeRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newEventFixture(t, setBranch)
+		ci := questionAgent()
+		setPRs(&ci)
+		f.Config.Agents["ci"] = ci
+		f.gh.Push("commit-1")
+		f.start()
+		f.waitUntil(time.Hour)
+		f.pushBroken("commit-2", "completed")
+		f.gh.Fail(githubtest.Failure{Method: http.MethodGet, Path: "/repos/" + qRepo + "/pulls", Times: 1})
+		f.sendData("github.check_run", `{"action":"completed","sha":"commit-2"}`)
+		f.checkStarts("fix-main-commit-2 after 1h0m0s")
+	})
+}
+
 func TestPushQueuesAuditsOfDefaultBranch(t *testing.T) {
 	audit := githubpaths.RunLabel("internal/a")
 	for ref, want := range map[string][]string{

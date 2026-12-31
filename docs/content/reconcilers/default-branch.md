@@ -44,7 +44,7 @@ The latest commit of the default branch decides what happens:
 
 | Latest commit | What happens |
 |---|---|
-| Its checks are still running | `hl-agentd` looks again at a later poll |
+| Its checks are still running | `hl-agentd` looks again at a later poll, or when a check ends with [GitHub events]({{< relref "/guides/set-up/start-work-from-github-events" >}}) |
 | All checks are done and none failed | Nothing |
 | A check failed, and a fix pull request is open | Nothing |
 | A check failed, and no fix pull request is open | The agent runs |

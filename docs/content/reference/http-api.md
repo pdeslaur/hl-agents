@@ -338,7 +338,7 @@ HTTP/1.1 202 Accepted
 | `github.issues` | Queues the issue | `number` |
 | `github.pull_request`, `github.pull_request_review` | Queues the pull request | `number` |
 | `github.issue_comment` | Looks for an [answer]({{< relref "/reconcilers/questions-and-answers#answer-a-question" >}}) if an agent has an open question on the issue. If the comment is on a pull request, queues that. | `number` |
-| `github.check_run`, `github.check_suite` | Queues the open pull requests whose latest commit is `sha`, once the check is completed | `action`, `sha` |
+| `github.check_run`, `github.check_suite` | Queues the open pull requests and the default branch whose latest commit is `sha`, once the check is completed | `action`, `sha` |
 | `github.push` | Polls the repository if `ref` is its default branch | `ref` |
 
 | Field | Type | Description |
