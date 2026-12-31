@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.9.0](https://github.com/pdeslaur/hl-agents/compare/v0.8.0...v0.9.0) (2026-12-31)
+
+
+### Features
+
+* **discovery:** queue a broken default branch as soon as its checks end ([#529](https://github.com/pdeslaur/hl-agents/issues/529)) ([ca599f8](https://github.com/pdeslaur/hl-agents/commit/ca599f819e0f64a203ad24b627d7cdec62082adf)), refs [#526](https://github.com/pdeslaur/hl-agents/issues/526)
+* **fleet:** add an option for how many runs an agent can have at once ([#520](https://github.com/pdeslaur/hl-agents/issues/520)) ([4bad71e](https://github.com/pdeslaur/hl-agents/commit/4bad71e191c8fc7834e1e2d7e3088d3cbfc49059)), refs [#517](https://github.com/pdeslaur/hl-agents/issues/517)
+* **githubPaths:** support per-repo path patterns ([#522](https://github.com/pdeslaur/hl-agents/issues/522)) ([58503c6](https://github.com/pdeslaur/hl-agents/commit/58503c66dfab9ba91893247f283bcfa5419ae840)), refs [#521](https://github.com/pdeslaur/hl-agents/issues/521)
+* **reconcile:** add a githubBranch reconciler that fixes a broken default branch ([#528](https://github.com/pdeslaur/hl-agents/issues/528)) ([35feb3b](https://github.com/pdeslaur/hl-agents/commit/35feb3b7aa4e8bc2c28eda3ad4fbed384ec2edbf))
+
+
+### Bug Fixes
+
+* **githubissues:** make looking for answers safe while a run asks a question ([#519](https://github.com/pdeslaur/hl-agents/issues/519)) ([671012b](https://github.com/pdeslaur/hl-agents/commit/671012b5223d99a2e83e0608705eb43c90ded130))
+* **hl-agentd:** refuse invalid path patterns before looking for work ([#504](https://github.com/pdeslaur/hl-agents/issues/504)) ([bbe18b6](https://github.com/pdeslaur/hl-agents/commit/bbe18b6d2e3dbef3032eebfe916a31648c6b68d2))
+* **runner:** switch krun microVMs from TSI to passt so loopback :0 listeners work ([#531](https://github.com/pdeslaur/hl-agents/issues/531)) ([7cf9705](https://github.com/pdeslaur/hl-agents/commit/7cf9705733d0e712431ca894479fe218d5d967bd)), refs [#530](https://github.com/pdeslaur/hl-agents/issues/530)
+* **worktree:** let runs on one repository take turns to update its mirror ([#518](https://github.com/pdeslaur/hl-agents/issues/518)) ([e2245e3](https://github.com/pdeslaur/hl-agents/commit/e2245e3b35e5bfd37545d233509689437cfc2489))
+
 ## [0.8.0](https://github.com/pdeslaur/hl-agents/compare/v0.7.0...v0.8.0) (2026-12-29)
 
 
