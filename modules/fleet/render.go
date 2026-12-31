@@ -59,7 +59,10 @@ func (f *Fleet) Render(h modules.Host, b *modules.Builder) error {
 	}
 
 	b.Package("podman")
+	// Older versions reject the microVMs' network, because they don't know NetworkDeleteOnStop.
+	b.Require(bundle.Requirement{Program: "podman", MinVersion: "5.5.0"})
 	b.Package("crun-krun")
+	b.Package("passt")
 	b.Package("git-core")
 
 	b.User(bundle.User{

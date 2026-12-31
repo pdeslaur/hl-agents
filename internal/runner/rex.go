@@ -423,7 +423,10 @@ func closeNow(c <-chan struct{}) bool {
 
 // podmanCommand passes the environment in envFile, so secrets never appear on the command line.
 func (r *RexKrunRunner) podmanCommand(req RunRequest, envFile string) []string {
-	args := []string{r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin(), "-e", "IS_SANDBOX=1"}
+	args := []string{r.podmanBin(), "run", "--rm", "-it", "--pull=newer", "--runtime", r.krunBin(),
+		// krun's default networking picks the port of a ":0" listener on the host and doesn't tell the guest.
+		"--annotation", "krun.use_passt=1",
+		"-e", "IS_SANDBOX=1"}
 	if req.ContainerName != "" {
 		args = append(args, "--name", req.ContainerName)
 	}

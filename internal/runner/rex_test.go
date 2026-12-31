@@ -97,6 +97,7 @@ func TestRexKrunRunner(t *testing.T) {
 		"--keep-open",
 		"--pull=newer",
 		"/usr/bin/krun",
+		"krun.use_passt=1",
 		"IS_SANDBOX=1",
 		"hl-agents",
 		"HTTP_PROXY=http://hl-agentd-proxy:3128",
@@ -365,14 +366,14 @@ func TestRexKrunRunnerTranscriptsAndName(t *testing.T) {
 
 func TestRexKrunRunnerMemory(t *testing.T) {
 	args := (&RexKrunRunner{}).podmanCommand(RunRequest{Label: "x", Image: "img", MemoryMiB: 4096}, "")
-	i := slices.Index(args, "--annotation")
-	if i < 0 || args[i+1] != "krun.ram_mib=4096" || i > slices.Index(args, "img") {
+	i := slices.Index(args, "krun.ram_mib=4096")
+	if i < 1 || args[i-1] != "--annotation" || i > slices.Index(args, "img") {
 		t.Errorf("args = %v, want --annotation krun.ram_mib=4096 before the image", args)
 	}
 
 	args = (&RexKrunRunner{}).podmanCommand(RunRequest{Label: "x", Image: "img"}, "")
-	if slices.Contains(args, "--annotation") {
-		t.Errorf("args = %v, want no --annotation without MemoryMiB", args)
+	if slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "krun.ram_mib=") }) {
+		t.Errorf("args = %v, want no krun.ram_mib without MemoryMiB", args)
 	}
 }
 

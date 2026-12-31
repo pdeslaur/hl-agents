@@ -4,6 +4,13 @@ Description=Internal network for hl-agents microVMs
 [Network]
 NetworkName={{.Network}}
 Internal=true
+# Podman never changes an existing network, so a restart has to recreate it.
+NetworkDeleteOnStop=true
+# Below 10.89.0.0/16, where Podman picks the subnets of other networks.
+Subnet=10.87.89.0/24
+Gateway=10.87.89.1
+# passt needs a default route. Its metric is above the egress network's 100, so the proxy doesn't use it.
+PodmanArgs=--route=0.0.0.0/0,10.87.89.1,1000
 
 [Install]
 WantedBy=default.target
