@@ -50,6 +50,7 @@ These are set with any `reconciler`, and without one:
 | A GitHub issue | `issue-16` | `agent/issue-16`, a fresh branch |
 | A GitHub pull request | `pr-42` | The pull request's own branch |
 | A review of a pull request | `pr-42-` and the first 12 characters of the commit | The pull request's own branch |
+| A broken default branch | `fix-main-` and the first 12 characters of the commit, or the name in [`branchPrefix`]({{< relref "/reference/reconcilers#githubbranchreconciler" >}}) instead of `fix-main` | `agent/<label>`, a fresh branch |
 | A repository path | `path-`, the path and a hash, the same for each run on that path | The repository's default branch, such as `main` |
 | A `schedule` | `<agent>-<Unix timestamp>` | `agent/<label>`, a fresh branch |
 
@@ -114,6 +115,18 @@ The [Pull request reviews]({{< relref "/reconcilers/pull-request-reviews" >}}) r
 **Review `.PR.HeadSHA`, not the latest commit of `.Branch`.** The check is on that commit, and the run's clone can be newer. See the [example prompt]({{< relref "/reference/reconcilers#githubreviewsreconciler" >}}).
 
 **`.PR.Title` and `.PR.Body` are untrusted.** They're passed on as the pull request's author wrote them, without `<untrusted-content>` tags.
+
+## Default branch
+
+The [Default branch]({{< relref "/reconcilers/default-branch" >}}) reconciler sets `.Data` and `.Findings`:
+
+| Variable | Value |
+|---|---|
+| `.Data.Branch` | The name of the default branch, such as `main` |
+| `.Data.Commit` | The commit whose checks failed. The run's clone can be newer. |
+| `.Findings` | The list of failed checks, up to 20, with the same fields as a `ci_failure` of [GitHub pull requests](#github-pull-requests). `.Conclusion` is `failure` or `timed_out`. |
+
+**`.Branch` is the branch for the fix**, not the broken one. The run's clone is already on it.
 
 ## Repository paths
 

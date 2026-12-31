@@ -7,6 +7,7 @@ import (
 
 	"github.com/pdeslaur/hl-agents/internal/github"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubbranch"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubprs"
@@ -82,6 +83,9 @@ func (s *Server) sourceFor(agentName string, agent fleet.Agent) (reconcile.Sourc
 	}
 	if t.GitHubReviews != nil {
 		return shared.reviews.Source(agentName, agent)
+	}
+	if t.GitHubBranch != nil {
+		return githubbranch.New(t.GitHubBranch, shared.client), nil
 	}
 	return nil, errors.New("unsupported reconciler")
 }

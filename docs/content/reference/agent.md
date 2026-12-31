@@ -40,7 +40,7 @@ An agent and the limits on its runs. Only `clis` is always required.
 | `memory` | string, a whole number of `m` or `g`, `"256m"` or more | `"2g"` | The memory of each run's microVM, written as for `podman run --memory`. A program that needs more is killed. |
 | `ttl` | string, a Go duration | `"30m"` | How long a run can take before `hl-agentd` ends it, with its tab and microVM. See [When a run reaches its `ttl`](#when-a-run-reaches-its-ttl). |
 | `rateLimits` | list of [`#RateLimit`](#ratelimit) | `[{limit: 10, per: "24h"}]` | The most runs the agent can start in any period of each length. A run starts only when all of them have room. `[]` sets no limit. See [what counts](#what-counts-toward-the-limits). |
-| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by the `reconciler`. See [what counts](#what-counts-toward-the-limits). |
+| `dailyAttempts` | int, 1 or more | `2` | The most runs per UTC day on [one issue, pull request, commit to review, broken commit or path]({{< relref "/learn/what-limits-a-run#daily-attempts" >}}) found by the `reconciler`. See [what counts](#what-counts-toward-the-limits). |
 | `concurrency` | int, 1 or more | `1` | How many runs the agent can have [at once]({{< relref "/learn/what-limits-a-run#runs-at-once" >}}). Each has its own microVM, so `3` can take three times the `memory`. |
 | `keepOpen` | string, a Go duration, `"0s"` or more | `"2m"` | How long the run's Rex tab stays open after the agent [finishes](#when-a-tab-closes). `"0s"` closes it right away. |
 | `stsIdentity` | string | None | The name of the octo-sts trust policy used to mint a [GitHub token]({{< relref "/guides/configure-agents/let-an-agent-push" >}}) for each run. It needs `spiffe: true` on the fleet. |
@@ -113,6 +113,7 @@ Runs that a reconciler starts in the same repository share a [Rex session]({{< r
 | Issue 118 in `example/app` | `app` | `issue-worker #118` |
 | Pull request 156 in `example/app` | `app` | `pr-reviewer PR #156` |
 | An audit of `internal/runner` in `example/app` | `app` | `code-audit internal/runner` |
+| Commit `1a2b3c4d5e6f` of a broken `main` in `example/app` | `app` | `main-fixer main@1a2b3c4d5e6f` |
 | A run started by hand, or by a `schedule` without a `reconciler` | The run's label | Chosen by Rex |
 
 **Repositories of the same name have a session each.** The sessions of `example/app` and `other/app` are both called `app`, and the first line of the Overview tells them apart.

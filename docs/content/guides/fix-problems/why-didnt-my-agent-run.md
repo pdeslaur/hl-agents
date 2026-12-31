@@ -75,6 +75,7 @@ These are for agents with a `schedule`, and for `hl-agentctl reconcile`:
 | No log entry (GitHub issues) | Filters didn't match, an open `agent/issue-<n>` pull request exists, or the issue has open blockers or sub-issues. | Check [What it skips]({{< relref "/reconcilers/github-issues#what-it-skips" >}}) on GitHub issues. |
 | No log entry (GitHub pull requests) | Filters didn't match, it is from a fork, it is assigned, it reached `maxCommits`, CI is pending or there are no findings. | Check [What it skips]({{< relref "/reconcilers/github-pull-requests#what-it-skips" >}}) on GitHub pull requests. |
 | No log entry (pull request reviews) | Filters didn't match, it is from a fork, it is assigned, it has a conflict, another check failed or isn't done, or the commit already has a completed review. | Check [Which commit is reviewed]({{< relref "/reference/reconcilers#which-commit-is-reviewed" >}}). |
+| No log entry (Default branch) | A check on the latest commit is still running, none failed, or a fix pull request is open. | Check [When a default branch is broken]({{< relref "/reference/reconcilers#when-a-default-branch-is-broken" >}}). |
 | No log entry (Repository paths) | The folder hasn't changed since its last completed audit. | Check [What it skips]({{< relref "/reconcilers/repository-paths#what-it-skips" >}}) on Repository paths. |
 
 **If a run started and failed**, check `ERROR` in [`hl-agentctl runs`]({{< relref "/reference/hl-agentctl#runs" >}}) or see [Read a past run]({{< relref "/guides/fix-problems/read-a-past-run" >}}).

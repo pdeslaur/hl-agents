@@ -18,6 +18,7 @@ import (
 	"github.com/pdeslaur/hl-agents/internal/github/githubtest"
 	"github.com/pdeslaur/hl-agents/internal/githubauth"
 	"github.com/pdeslaur/hl-agents/internal/reconcile"
+	"github.com/pdeslaur/hl-agents/internal/reconcile/githubbranch"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubissues"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubpaths"
 	"github.com/pdeslaur/hl-agents/internal/reconcile/githubprs"
@@ -97,6 +98,8 @@ func (f *fixture) setAgents(agents map[string]fleet.Agent) {
 			return githubprs.New(a.Reconciler.GitHubPRs, client), nil
 		case a.Reconciler.GitHubPaths != nil:
 			return &githubpaths.Source{PathsFor: a.Reconciler.GitHubPaths.PathsFor}, nil
+		case a.Reconciler.GitHubBranch != nil:
+			return githubbranch.New(a.Reconciler.GitHubBranch, client), nil
 		}
 		return nil, errors.New("no reconciler")
 	})
@@ -127,6 +130,10 @@ func prsAgent(repos ...string) fleet.Agent {
 
 func pathsAgent(repos ...string) fleet.Agent {
 	return fleet.Agent{Repos: repos, Reconciler: &fleet.Reconciler{GitHubPaths: &fleet.GitHubPathsReconciler{Paths: []string{"internal/*"}}}}
+}
+
+func branchAgent(repos ...string) fleet.Agent {
+	return fleet.Agent{Repos: repos, Reconciler: &fleet.Reconciler{GitHubBranch: &fleet.GitHubBranchReconciler{}}}
 }
 
 func exampleApp(t *testing.T) *githubtest.GitHub {
@@ -172,6 +179,20 @@ func TestReadsOnlyWhatAgentsNeed(t *testing.T) {
 		f.checkStarted("auditor " + reconcile.ItemKey("example/app", githubpaths.RunLabel("internal/a")))
 
 		want := []string{"/repos/example/app", "/repos/example/app/git/ref/heads/main", "/repos/example/app/git/trees/commit-1"}
+		if got := paths(gh); !slices.Equal(got, want) {
+			t.Errorf("requests = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestDefaultBranchIsReadWithoutItsTree(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gh := exampleApp(t)
+		gh.Push("commit-1")
+		f := start(t, gh, map[string]fleet.Agent{"main": branchAgent("example/app")}, nil)
+		f.checkStarted("main example/app/fix-main-commit-1")
+
+		want := []string{"/repos/example/app", "/repos/example/app/git/ref/heads/main"}
 		if got := paths(gh); !slices.Equal(got, want) {
 			t.Errorf("requests = %q, want %q", got, want)
 		}
@@ -240,8 +261,8 @@ func TestTruncatedTreeOnlyStopsAudits(t *testing.T) {
 		mux.HandleFunc("/repos/example/app/git/trees/commit-1", func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, `{"sha": "commit-1", "truncated": true, "tree": [{"path": "internal/a", "type": "tree", "sha": "s"}]}`)
 		})
-		f := start(t, mux, map[string]fleet.Agent{"auditor": pathsAgent("example/app"), "fixer": issuesAgent("agent", "example/app")}, nil)
-		f.checkStarted("fixer example/app/issue-7")
+		f := start(t, mux, map[string]fleet.Agent{"auditor": pathsAgent("example/app"), "fixer": issuesAgent("agent", "example/app"), "main": branchAgent("example/app")}, nil)
+		f.checkStarted("fixer example/app/issue-7", "main example/app/fix-main-commit-1")
 	})
 }
 

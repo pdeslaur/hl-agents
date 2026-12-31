@@ -129,7 +129,7 @@ sudo -u agents curl --unix-socket /var/lib/hl-agents/hl-agentd.sock \
 | `label` | string | The name of the run |
 | `agent` | string | The agent's name |
 | `repo` | string | The repository. Left out if the run has none. |
-| `work` | string | What a reconciler started the run for: an issue, such as `#118`, a pull request, such as `PR #156`, or the folder of a path audit, `.` for the whole repository. Control characters are removed, and it's cut at 200 bytes. Left out for other runs, and if the run started before `hl-agentd` recorded it. |
+| `work` | string | What a reconciler started the run for: an issue, such as `#118`, a pull request, such as `PR #156`, the folder of a path audit, `.` for the whole repository, or a broken default branch and its commit, such as `main@1a2b3c4d5e6f`. Control characters are removed, and it's cut at 200 bytes. Left out for other runs, and if the run started before `hl-agentd` recorded it. |
 | `status` | string | `running`, `succeeded` or `failed` |
 | `sessionId` | string | The ID of the run's [Rex session]({{< relref "/learn/how-a-run-works#session" >}}), which runs that reconcilers start in the same repository share. Left out until the run's tab is open. |
 | `windowId` | string | The ID of the run's tab in that session. Left out until the tab is open, and when the run has the session to itself. |

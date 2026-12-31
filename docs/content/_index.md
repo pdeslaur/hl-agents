@@ -17,7 +17,7 @@ hl-agents runs each AI agent task in its own short-lived KVM microVM, so agents 
   {{< hextra/feature-card icon="chip" title="A microVM per run" link="learn/how-a-run-works/" subtitle="Each run has its own kernel. A run on a repository starts from a fresh clone." >}}
   {{< hextra/feature-card icon="shield-check" title="No route to your LAN" link="learn/what-an-agent-can-reach/" subtitle="A proxy refuses private and Tailscale addresses. The public internet is open by default, so an agent can send anything it reads there." >}}
   {{< hextra/feature-card icon="key" title="GitHub tokens per run" link="guides/configure-agents/let-an-agent-push/" subtitle="A run gets no GitHub token by default. Turn tokens on, and each run gets a short-lived one, with no personal access token to store." >}}
-  {{< hextra/feature-card icon="refresh" title="Agents that find work" link="reconcilers/how-reconcilers-work/" subtitle="A reconciler picks up GitHub issues, pull requests that need a fix or a review, or folders to audit." >}}
+  {{< hextra/feature-card icon="refresh" title="Agents that find work" link="reconcilers/how-reconcilers-work/" subtitle="A reconciler picks up GitHub issues, pull requests that need a fix or a review, a broken default branch, or folders to audit." >}}
   {{< hextra/feature-card icon="clock" title="Limits on every agent" link="learn/what-limits-a-run/" subtitle="By default, an agent starts at most 10 runs in any 24 hours, and each run can take 30 minutes." >}}
   {{< hextra/feature-card icon="terminal" title="Runs you can watch" link="guides/set-up/watch-runs-in-rex/" subtitle="Each run opens in a Rex terminal session, so you can follow the agent as it works." >}}
 {{< /hextra/feature-grid >}}

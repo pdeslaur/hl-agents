@@ -8,7 +8,7 @@ An unattended agent can burn through your model subscription, retry a broken set
 | Limit | What it counts | When it resets |
 |---|---|---|
 | Rate limits | Runs an agent starts in a period, such as 24 hours | As each run gets older than the period |
-| Daily attempts | Runs on one issue, pull request, commit to review or path | Midnight UTC, or when you answer the agent's question on the issue |
+| Daily attempts | Runs on one issue, pull request, commit to review, broken commit or path | Midnight UTC, or when you answer the agent's question on the issue |
 | Usage limit | How much of your model subscription is used | When the plan's own limit does |
 | Runs at once | Runs of an agent that are in progress | As each run ends |
 | Time limit | How long one run takes | Every run |
@@ -39,7 +39,7 @@ By default, each agent can start 10 runs in any 24 hours ([`rateLimits`]({{< rel
 
 ## Daily attempts
 
-By default, a reconciler tries the same issue, pull request, commit to review or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})), then picks the next one. This only applies to work found by a reconciler. Some runs [give their attempt back]({{< relref "/reference/agent#what-counts-toward-the-limits" >}}).
+By default, a reconciler tries the same issue, pull request, commit to review, broken commit or path at most twice per UTC day ([`dailyAttempts`]({{< relref "/reference/agent#agent" >}})), then picks the next one. This only applies to work found by a reconciler. Some runs [give their attempt back]({{< relref "/reference/agent#what-counts-toward-the-limits" >}}).
 
 ## Usage limit
 

@@ -98,6 +98,15 @@ import "github.com/pdeslaur/hl/schema"
 	checkName?: string & != ""
 }
 
+// #GitHubBranchReconciler polls the default branch of the agent's repos and
+// starts a run when a check failed on its latest commit and no fix PR is open.
+#GitHubBranchReconciler: {
+	// Start of the name of the branches for fixes. The run works on
+	// <branchPrefix>-<commit>, and an open PR from any branch with this prefix
+	// holds back other runs.
+	branchPrefix: *"agent/fix-main" | (string & =~"^agent/[A-Za-z0-9_][A-Za-z0-9_-]*([.][A-Za-z0-9_-]+)*$")
+}
+
 // #Reconciler selects how an agent finds its work.
 #Reconciler: {
 	githubIssues: #GitHubIssuesReconciler
@@ -107,6 +116,8 @@ import "github.com/pdeslaur/hl/schema"
 	githubPRs: #GitHubPRsReconciler
 } | {
 	githubReviews: #GitHubReviewsReconciler
+} | {
+	githubBranch: #GitHubBranchReconciler
 }
 
 // #UsageLimit stops an agent from starting runs once its model subscription is

@@ -5,7 +5,7 @@ aliases:
   - /reference/triggers/
 ---
 
-An agent's `reconciler` setting selects the [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}) that finds its work: GitHub issues, pull requests to fix or review, or repository paths. Look up here the options that choose which ones it works on.
+An agent's `reconciler` setting selects the [reconciler]({{< relref "/reconcilers/how-reconcilers-work" >}}) that finds its work: GitHub issues, pull requests to fix or review, a broken default branch, or repository paths. Look up here the options that choose which ones it works on.
 
 This agent works on open issues labeled `agent`, except those that are also labeled `needs-human`:
 
@@ -36,6 +36,7 @@ Where `hl-agentd` looks for work. The agent starts as soon as there is some and 
 | `githubIssues` | [`#GitHubIssuesReconciler`](#githubissuesreconciler) | None | Work on open issues |
 | `githubPRs` | [`#GitHubPRsReconciler`](#githubprsreconciler) | None | Fix open pull requests |
 | `githubReviews` | [`#GitHubReviewsReconciler`](#githubreviewsreconciler) | None | Review open pull requests |
+| `githubBranch` | [`#GitHubBranchReconciler`](#githubbranchreconciler) | None | Fix a broken default branch |
 | `githubPaths` | [`#GitHubPathsReconciler`](#githubpathsreconciler) | None | Audit folders that changed |
 
 ## `#GitHubIssuesReconciler`
@@ -220,6 +221,36 @@ Each identity needs these permissions in its trust policy:
 | `checksIdentity` | `checks: write`, `pull_requests: read` | Write the check, and read which lines changed to put findings next to them |
 
 **`checksIdentity` tokens must come from the GitHub App `octo-sts`**, as those from `octo-sts.dev` do. With another app, `hl-agentd` ends the check as `neutral` and fails the run before the agent starts, because it couldn't recognize its own checks later.
+
+## `#GitHubBranchReconciler`
+
+Which branches the fixes for a broken default branch come from. The reconciler looks at the default branch of each of the agent's `repos`. [Default branch]({{< relref "/reconcilers/default-branch" >}}) shows a complete agent.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `branchPrefix` | string, `agent/` and a name of letters, digits, `_`, `-` and single dots, which starts with a letter, a digit or `_` | `"agent/fix-main"` | How the names of branches with a fix start. The run works on this prefix, `-` and the first 12 characters of the commit. An open pull request from any branch with this prefix holds back other runs. |
+
+**Give agents that fix different things different prefixes.** With `"agent/fix"`, a pull request from `agent/fix-login` holds back the fix of the default branch too.
+
+### When a default branch is broken
+
+`hl-agentd` starts a run when all of these are true for the latest commit of the default branch:
+
+- Every check suite and check run is completed. A suite without check runs doesn't count, except one of GitHub Actions, whose jobs may not have started.
+- At least one check run ended as `failure` or `timed_out`. Others, such as `cancelled`, aren't failures, and commit statuses aren't read.
+- No pull request into the default branch is open from a branch of the repository itself that starts with `branchPrefix`.
+
+### Permissions for fixes
+
+The trust policy of `stsIdentity` needs these permissions:
+
+| Permission | Used to |
+|---|---|
+| `contents: write` | Read the default branch, clone the repository and push the fix |
+| `pull_requests: write` | Look for an open fix pull request, and open one |
+| `checks: read` | Read the checks of a private repository |
+
+The [`observerIdentity`]({{< relref "/reference/fleet#githubsource" >}}) only reads which commit is the latest, with `contents: read`.
 
 ## `#GitHubPathsReconciler`
 
