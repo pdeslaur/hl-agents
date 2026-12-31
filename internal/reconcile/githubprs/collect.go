@@ -14,22 +14,15 @@ import (
 
 // Finding kinds.
 const (
-	FindingCIFailure     = "ci_failure"
 	FindingMergeConflict = "merge_conflict"
 	FindingReviewThread  = "review_thread"
 	FindingComment       = "comment"
 )
 
-// Bounds on untrusted CI check text before it reaches an agent prompt.
-const (
-	MaxCheckNameBytes    = 256
-	MaxCheckSummaryBytes = 2048
-	MaxCheckOutputBytes  = 8192
-	MaxFindings          = 20
-)
+var failedConclusions = []string{"failure", "timed_out", "cancelled", "action_required"}
 
-// collect returns what's wrong with c, up to MaxFindings. When pending is true, CI checks are still running and
-// the pull request has to wait for the next poll, whatever else is wrong with it.
+// collect returns what's wrong with c, up to reconcile.MaxFindings. When pending is true, CI checks are still running
+// and the pull request has to wait for the next poll, whatever else is wrong with it.
 func (s *Source) collect(ctx context.Context, repo, token string, c *candidate) (findings []reconcile.PRFinding, pending bool, err error) {
 	if s.Filter.IncludeConflicts && c.conflicted {
 		findings = append(findings, reconcile.PRFinding{
@@ -40,23 +33,23 @@ func (s *Source) collect(ctx context.Context, repo, token string, c *candidate) 
 	}
 
 	if s.Filter.IncludeCI {
-		ciFindings, pending, err := s.failedCheckRuns(ctx, repo, c.pr.HeadSHA, token)
+		ciFindings, pending, err := reconcile.FailedChecks(ctx, s.Client, token, repo, c.pr.HeadSHA, failedConclusions)
 		if err != nil || pending {
 			return nil, pending, err
 		}
 		findings = append(findings, ciFindings...)
 	}
 
-	if s.Filter.IncludeReviews && len(findings) < MaxFindings {
-		reviewFindings, err := s.unresolvedReviewThreads(ctx, repo, c.pr.Number, s.Filter.Reviewers, MaxFindings-len(findings), token)
+	if s.Filter.IncludeReviews && len(findings) < reconcile.MaxFindings {
+		reviewFindings, err := s.unresolvedReviewThreads(ctx, repo, c.pr.Number, s.Filter.Reviewers, reconcile.MaxFindings-len(findings), token)
 		if err != nil {
 			return nil, false, err
 		}
 		findings = append(findings, reviewFindings...)
 	}
 
-	if s.Filter.IncludeComments && len(findings) < MaxFindings {
-		commentFindings, err := s.recentComments(ctx, repo, c.pr.Number, c.lastCommit, s.Filter.Reviewers, MaxFindings-len(findings), token)
+	if s.Filter.IncludeComments && len(findings) < reconcile.MaxFindings {
+		commentFindings, err := s.recentComments(ctx, repo, c.pr.Number, c.lastCommit, s.Filter.Reviewers, reconcile.MaxFindings-len(findings), token)
 		if err != nil {
 			return nil, false, err
 		}
@@ -64,60 +57,10 @@ func (s *Source) collect(ctx context.Context, repo, token string, c *candidate) 
 	}
 
 	if !s.Filter.IncludeCI && len(findings) > 0 {
-		_, pending, err := s.failedCheckRuns(ctx, repo, c.pr.HeadSHA, token)
+		_, pending, err := reconcile.FailedChecks(ctx, s.Client, token, repo, c.pr.HeadSHA, failedConclusions)
 		if err != nil || pending {
 			return nil, pending, err
 		}
-	}
-	return findings, false, nil
-}
-
-func (s *Source) failedCheckRuns(ctx context.Context, repo, sha, token string) ([]reconcile.PRFinding, bool, error) {
-	runs, err := s.Client.ListCheckRuns(ctx, token, repo, sha)
-	if err != nil {
-		return nil, false, err
-	}
-
-	for _, cr := range runs {
-		if !strings.EqualFold(cr.Status, "completed") {
-			return nil, true, nil
-		}
-	}
-
-	var findings []reconcile.PRFinding
-	for _, cr := range runs {
-		conclusion := strings.ToLower(cr.Conclusion)
-		switch conclusion {
-		case "failure", "timed_out", "cancelled", "action_required":
-		default:
-			continue
-		}
-		if len(findings) >= MaxFindings {
-			break
-		}
-
-		summaryText := strings.TrimSpace(cr.Title)
-		if s := strings.TrimSpace(cr.Summary); s != "" {
-			if summaryText != "" {
-				summaryText += "\n\n" + s
-			} else {
-				summaryText = s
-			}
-		}
-
-		detailsURL := untrusted.URL(cr.HTMLURL)
-		if detailsURL == "" {
-			detailsURL = untrusted.URL(cr.DetailsURL)
-		}
-
-		findings = append(findings, reconcile.PRFinding{
-			Kind:       FindingCIFailure,
-			Name:       untrusted.Wrap(cr.Name, MaxCheckNameBytes),
-			Conclusion: conclusion,
-			Summary:    untrusted.Wrap(summaryText, MaxCheckSummaryBytes),
-			Output:     untrusted.Wrap(cr.Text, MaxCheckOutputBytes),
-			DetailsURL: detailsURL,
-		})
 	}
 	return findings, false, nil
 }
@@ -158,21 +101,21 @@ func (s *Source) unresolvedReviewThreads(ctx context.Context, repo string, numbe
 		}
 
 		lastText := formatReviewComment(last)
-		summary := untrusted.Wrap(lastText, MaxCheckSummaryBytes)
+		summary := untrusted.Wrap(lastText, reconcile.MaxFindingSummaryBytes)
 		var output string
-		if len(th.Comments) > 1 || len(lastText) > MaxCheckSummaryBytes {
+		if len(th.Comments) > 1 || len(lastText) > reconcile.MaxFindingSummaryBytes {
 			parts := make([]string, 0, len(th.Comments))
 			for _, c := range th.Comments {
 				if s := formatReviewComment(c); s != "" {
 					parts = append(parts, s)
 				}
 			}
-			output = untrusted.Wrap(strings.Join(parts, "\n\n"), MaxCheckOutputBytes)
+			output = untrusted.Wrap(strings.Join(parts, "\n\n"), reconcile.MaxFindingOutputBytes)
 		}
 
 		findings = append(findings, reconcile.PRFinding{
 			Kind:       FindingReviewThread,
-			Name:       untrusted.Wrap(loc, MaxCheckNameBytes),
+			Name:       untrusted.Wrap(loc, reconcile.MaxFindingNameBytes),
 			Summary:    summary,
 			Output:     output,
 			DetailsURL: untrusted.URL(last.HTMLURL),
@@ -239,14 +182,14 @@ func (s *Source) recentComments(ctx context.Context, repo string, number int, si
 			continue
 		}
 		text := c.Author + ": " + body
-		summary := untrusted.Wrap(text, MaxCheckSummaryBytes)
+		summary := untrusted.Wrap(text, reconcile.MaxFindingSummaryBytes)
 		var output string
-		if len(text) > MaxCheckSummaryBytes {
-			output = untrusted.Wrap(text, MaxCheckOutputBytes)
+		if len(text) > reconcile.MaxFindingSummaryBytes {
+			output = untrusted.Wrap(text, reconcile.MaxFindingOutputBytes)
 		}
 		findings = append(findings, reconcile.PRFinding{
 			Kind:       FindingComment,
-			Name:       untrusted.Wrap(c.Author, MaxCheckNameBytes),
+			Name:       untrusted.Wrap(c.Author, reconcile.MaxFindingNameBytes),
 			Summary:    summary,
 			Output:     output,
 			DetailsURL: untrusted.URL(c.HTMLURL),

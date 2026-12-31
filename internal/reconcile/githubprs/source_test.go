@@ -185,7 +185,7 @@ func TestSourceNextFiltersAndForks(t *testing.T) {
 		t.Fatalf("findings = %+v, want 1", findings)
 	}
 	f := findings[0]
-	if f.Kind != FindingCIFailure || f.Conclusion != "failure" {
+	if f.Kind != reconcile.FindingCIFailure || f.Conclusion != "failure" {
 		t.Errorf("finding = %+v", f)
 	}
 	if f.Name != "<untrusted-content>go test</untrusted-content>" {
@@ -287,7 +287,7 @@ func TestSourceNextConflictAndFailedCheck(t *testing.T) {
 	}
 	wantConclusions := []string{"timed_out", "cancelled", "action_required"}
 	for i, want := range wantConclusions {
-		if findings[i+1].Kind != FindingCIFailure || findings[i+1].Conclusion != want {
+		if findings[i+1].Kind != reconcile.FindingCIFailure || findings[i+1].Conclusion != want {
 			t.Errorf("findings[%d] = %+v, want ci_failure/%s", i+1, findings[i+1], want)
 		}
 	}
@@ -336,7 +336,7 @@ func TestSourceNextAndPromptRender(t *testing.T) {
 	failing.MergeableState = "unstable"
 	failing.CheckRuns = []githubtest.CheckRun{{
 		Name: "test", Status: "completed", Conclusion: "failure",
-		Title: "TestFoo failed", Text: strings.Repeat("x", MaxCheckOutputBytes+500),
+		Title: "TestFoo failed", Text: strings.Repeat("x", reconcile.MaxFindingOutputBytes+500),
 	}}
 	gh.AddIssue(failing)
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -385,7 +385,7 @@ func TestSourceNextAndPromptRender(t *testing.T) {
 	if !ok || pw.PR != item.PR || len(pw.Findings) != 1 {
 		t.Fatalf("item.Data = %#v", item.Data)
 	}
-	if len(item.Findings[0].Output) > MaxCheckOutputBytes+len("<untrusted-content></untrusted-content>") {
+	if len(item.Findings[0].Output) > reconcile.MaxFindingOutputBytes+len("<untrusted-content></untrusted-content>") {
 		t.Errorf("Output not bounded: len = %d", len(item.Findings[0].Output))
 	}
 
@@ -655,7 +655,7 @@ func TestSourceNextReviewThreadsErrors(t *testing.T) {
 func TestSourceNextReviewThreadsMaxFindings(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "tok")
 	reviewed := conflictedPR(80)
-	for i := range MaxFindings + 5 {
+	for i := range reconcile.MaxFindings + 5 {
 		reviewed.ReviewThreads = append(reviewed.ReviewThreads, githubtest.ReviewThread{
 			Path: "file.go", Line: i + 1,
 			Comments: []githubtest.ReviewComment{{
@@ -680,8 +680,8 @@ func TestSourceNextReviewThreadsMaxFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Next() error = %v", err)
 	}
-	if len(findings) != MaxFindings {
-		t.Fatalf("len(findings) = %d, want %d", len(findings), MaxFindings)
+	if len(findings) != reconcile.MaxFindings {
+		t.Fatalf("len(findings) = %d, want %d", len(findings), reconcile.MaxFindings)
 	}
 	if findings[0].Kind != FindingMergeConflict {
 		t.Errorf("findings[0].Kind = %q, want %q", findings[0].Kind, FindingMergeConflict)
@@ -778,7 +778,7 @@ func TestSourceNextComments(t *testing.T) {
 		{
 			name: "long comment populates bounded Summary and Output",
 			comments: []githubtest.Comment{
-				{Author: "alice", AuthorType: "User", AuthorAssociation: "COLLABORATOR", CreatedAt: lastPush.Add(5 * time.Minute), Body: strings.Repeat("a", MaxCheckSummaryBytes+100)},
+				{Author: "alice", AuthorType: "User", AuthorAssociation: "COLLABORATOR", CreatedAt: lastPush.Add(5 * time.Minute), Body: strings.Repeat("a", reconcile.MaxFindingSummaryBytes+100)},
 			},
 			wantCount: 1,
 			check: func(t *testing.T, findings []reconcile.PRFinding) {
@@ -870,7 +870,7 @@ func TestSourceNextIncludeCommentsFalse(t *testing.T) {
 func TestSourceNextCommentsMaxFindings(t *testing.T) {
 	gh := githubtest.New(t, "o/r", "tok")
 	gh.AddIssue(conflictedPR(92))
-	for range MaxFindings + 5 {
+	for range reconcile.MaxFindings + 5 {
 		gh.AddComment(92, githubtest.Comment{
 			Author: "alice", AuthorType: "User", AuthorAssociation: "OWNER",
 			CreatedAt: lastPush.Add(5 * time.Minute), Body: "Comment body",
@@ -891,8 +891,8 @@ func TestSourceNextCommentsMaxFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Next() error = %v", err)
 	}
-	if len(findings) != MaxFindings {
-		t.Fatalf("len(findings) = %d, want %d", len(findings), MaxFindings)
+	if len(findings) != reconcile.MaxFindings {
+		t.Fatalf("len(findings) = %d, want %d", len(findings), reconcile.MaxFindings)
 	}
 	if findings[0].Kind != FindingMergeConflict {
 		t.Errorf("findings[0].Kind = %q, want %q", findings[0].Kind, FindingMergeConflict)
