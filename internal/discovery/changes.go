@@ -18,8 +18,8 @@ const EventPriority = 1
 
 const maxWaitingChanges = 1024
 
-// Change names what may have changed in Repo: the item with Number, the open pull requests whose latest commit is
-// Commit, or the whole repository when Branch is its default branch. Set only one of these.
+// Change names what may have changed in Repo: the item with Number, the open pull requests and default branch whose
+// latest commit is Commit, or the whole repository when Branch is its default branch. Set only one of these.
 type Change struct {
 	Repo   string
 	Number int
@@ -104,7 +104,9 @@ func (c Change) wantedBy(kinds reconcile.ItemKinds) bool {
 	switch {
 	case c.Branch != "":
 		return true
-	case c.PullRequest, c.Commit != "":
+	case c.Commit != "":
+		return kinds.PullRequests || kinds.DefaultBranch
+	case c.PullRequest:
 		return kinds.PullRequests
 	default:
 		return kinds.Issues
@@ -143,14 +145,12 @@ func (p *Poller) routeChange(ctx context.Context, c Change) error {
 		return p.routePush(ctx, token, c)
 	}
 	items, err := p.readChange(ctx, token, c)
+	p.discardRefused(token, err)
 	if errors.Is(err, github.ErrNotFound) {
-		return nil
+		err = nil
 	}
-	if err != nil {
-		p.discardRefused(token, err)
-		return err
-	}
-	return p.router.routeChanged(ctx, c.Repo, items)
+	// Also after an error: a commit's pull requests and branch are read separately.
+	return errors.Join(err, p.router.routeChanged(ctx, c.Repo, items))
 }
 
 // routePush polls the repository of c when its default branch is the one that c names.
@@ -167,11 +167,17 @@ func (p *Poller) routePush(ctx context.Context, token string, c Change) error {
 	return p.pollRepo(ctx, w)
 }
 
-// readChange returns the open items that c names.
+// readChange returns the open items and the default branch that c names. After an error, it returns what it could read.
 func (p *Poller) readChange(ctx context.Context, token string, c Change) (items reconcile.Items, err error) {
 	if c.Commit != "" {
-		prs, err := p.client.ListAllOpenPullRequests(ctx, token, c.Repo)
-		items.PullRequests = slices.DeleteFunc(prs, func(pr github.PullRequest) bool { return pr.Head.SHA != c.Commit })
+		w, _ := p.router.watch(c.Repo)
+		// Without Head, or a check would queue audits.
+		w.kinds = reconcile.ItemKinds{PullRequests: w.kinds.PullRequests, DefaultBranch: w.kinds.DefaultBranch}
+		items, err := p.read(ctx, token, w)
+		items.PullRequests = slices.DeleteFunc(items.PullRequests, func(pr github.PullRequest) bool { return pr.Head.SHA != c.Commit })
+		if items.DefaultBranch != nil && items.DefaultBranch.Commit != c.Commit {
+			items.DefaultBranch = nil
+		}
 		return items, err
 	}
 	if c.PullRequest {
