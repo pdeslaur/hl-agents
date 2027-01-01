@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/pdeslaur/hl-agents/compare/v0.9.0...v0.9.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **githubauth:** pick hl-agentd's own SPIRE identity by name ([#538](https://github.com/pdeslaur/hl-agents/issues/538)) ([d5706c3](https://github.com/pdeslaur/hl-agents/commit/d5706c3fa03b0ef314b50774238ef05b8edf2771)), refs [#536](https://github.com/pdeslaur/hl-agents/issues/536)
+
 ## [0.9.0](https://github.com/pdeslaur/hl-agents/compare/v0.8.0...v0.9.0) (2026-12-31)
 
 
