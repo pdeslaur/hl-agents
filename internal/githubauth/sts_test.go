@@ -2,15 +2,20 @@ package githubauth
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
 	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
-	"github.com/spiffe/spire-api-sdk/proto/spire/api/types"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -128,132 +133,204 @@ func TestSPIREMinterErrors(t *testing.T) {
 	})
 }
 
-// stsMinter returns a minter with the host's identity, and a function that returns the JWT-SVID octo-sts got.
-func stsMinter(agents *AgentSVIDs, hostJWT string) (*SPIREMinter, func() string) {
+const (
+	hostPath = "/host/srv01/agents"
+	hostID   = "spiffe://lab.example.com" + hostPath
+	claudeID = "spiffe://lab.example.com/agent/claude"
+	codexID  = "spiffe://lab.example.com/agent/codex"
+)
+
+func testJWT(id, audience string) string {
+	enc := base64.RawURLEncoding.EncodeToString
+	return enc([]byte(`{"alg":"ES256","kid":"test","typ":"JWT"}`)) + "." +
+		enc(fmt.Appendf(nil, `{"sub":%q,"aud":[%q],"exp":%d}`, id, audience, time.Now().Add(5*time.Minute).Unix())) + "." +
+		enc([]byte("not a real signature"))
+}
+
+// fakeWorkloadAPI has an entry for each of ids. As SPIRE does, it returns the JWT-SVID that a request names, or all of
+// them in order, and refuses a request that matches none.
+type fakeWorkloadAPI struct {
+	workload.UnimplementedSpiffeWorkloadAPIServer
+	ids []string
+	// answer replaces the answer to requests that name an ID.
+	answer func() (*workload.JWTSVIDResponse, error)
+}
+
+func (f *fakeWorkloadAPI) FetchJWTSVID(_ context.Context, req *workload.JWTSVIDRequest) (*workload.JWTSVIDResponse, error) {
+	if req.GetSpiffeId() != "" && f.answer != nil {
+		return f.answer()
+	}
+	resp := &workload.JWTSVIDResponse{}
+	for _, id := range f.ids {
+		if req.GetSpiffeId() == "" || req.GetSpiffeId() == id {
+			resp.Svids = append(resp.Svids, &workload.JWTSVID{SpiffeId: id, Svid: testJWT(id, req.GetAudience()[0])})
+		}
+	}
+	if len(resp.Svids) == 0 {
+		return nil, status.Error(codes.PermissionDenied, "no identity issued")
+	}
+	return resp, nil
+}
+
+// serve returns the address of f on a Unix socket.
+func (f *fakeWorkloadAPI) serve(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "api.sock")
+	lis, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	workload.RegisterSpiffeWorkloadAPIServer(srv, f)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	return "unix://" + path
+}
+
+// stsMinter returns a minter that uses spire, and a function that returns the JWT-SVID octo-sts got.
+func stsMinter(t *testing.T, spire *fakeWorkloadAPI) (*SPIREMinter, func() string) {
+	t.Helper()
 	var sent string
 	return &SPIREMinter{
+		Socket: spire.serve(t),
+		IDPath: hostPath,
 		STSURL: "https://octo-sts.example",
 		HTTPClient: &http.Client{Transport: githubtest.Transport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			sent = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			_, _ = io.WriteString(w, `{"token":"ghs_test_token"}`)
 		}))},
-		AgentSVIDs: agents,
-		FetchJWT:   func(context.Context, string) (string, error) { return hostJWT, nil },
 	}, func() string { return sent }
 }
 
+func checkSent(t *testing.T, sent, want string) {
+	t.Helper()
+	svid, err := jwtsvid.ParseInsecure(sent, []string{DefaultAudience})
+	if err != nil {
+		t.Fatalf("octo-sts got an invalid JWT-SVID: %v", err)
+	}
+	if got := svid.ID.String(); got != want {
+		t.Errorf("octo-sts got the JWT-SVID of %s, want %s", got, want)
+	}
+}
+
+func checkRefused(t *testing.T, token string, err error, sent string, want ...string) {
+	t.Helper()
+	if token != "" || err == nil {
+		t.Fatalf("Token() = %q, %v, want no token and an error", token, err)
+	}
+	for _, w := range want {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("Token() error = %q, want it to contain %q", err, w)
+		}
+	}
+	if sent != "" {
+		t.Errorf("octo-sts got the JWT-SVID %q, want no request", sent)
+	}
+}
+
 func TestSPIREMinterAgentIdentities(t *testing.T) {
-	host := testSVID("spiffe://lab.example.com/host/srv01/agents", DefaultAudience).Token
-	claude := testSVID("spiffe://lab.example.com/agent/claude", DefaultAudience)
 	for _, tc := range []struct {
-		name, agent, want string
+		name, agent string
+		off         bool
+		want        string
 	}{
-		{name: "agent", agent: "claude", want: claude.Token},
-		{name: "host-only identity", want: host},
+		{name: "agent", agent: "claude", want: claudeID},
+		{name: "another agent", agent: "codex", want: codexID},
+		{name: "host-only identity", want: hostID},
+		{name: "option off", agent: "claude", off: true, want: hostID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			spire := &fakeSPIRE{svids: []*types.JWTSVID{claude}}
-			minter, sent := stsMinter(spire.serve(t), host)
+			minter, sent := stsMinter(t, &fakeWorkloadAPI{ids: []string{codexID, claudeID, hostID}})
+			minter.AgentIdentities = !tc.off
 			if _, err := minter.Token(t.Context(), TokenRequest{Agent: tc.agent, Repo: "example/app", Identity: "agents"}); err != nil {
 				t.Fatalf("Token() error = %v", err)
 			}
-			if got := sent(); got != tc.want {
-				t.Errorf("octo-sts got the JWT-SVID %q, want %q", got, tc.want)
-			}
+			checkSent(t, sent(), tc.want)
 		})
 	}
 }
 
 func TestSPIREMinterNeverFallsBack(t *testing.T) {
-	host := testSVID("spiffe://lab.example.com/host/srv01/agents", DefaultAudience)
+	answer := func(tokens ...string) func() (*workload.JWTSVIDResponse, error) {
+		resp := &workload.JWTSVIDResponse{}
+		for _, token := range tokens {
+			// SPIRE's label is right: only the token's own subject counts.
+			resp.Svids = append(resp.Svids, &workload.JWTSVID{SpiffeId: claudeID, Svid: token})
+		}
+		return func() (*workload.JWTSVIDResponse, error) { return resp, nil }
+	}
+	fail := func(code codes.Code, msg string) func() (*workload.JWTSVIDResponse, error) {
+		return func() (*workload.JWTSVIDResponse, error) { return nil, status.Error(code, msg) }
+	}
 	for _, tc := range []struct {
-		name    string
-		spire   *fakeSPIRE
-		hostJWT string
-		want    string
+		name   string
+		answer func() (*workload.JWTSVIDResponse, error)
+		want   []string
 	}{
-		{name: "refused", spire: &fakeSPIRE{err: status.Error(codes.PermissionDenied, "no identity issued")}, hostJWT: host.Token, want: "no identity issued"},
-		{name: "host's SVID", spire: &fakeSPIRE{svids: []*types.JWTSVID{host}}, hostJWT: host.Token, want: "/host/srv01/agents"},
-		{name: "no trust domain", spire: &fakeSPIRE{}, hostJWT: "not a JWT", want: "trust domain"},
+		{name: "no entry", want: []string{claudeID, fmt.Sprintf("systemd:id:user@%d.service", os.Getuid()), "no identity issued"}},
+		{name: "host's SVID", answer: answer(testJWT(hostID, DefaultAudience)), want: []string{hostID, claudeID}},
+		{name: "another agent's SVID", answer: answer(testJWT(codexID, DefaultAudience)), want: []string{codexID, claudeID}},
+		{name: "another trust domain", answer: answer(testJWT("spiffe://other.example.com/agent/claude", DefaultAudience)), want: []string{"spiffe://other.example.com/agent/claude", claudeID}},
+		{name: "another audience", answer: answer(testJWT(claudeID, "other")), want: []string{claudeID, "audience"}},
+		{name: "invalid token", answer: answer("not a JWT"), want: []string{claudeID}},
+		{name: "no SVIDs", answer: answer(), want: []string{claudeID}},
+		{name: "SPIRE agent down", answer: fail(codes.Unavailable, "attestation failed"), want: []string{claudeID, "SPIRE agent's log", "attestation failed"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			minter, sent := stsMinter(tc.spire.serve(t), tc.hostJWT)
+			minter, sent := stsMinter(t, &fakeWorkloadAPI{ids: []string{hostID, codexID}, answer: tc.answer})
+			minter.AgentIdentities = true
 			token, err := minter.Token(t.Context(), TokenRequest{Agent: "claude", Repo: "example/app", Identity: "agents"})
-			if token != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("Token() = %q, %v, want no token and an error with %q", token, err, tc.want)
-			}
-			if got := sent(); got != "" {
-				t.Errorf("octo-sts got the JWT-SVID %q, want no request", got)
-			}
+			checkRefused(t, token, err, sent(), tc.want...)
 		})
 	}
 }
 
-// fakeWorkloadAPI answers every request with the JWT-SVIDs of ids, in order, or refuses it when there are none, as SPIRE does.
-type fakeWorkloadAPI struct {
-	workload.UnimplementedSpiffeWorkloadAPIServer
-	ids []string
+func TestSPIREMinterUnknownTrustDomain(t *testing.T) {
+	minter, sent := stsMinter(t, &fakeWorkloadAPI{ids: []string{claudeID}})
+	minter.AgentIdentities = true
+	minter.FetchJWT = func(context.Context, string) (string, error) { return "not a JWT", nil }
+	token, err := minter.Token(t.Context(), TokenRequest{Agent: "claude", Repo: "example/app", Identity: "agents"})
+	checkRefused(t, token, err, sent(), "trust domain")
 }
 
-func (f *fakeWorkloadAPI) FetchJWTSVID(_ context.Context, req *workload.JWTSVIDRequest) (*workload.JWTSVIDResponse, error) {
-	if len(f.ids) == 0 {
-		return nil, status.Error(codes.PermissionDenied, "no identity issued")
+func TestSPIREMinterBadAgentName(t *testing.T) {
+	for _, agent := range []string{"..", "claude/other", "my agent"} {
+		t.Run(agent, func(t *testing.T) {
+			minter, sent := stsMinter(t, &fakeWorkloadAPI{ids: []string{hostID}})
+			minter.AgentIdentities = true
+			token, err := minter.Token(t.Context(), TokenRequest{Agent: agent, Repo: "example/app", Identity: "agents"})
+			checkRefused(t, token, err, sent(), fmt.Sprintf("agent %q", agent))
+		})
 	}
-	resp := &workload.JWTSVIDResponse{}
-	for _, id := range f.ids {
-		resp.Svids = append(resp.Svids, &workload.JWTSVID{SpiffeId: id, Svid: testSVID(id, req.GetAudience()[0]).Token})
-	}
-	return resp, nil
 }
 
 func TestSPIREMinterOwnIdentity(t *testing.T) {
-	const (
-		path   = "/host/srv01/agents"
-		own    = "spiffe://lab.example.com" + path
-		claude = "spiffe://lab.example.com/agent/claude"
-		codex  = "spiffe://lab.example.com/agent/codex"
-	)
 	for _, tc := range []struct {
 		name    string
 		path    string
 		ids     []string
 		wantErr string
 	}{
-		{name: "only", path: path, ids: []string{own}},
-		{name: "first", path: path, ids: []string{own, claude, codex}},
-		{name: "last", path: path, ids: []string{claude, codex, own}},
-		{name: "missing", path: path, ids: []string{claude, "spiffe://lab.example.com/host/srv02/agents"}, wantErr: own},
-		{name: "no identities", path: path, wantErr: "spiffe://<trust domain>" + path},
-		{name: "path not set", ids: []string{own}, wantErr: "SPIFFE ID path"},
+		{name: "only", path: hostPath, ids: []string{hostID}},
+		{name: "first", path: hostPath, ids: []string{hostID, claudeID, codexID}},
+		{name: "last", path: hostPath, ids: []string{claudeID, codexID, hostID}},
+		{name: "missing", path: hostPath, ids: []string{claudeID, "spiffe://lab.example.com/host/srv02/agents"}, wantErr: hostID},
+		{name: "no identities", path: hostPath, wantErr: "spiffe://<trust domain>" + hostPath},
+		{name: "path not set", ids: []string{hostID}, wantErr: "SPIFFE ID path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			minter, sent := stsMinter(nil, "")
-			minter.FetchJWT = nil
+			minter, sent := stsMinter(t, &fakeWorkloadAPI{ids: tc.ids})
 			minter.IDPath = tc.path
-			minter.Socket = serveSocket(t, func(srv *grpc.Server) {
-				workload.RegisterSpiffeWorkloadAPIServer(srv, &fakeWorkloadAPI{ids: tc.ids})
-			})
 
-			_, err := minter.Token(t.Context(), TokenRequest{Repo: "example/app", Identity: "agents"})
+			token, err := minter.Token(t.Context(), TokenRequest{Repo: "example/app", Identity: "agents"})
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("Token() error = %v, want it to contain %q", err, tc.wantErr)
-				}
-				if got := sent(); got != "" {
-					t.Errorf("octo-sts got the JWT-SVID %q, want no request", got)
-				}
+				checkRefused(t, token, err, sent(), tc.wantErr)
 				return
 			}
 			if err != nil {
 				t.Fatalf("Token() error = %v", err)
 			}
-			svid, err := jwtsvid.ParseInsecure(sent(), []string{DefaultAudience})
-			if err != nil {
-				t.Fatalf("octo-sts got an invalid JWT-SVID: %v", err)
-			}
-			if got := svid.ID.String(); got != own {
-				t.Errorf("octo-sts got the JWT-SVID of %s, want %s", got, own)
-			}
+			checkSent(t, sent(), hostID)
 		})
 	}
 }

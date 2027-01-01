@@ -58,7 +58,7 @@ The settings for a host. All of them are optional, except that `sources` is requ
 | `tailscale` | bool | `true` | Serve Rex on your tailnet |
 | `tailscaleHostname` | string | `"<host>-agents"` | The name of the Rex server's device on your tailnet. It has no effect when `tailscale` is `false`. |
 | `spiffe` | bool | `false` | Register `user` as a SPIRE workload, and let `hl-agentd` use the host's SPIRE agent. [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) needs it. |
-| `agentIdentities` | bool | `false` | Mint each agent's `stsIdentity` token with [the agent's own SPIFFE identity](#agent-identities). It lets a compromised `hl-agentd` act as almost every SPIRE workload on the host. |
+| `agentIdentities` | bool | `false` | Mint each agent's `stsIdentity` token with [the agent's own SPIFFE identity](#agent-identities). Any process of `user` can then get the identity of every agent on the host. |
 | `rex` | [artifact](#artifacts) | A pinned amd64 release | The Rex release to install as `/usr/local/bin/rex` |
 | `sources` | [`#Sources`](#sources) | None | The settings of each source of work, shared by all agents. An agent with a `reconciler` needs [`github.observerIdentity`](#githubsource). |
 | `events` | [`#Events`](#events) | None | Accept [events]({{< relref "/reference/http-api#post-events" >}}) from a relay. Off when it's not set. |
@@ -74,11 +74,11 @@ The settings for a host. All of them are optional, except that `sources` is requ
 
 With `agentIdentities: true`, each agent on the host gets the SPIFFE ID `spiffe://<trust domain>/agent/<name>`, and `hl-agentd` uses it to mint the agent's [`stsIdentity`]({{< relref "/reference/agent#agent" >}}) token. A trust policy can then trust one agent. Without the option, every policy has to trust the fleet's `user`. To turn it on for a running fleet, see [Give each agent its own identity]({{< relref "/guides/configure-agents/give-each-agent-its-own-identity" >}}).
 
-**A compromised `hl-agentd` can act as every SPIRE workload on its host,** except admin and downstream ones. So can any other process of `user`. Only use the option on a host without sensitive services, and never on the SPIRE server's host.
+**Any process of `user` can get the identity of every agent on the host.** That includes a compromised `hl-agentd` and code that escapes a microVM. They can't get the identities of the host's other services. See [Security limits]({{< relref "/reference/security-limits#files-runs-and-host" >}}).
 
 **It turns on `spiffe`.** `hl check` fails if you also set `spiffe: false`.
 
-**It needs SPIRE 1.15.2 or later.** `hl check` refuses an older `identity.version`, and agents whose [name can't be in a SPIFFE ID]({{< relref "/reference/agent#names-in-spiffe-ids" >}}).
+**Agents need a name that's valid in a SPIFFE ID.** `hl check` refuses [other names]({{< relref "/reference/agent#names-in-spiffe-ids" >}}).
 
 **`hl-agentd` never falls back to the host's identity.** If it can't get the agent's, [minting fails]({{< relref "/guides/configure-agents/let-an-agent-push#if-minting-fails" >}}). Apply the SPIRE server's service, which registers the identities, before an agent's first run with the option on.
 

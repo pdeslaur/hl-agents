@@ -292,7 +292,7 @@ func TestRenderSPIFFE(t *testing.T) {
 }
 
 func TestRenderAgentIdentities(t *testing.T) {
-	const adminSocket = "Environment=SPIRE_ADMIN_SOCKET=unix:///run/spire/admin/api.sock\n"
+	const setting = "Environment=AGENT_IDENTITIES=true\n"
 	render := func(on bool) (modules.Needs, map[string]string) {
 		var bnd bundle.Bundle
 		f := &Fleet{User: "agents", UID: 3000, Home: "/var/lib/hl-agents", SPIFFE: true, AgentIdentities: on}
@@ -309,22 +309,23 @@ func TestRenderAgentIdentities(t *testing.T) {
 		return f.Needs(), files
 	}
 
+	wantNeeds := modules.Needs{SPIFFE: true}
 	offNeeds, off := render(false)
-	if want := (modules.Needs{SPIFFE: true}); !reflect.DeepEqual(offNeeds, want) {
-		t.Errorf("Needs() with the option off = %+v, want %+v", offNeeds, want)
+	if !reflect.DeepEqual(offNeeds, wantNeeds) {
+		t.Errorf("Needs() with the option off = %+v, want %+v", offNeeds, wantNeeds)
 	}
 	onNeeds, on := render(true)
-	if want := (modules.Needs{SPIFFE: true, SPIFFEDelegates: []modules.SPIFFEDelegate{{Workload: "agents", GID: 3000}}}); !reflect.DeepEqual(onNeeds, want) {
-		t.Errorf("Needs() with the option on = %+v, want %+v", onNeeds, want)
+	if !reflect.DeepEqual(onNeeds, wantNeeds) {
+		t.Errorf("Needs() with the option on = %+v, want %+v", onNeeds, wantNeeds)
 	}
 
 	const unit = "/var/lib/hl-agents/.config/systemd/user/hl-agentd.service"
-	if !strings.Contains(on[unit], adminSocket) {
-		t.Errorf("hl-agentd.service with the option on has no %q:\n%s", adminSocket, on[unit])
+	if !strings.Contains(on[unit], setting) {
+		t.Errorf("hl-agentd.service with the option on has no %q:\n%s", setting, on[unit])
 	}
-	on[unit] = strings.Replace(on[unit], adminSocket, "", 1)
+	on[unit] = strings.Replace(on[unit], setting, "", 1)
 	if !reflect.DeepEqual(on, off) {
-		t.Errorf("the option changed more than the admin socket: got %v, want %v", on, off)
+		t.Errorf("the option changed more than the setting: got %v, want %v", on, off)
 	}
 }
 
@@ -339,8 +340,9 @@ func TestAgentIdentitiesCUESchema(t *testing.T) {
 	}{
 		"default":         {options: ``, exports: ``},
 		"off":             {options: `spiffe: true`, exports: `{` + host + `}`},
-		"on":              {options: `spiffe: true, agentIdentities: true`, exports: `{` + host + `,"delegated":{"agent":{"claude":{},"codex":{}}}}`},
-		"turns spiffe on": {options: `agentIdentities: true`, exports: `{` + host + `,"delegated":{"agent":{"claude":{},"codex":{}}}}`},
+		"on":              {options: `spiffe: true, agentIdentities: true`, exports: `{` + host + `,"identities":{"agent":{"claude":"user@3000.service","codex":"user@3000.service"}}}`},
+		"another uid":     {options: `uid: 3001, agentIdentities: true`, exports: `{"workloads":{"agents":"user@3001.service"},"identities":{"agent":{"claude":"user@3001.service","codex":"user@3001.service"}}}`},
+		"turns spiffe on": {options: `agentIdentities: true`, exports: `{` + host + `,"identities":{"agent":{"claude":"user@3000.service","codex":"user@3000.service"}}}`},
 		"without spiffe":  {options: `spiffe: false, agentIdentities: true`, wantErr: "spiffe: "},
 	} {
 		t.Run(name, func(t *testing.T) {
