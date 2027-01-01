@@ -40,16 +40,24 @@ func (f *fakeSPIRE) FetchJWTSVIDs(_ context.Context, req *delegatedidentityv1.Fe
 // serve returns a client of f on a Unix socket.
 func (f *fakeSPIRE) serve(t *testing.T) *AgentSVIDs {
 	t.Helper()
+	return &AgentSVIDs{Socket: serveSocket(t, func(srv *grpc.Server) {
+		delegatedidentityv1.RegisterDelegatedIdentityServer(srv, f)
+	})}
+}
+
+// serveSocket serves what register adds on a Unix socket, and returns its address.
+func serveSocket(t *testing.T, register func(*grpc.Server)) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "api.sock")
 	lis, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := grpc.NewServer()
-	delegatedidentityv1.RegisterDelegatedIdentityServer(srv, f)
+	register(srv)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
-	return &AgentSVIDs{Socket: "unix://" + path}
+	return "unix://" + path
 }
 
 func testSVID(id, audience string) *types.JWTSVID {

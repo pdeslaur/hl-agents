@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 )
@@ -43,7 +44,9 @@ type Minter interface {
 
 // SPIREMinter exchanges a JWT-SVID from the host's SPIRE agent for a GitHub token at octo-sts.
 type SPIREMinter struct {
-	Socket     string
+	Socket string
+	// IDPath is the path of the host's own SPIFFE ID, /host/<host>/<user>. The minter uses no other identity from Socket.
+	IDPath     string
 	STSURL     string
 	Audience   string
 	HTTPClient *http.Client
@@ -101,6 +104,9 @@ func (m *SPIREMinter) fetchJWT(ctx context.Context, audience string) (string, er
 	if m.FetchJWT != nil {
 		return m.FetchJWT(ctx, audience)
 	}
+	if m.IDPath == "" {
+		return "", errors.New("hl-agentd's own SPIFFE ID path is required")
+	}
 	sock := m.Socket
 	if sock == "" {
 		sock = DefaultSPIFFESocket
@@ -108,13 +114,23 @@ func (m *SPIREMinter) fetchJWT(ctx context.Context, audience string) (string, er
 	if !strings.HasPrefix(sock, "unix://") {
 		sock = "unix://" + sock
 	}
-	svid, err := workloadapi.FetchJWTSVID(ctx, jwtsvid.Params{
+	svids, err := workloadapi.FetchJWTSVIDs(ctx, jwtsvid.Params{
 		Audience: audience,
 	}, workloadapi.WithAddr(sock))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("get the JWT-SVID of spiffe://<trust domain>%s: %w", m.IDPath, err)
 	}
-	return svid.Marshal(), nil
+	// All identities from one SPIRE agent are in its own trust domain.
+	want, err := spiffeid.FromPath(svids[0].ID.TrustDomain(), m.IDPath)
+	if err != nil {
+		return "", fmt.Errorf("hl-agentd's own SPIFFE ID path %q: %w", m.IDPath, err)
+	}
+	for _, svid := range svids {
+		if svid.ID == want {
+			return svid.Marshal(), nil
+		}
+	}
+	return "", fmt.Errorf("SPIRE returned no JWT-SVID of %s: check that this host has an entry for it", want)
 }
 
 func (m *SPIREMinter) exchange(ctx context.Context, idToken, owner, identity string) (string, error) {

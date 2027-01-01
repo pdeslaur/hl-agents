@@ -41,6 +41,7 @@ type envConfig struct {
 	APISock      string `env:"API_SOCK,default=/tmp/hl-agentd.sock"`
 	EventsSock   string `env:"EVENTS_SOCK"`
 	SPIFFESocket string `env:"SPIFFE_ENDPOINT_SOCKET"`
+	SPIFFEIDPath string `env:"SPIFFE_ID_PATH"`
 	AdminSocket  string `env:"SPIRE_ADMIN_SOCKET"`
 	OctoSTSURL   string `env:"OCTO_STS_URL,default=https://octo-sts.dev"`
 }
@@ -100,6 +101,7 @@ func main() {
 	if env.SPIFFESocket != "" {
 		minter := &githubauth.SPIREMinter{
 			Socket: env.SPIFFESocket,
+			IDPath: env.SPIFFEIDPath,
 			STSURL: env.OctoSTSURL,
 		}
 		if env.AdminSocket != "" {
