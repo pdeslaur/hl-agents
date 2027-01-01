@@ -311,15 +311,13 @@ import "github.com/pdeslaur/hl/schema"
 	}
 	// When true, hl-agentd mints each agent's stsIdentity token with the agent's
 	// own identity, spiffe://<trustDomain>/agent/<name>, instead of the fleet
-	// user's. It turns on spiffe and needs SPIRE 1.15.2 or later. WARNING: a
-	// compromised hl-agentd, or any process of the fleet user, can then act as
-	// every SPIRE workload on the host, except admin and downstream ones. Use it
-	// only on a host without sensitive services.
+	// user's. It turns on spiffe. WARNING: any process of the fleet user can then
+	// get the identity of every agent on the host.
 	agentIdentities: *false | bool
 	if agentIdentities {
 		spiffe: true
 		let fleet = agents
-		#exports: spiffe: delegated: agent: {for name, _ in fleet {(name): {}}}
+		#exports: spiffe: identities: agent: {for name, _ in fleet {(name): "user@\(uid).service"}}
 	}
 
 	// Rex release binary installed to /usr/local/bin/rex.

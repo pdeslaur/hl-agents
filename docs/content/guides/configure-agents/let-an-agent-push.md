@@ -136,7 +136,7 @@ The run fails before the microVM starts, and [pauses the agent]({{< relref "/lea
 | Error | What to check |
 |---|---|
 | `SPIRE GitHub auth is not configured` | `spiffe` isn't `true` on the fleet. `hl check` doesn't report this. |
-| `fetch SPIRE JWT-SVID` | The host's SPIRE agent isn't running, or doesn't know the fleet user. With [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), it may not know the agent: apply the SPIRE server's service, then the host. |
+| `fetch SPIRE JWT-SVID` | The host's SPIRE agent isn't running, or doesn't know the fleet user. With [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), it may not know the agent: the error names the identity and selector of the missing entry. Apply the SPIRE server's service. For an agent applied on its own, also check that its [`uid`]({{< relref "/reference/agent#deploy-an-agent-on-its-own" >}}) is the fleet's. |
 | `octo-sts exchange` | The policy's name, `issuer`, `subject` or `repositories`, or the app's access |
 
 With a `reconciler`, a failure while looking for work doesn't start a run; see [Sweep now]({{< relref "/reconcilers/how-reconcilers-work#sweep-now" >}}) for how `hl-agentctl reconcile` reports repository errors.

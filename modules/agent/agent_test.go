@@ -150,7 +150,7 @@ func TestSchemaExportsIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(raw), `{"delegated":{"agent":{"worker":{}}}}`; got != want {
+	if got, want := string(raw), `{"identities":{"agent":{"worker":"user@3000.service"}}}`; got != want {
 		t.Errorf("#exports.spiffe = %s, want %s", got, want)
 	}
 }

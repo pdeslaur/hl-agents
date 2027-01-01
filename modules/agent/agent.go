@@ -28,6 +28,7 @@ type Agent struct {
 	Name string `json:"name"`
 	Host string `json:"host"`
 	User string `json:"user"`
+	UID  int    `json:"uid"`
 	Home string `json:"home"`
 }
 

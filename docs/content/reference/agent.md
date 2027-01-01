@@ -193,9 +193,12 @@ It takes every field of `#Agent`, and these:
 |---|---|---|---|
 | `host` | string | *required* | The host to run on, which needs a [fleet]({{< relref "/reference/fleet" >}}) |
 | `user` | string | `"agents"` | The fleet's `user`. The two must match. |
+| `uid` | int, 1000 or more | `3000` | The fleet's `uid`. The two must match, because the user with this ID can get the agent's SPIFFE identity. |
 | `home` | string, an absolute path | `"/var/lib/hl-agents"` | The fleet's `home`. The two must match. |
 
-**SPIRE always gets an entry for it.** The agent can't see the fleet's [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), so in a lab with an `identity`, the SPIRE server registers `spiffe://<trust domain>/agent/<name>` even when the option is off. Nothing uses the entry until the option is on. `hl agent apply` doesn't apply the SPIRE server, so apply its service too before the agent's first run with the option on.
+**SPIRE always gets an entry for it.** The agent can't see the fleet's [`agentIdentities`]({{< relref "/reference/fleet#agent-identities" >}}), so in a lab with an `identity`, the SPIRE server registers `spiffe://<trust domain>/agent/<name>` even when the option is off. `hl-agentd` doesn't use the entry until the option is on, but any process of the fleet's user can get the identity. `hl agent apply` doesn't apply the SPIRE server, so apply its service too before the agent's first run with the option on.
+
+**`hl check` can't compare `uid` with the fleet's.** With another one, the agent gets no token when `agentIdentities` is on, and the user with that ID could get the agent's identity.
 
 #### Names in SPIFFE IDs
 

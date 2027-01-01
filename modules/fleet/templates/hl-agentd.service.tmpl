@@ -18,7 +18,7 @@ Environment=SPIFFE_ENDPOINT_SOCKET=unix:///run/spire/agent/public/api.sock
 Environment=SPIFFE_ID_PATH={{.SPIFFEIDPath}}
 {{- end}}
 {{- if .AgentIdentities}}
-Environment=SPIRE_ADMIN_SOCKET=unix:///run/spire/admin/api.sock
+Environment=AGENT_IDENTITIES=true
 {{- end}}
 ExecStart={{.AgentdPath}}
 ExecReload=/bin/kill -HUP $MAINPID

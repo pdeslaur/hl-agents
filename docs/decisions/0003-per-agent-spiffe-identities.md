@@ -144,7 +144,7 @@ A fleet that already gets its agents' identities through the admin socket keeps 
 
 A module exports its agents' identities, each with the unit that may get it. `hl` renders an entry for each, from both the fleet and the lab's `workloads`. The SPIRE agent's config doesn't change.
 
-**This isn't built yet.** `hl` and `hl-agentd` still use [the admin socket](#spires-admin-socket). [#534](https://github.com/pdeslaur/hl-agents/issues/534) lists the steps to replace it.
+**This is built.** Both modules export the identities with the fleet user's unit, and `hl-agentd` asks for each one by name. [The admin socket](#spires-admin-socket) is no longer used.
 
 One thing is open: **a lifetime per entry,** which delivery to a microVM needs.
 

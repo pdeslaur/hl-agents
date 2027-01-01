@@ -525,13 +525,9 @@ type Fleet struct {
 	TranscriptRetentionDays int `json:"transcriptRetentionDays"`
 }
 
-// Needs asks for the host's SPIRE agent when SPIFFE is enabled, and for its admin socket when AgentIdentities is.
+// Needs asks for the host's SPIRE agent when SPIFFE is enabled.
 func (f *Fleet) Needs() modules.Needs {
-	n := modules.Needs{SPIFFE: f.SPIFFE}
-	if f.AgentIdentities {
-		n.SPIFFEDelegates = []modules.SPIFFEDelegate{{Workload: f.User, GID: f.UID}}
-	}
-	return n
+	return modules.Needs{SPIFFE: f.SPIFFE}
 }
 
 // Config is the policy in <home>/config/fleet.json, which hl-agentd and hl-agents-proxy read.
