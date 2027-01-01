@@ -230,6 +230,7 @@ func (f *Fleet) addServiceFiles(h modules.Host, b *modules.Builder) error {
 		Tailscale         bool
 		TailscaleHostname string
 		SPIFFE            bool
+		SPIFFEIDPath      string
 		AgentIdentities   bool
 	}{
 		RexPath:           rexPath,
@@ -244,6 +245,7 @@ func (f *Fleet) addServiceFiles(h modules.Host, b *modules.Builder) error {
 		Tailscale:         f.Tailscale,
 		TailscaleHostname: tsHost,
 		SPIFFE:            f.SPIFFE,
+		SPIFFEIDPath:      path.Join("/host", h.Name, f.User),
 		AgentIdentities:   f.AgentIdentities,
 	}
 

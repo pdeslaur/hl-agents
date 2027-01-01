@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
+	"github.com/spiffe/go-spiffe/v2/svid/jwtsvid"
 	"github.com/spiffe/spire-api-sdk/proto/spire/api/types"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -181,6 +184,75 @@ func TestSPIREMinterNeverFallsBack(t *testing.T) {
 			}
 			if got := sent(); got != "" {
 				t.Errorf("octo-sts got the JWT-SVID %q, want no request", got)
+			}
+		})
+	}
+}
+
+// fakeWorkloadAPI answers every request with the JWT-SVIDs of ids, in order, or refuses it when there are none, as SPIRE does.
+type fakeWorkloadAPI struct {
+	workload.UnimplementedSpiffeWorkloadAPIServer
+	ids []string
+}
+
+func (f *fakeWorkloadAPI) FetchJWTSVID(_ context.Context, req *workload.JWTSVIDRequest) (*workload.JWTSVIDResponse, error) {
+	if len(f.ids) == 0 {
+		return nil, status.Error(codes.PermissionDenied, "no identity issued")
+	}
+	resp := &workload.JWTSVIDResponse{}
+	for _, id := range f.ids {
+		resp.Svids = append(resp.Svids, &workload.JWTSVID{SpiffeId: id, Svid: testSVID(id, req.GetAudience()[0]).Token})
+	}
+	return resp, nil
+}
+
+func TestSPIREMinterOwnIdentity(t *testing.T) {
+	const (
+		path   = "/host/srv01/agents"
+		own    = "spiffe://lab.example.com" + path
+		claude = "spiffe://lab.example.com/agent/claude"
+		codex  = "spiffe://lab.example.com/agent/codex"
+	)
+	for _, tc := range []struct {
+		name    string
+		path    string
+		ids     []string
+		wantErr string
+	}{
+		{name: "only", path: path, ids: []string{own}},
+		{name: "first", path: path, ids: []string{own, claude, codex}},
+		{name: "last", path: path, ids: []string{claude, codex, own}},
+		{name: "missing", path: path, ids: []string{claude, "spiffe://lab.example.com/host/srv02/agents"}, wantErr: own},
+		{name: "no identities", path: path, wantErr: "spiffe://<trust domain>" + path},
+		{name: "path not set", ids: []string{own}, wantErr: "SPIFFE ID path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			minter, sent := stsMinter(nil, "")
+			minter.FetchJWT = nil
+			minter.IDPath = tc.path
+			minter.Socket = serveSocket(t, func(srv *grpc.Server) {
+				workload.RegisterSpiffeWorkloadAPIServer(srv, &fakeWorkloadAPI{ids: tc.ids})
+			})
+
+			_, err := minter.Token(t.Context(), TokenRequest{Repo: "example/app", Identity: "agents"})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("Token() error = %v, want it to contain %q", err, tc.wantErr)
+				}
+				if got := sent(); got != "" {
+					t.Errorf("octo-sts got the JWT-SVID %q, want no request", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Token() error = %v", err)
+			}
+			svid, err := jwtsvid.ParseInsecure(sent(), []string{DefaultAudience})
+			if err != nil {
+				t.Fatalf("octo-sts got an invalid JWT-SVID: %v", err)
+			}
+			if got := svid.ID.String(); got != own {
+				t.Errorf("octo-sts got the JWT-SVID of %s, want %s", got, own)
 			}
 		})
 	}
