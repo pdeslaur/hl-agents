@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/pdeslaur/hl-agents/compare/v0.9.1...v0.10.0) (2027-01-01)
+
+
+### Features
+
+* **fleet:** get agents' identities from the normal SPIRE socket ([#541](https://github.com/pdeslaur/hl-agents/issues/541)) ([25f8da7](https://github.com/pdeslaur/hl-agents/commit/25f8da7984e85c06be3c7e7d0e89c6f03f76d92b)), refs [#537](https://github.com/pdeslaur/hl-agents/issues/537)
+
 ## [0.9.1](https://github.com/pdeslaur/hl-agents/compare/v0.9.0...v0.9.1) (2027-01-01)
 
 
