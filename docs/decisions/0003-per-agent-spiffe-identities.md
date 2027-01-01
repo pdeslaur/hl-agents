@@ -1,4 +1,4 @@
-# ADR-003: Give Each Agent Its Own SPIFFE ID, through SPIRE's DelegatedIdentity API
+# ADR-003: Give Each Agent Its Own SPIFFE ID, through SPIRE's Workload API
 
 ## Status
 
@@ -18,13 +18,13 @@ With `spiffe: true` on the fleet, SPIRE knows one workload: the fleet's user, as
 
 ## Decision
 
-Each configured agent gets the SPIFFE ID `spiffe://<trust domain>/agent/<name>`, from a static entry in the SPIRE server. `hl-agentd` gets the agents' SVIDs from the host's SPIRE agent, through the [DelegatedIdentity API](https://github.com/spiffe/spire/blob/main/doc/spire_agent.md#delegated-identity-api). The fleet turns this on with an option that's off by default.
+Each configured agent gets the SPIFFE ID `spiffe://<trust domain>/agent/<name>`, from a static entry in the SPIRE server. Each entry selects the fleet user's systemd unit, as the fleet's own entry does. `hl-agentd` gets the agents' SVIDs from the host's SPIRE agent, through the same Workload API socket as its own, and asks for each one by its SPIFFE ID. The fleet turns this on with an option that's off by default.
 
 ```mermaid
 flowchart LR
     S[SPIRE server] -->|one static entry per agent| A[SPIRE agent on the host]
-    A -->|"admin socket: SVID of agent claude"| D[hl-agentd]
-    A -->|"Workload API: hl-agentd's own SVID"| D
+    A -->|"Workload API: SVID of /agent/claude, by name"| D[hl-agentd]
+    A -->|"Workload API: hl-agentd's own SVID, by name"| D
     D -->|JWT-SVID of agent claude| O1["octo-sts: policy for stsIdentity"]
     D -->|hl-agentd's own JWT-SVID| O2["octo-sts: policies for host-only identities"]
     D -.->|"later: X.509-SVID of agent claude only"| V[microVM of agent claude]
@@ -38,43 +38,29 @@ flowchart LR
 |---|---|
 | SPIFFE ID | `spiffe://<trust domain>/agent/claude` |
 | Parent | The SPIRE agent of `srv01`. Only that host can get the SVID. |
-| Selector | `hl-agents:agent:claude`, and no other |
-| Admin, downstream | Not set. The API doesn't return the SVIDs of such entries. |
+| Selector | `systemd:id:user@<uid>.service`, the unit of the fleet's user |
+| Admin, downstream | Not set |
 
 - **Entries follow the config, not runs.** A run adds nothing to the SPIRE server, so a microVM that disappears leaves nothing behind.
-- **The selector's type, `hl-agents`, belongs to no SPIRE attestor.** No process can therefore get an agent's SVID from the public Workload API socket. With a selector such as `unix:uid:3000`, every process of that user could.
-- **`hl-agentd` sends that one selector.** SPIRE returns the SVID of every entry whose selectors are all in the request, so extra selectors could match other entries.
+- **Every process of the fleet's user can get every agent's SVID.** SPIRE sees the same unit for all of them. [Security Boundaries](#security-boundaries) says why we accept that.
 - **The name must be valid in a SPIFFE ID:** letters, digits, `.`, `_` and `-`, and not `.` or `..`. `hl check` refuses others when the option is on, and always for agents applied on their own.
-- **Agents applied on their own need an entry too.** `hl agent apply` doesn't apply the SPIRE server. The entry has to be there before the agent's first run with the option on. Such an agent can't see the option, so it always gets an entry.
+- **Agents applied on their own need an entry too.** `hl agent apply` doesn't apply the SPIRE server. The entry has to be there before the agent's first run with the option on. Such an agent can't see the fleet's option, so it always gets an entry. It can't see the fleet's `uid` either, which the selector needs, so it has to be told.
 
 **Agents of the same name on two hosts share an ID.** There's one entry per host, both with the same SPIFFE ID, so an agent can move or run on both without a change to its policies. The cost is that either host can act as that agent. Give agents different names when a policy must tell them apart. We don't put the host in the ID, because a policy is about what the agent may do, not where it runs.
 
-### 2. The DelegatedIdentity API
+### 2. The Workload API
 
-- **Who may call:** The SPIRE agent's `authorized_delegates` lists `hl-agentd`'s own ID, `spiffe://<trust domain>/host/<host>/agents`. SPIRE attests the caller, as on the Workload API.
-- **`FetchJWTSVIDs`** gets a JWT-SVID for the agent's selector and one audience, for each token that has to be minted.
-- **`SubscribeToX509SVIDs`** streams the X.509-SVID and its rotations. It's only needed once an agent uses X.509, such as in its microVM. The trust bundle comes from `SubscribeToX509Bundles`.
-- **`hl-agentd` checks what it gets.** It expects exactly one SVID, with the SPIFFE ID of the agent it asked for. Anything else is an error, and it uses none of the SVIDs.
-- **SPIRE 1.15.2 or later.** Older releases also give a delegate the JWT-SVIDs of admin and downstream entries.
-- **It sends selectors, not a PID.** With a PID, SPIRE would attest a process of the fleet's user, and find the same unit for every agent.
+SPIRE gives a process the SVIDs of every entry that matches it. The fleet user's unit matches its own entry and one for each agent on the host, so `hl-agentd` always chooses:
 
-### 3. The Admin Socket
+- **A JWT-SVID is requested by name.** `FetchJWTSVID` takes a `spiffe_id`, and then returns only the SVID of that ID. `hl-agentd` makes one request, with one audience, for each token that has to be minted.
+- **`hl-agentd` chooses its own identity by name too.** Without a `spiffe_id`, SPIRE returns an SVID for every matching entry, and the first one can be an agent's.
+- **It does so before any agent's entry selects its unit.** A host can get its new entries before its new `hl-agentd`, and one that takes the first SVID could then use the wrong identity. This also affects fleets with the option off, because of agents applied on their own.
+- **`hl-agentd` checks what it gets.** It only uses an SVID with the SPIFFE ID that it asked for. Anything else is an error.
+- **X.509-SVIDs can't be requested by name.** `FetchX509SVID` streams those of all matching entries, with their rotations and the trust bundle, and `hl-agentd` picks one by its SPIFFE ID. It's only needed once an agent uses X.509, such as in its microVM.
 
-The API is on the SPIRE agent's admin socket, which is off by default. SPIRE refuses to put it in the folder of the Workload API socket, or below it. It sets the socket's mode to `0770`, so only the owner and group can connect. The SPIRE agent runs as `spire-agent`, and `hl-agentd` as `agents`:
+No container of the fleet mounts the socket, so a microVM can't ask for an SVID.
 
-| Path | Owner | Mode | Created by |
-|---|---|---|---|
-| `/run/spire/admin/` | User `spire-agent`, group of the fleet's user | `2750` | `systemd-tmpfiles`, at each boot |
-| `/run/spire/admin/api.sock` | The same, because of the folder's setgid bit | `0770` | The SPIRE agent, at each start |
-
-- **The setgid bit gives the socket its group.** `agents` then doesn't have to join the group `spire-agent`, which would also open whatever else that group gets.
-- **The folder isn't a `RuntimeDirectory`,** because systemd would give it the group and mode of the public folder. The SPIRE agent's unit has `ProtectSystem=strict`, so it needs the folder in `ReadWritePaths`.
-- **No container mounts it.** Services mount `/run/spire/agent/public`, which doesn't contain it.
-- **The socket has more on it.** A caller that can connect can also read debug information and change the SPIRE agent's log level. SPIRE only checks `authorized_delegates` for the DelegatedIdentity API.
-
-**SELinux doesn't add a barrier here.** On a host that enforces it, `hl` already lets `container_t` write to sockets in `/run` and connect to `unconfined_service_t`, so that containers reach the Workload API. The same rules would allow the admin socket. What keeps containers out is that it isn't mounted, and its folder's mode. `hl-agentd` itself isn't in a container, so we expect it to need no rule.
-
-### 4. Delivery on the Host
+### 3. Delivery on the Host
 
 `hl-agentd` uses the agent's identity only for the token that the agent gets. Everything it does in its own name keeps its own identity:
 
@@ -87,9 +73,9 @@ The API is on the SPIRE agent's admin socket, which is off by default. SPIRE ref
 - **The caller says whose token it wants.** Each request to `Minter` names the agent, or no agent for a host-only identity, and `CachedMinter` only reuses a token for the same agent. Without that, two agents with the same `stsIdentity` would share a token, and the second one's subject would never be checked.
 - **One policy per agent.** Agents that share an `stsIdentity` today need a policy each, or one with a `subject_pattern` that names them all.
 
-**`hl-agentd` never falls back.** If the admin socket is down, the entry is missing or the SVID is for another ID, minting fails, and the run doesn't start. Falling back to the host's identity would hide the error, and only work if the policy still trusted every agent. `FetchJWTSVIDs` answers `PermissionDenied` both when no entry matches and when the caller isn't an authorized delegate, so the error message has to name both causes.
+**`hl-agentd` never falls back.** If the SPIRE agent is down, the entry is missing or the SVID is for another ID, minting fails, and the run doesn't start. Falling back to the host's identity would hide the error, and only work if the policy still trusted every agent. `FetchJWTSVID` answers `PermissionDenied` when no entry has both the ID and the caller's unit, so the error message has to name the entry to check.
 
-### 5. Delivery to the MicroVM
+### 4. Delivery to the MicroVM
 
 This part is optional, and **we leave it for later**: a guest can't reach an internal service today, so it couldn't use an SVID. The two ways to do it:
 
@@ -119,30 +105,28 @@ This part is optional, and **we leave it for later**: a guest can't reach an int
 
 | If this is compromised | The attacker can | The attacker can't |
 |---|---|---|
-| A microVM | Use the GitHub token of its run. With delivery to the microVM, also act as its own agent's SPIFFE ID until the SVID expires. | Reach either SPIRE socket, get the SVID of `hl-agentd` or another agent, or use a host-only policy |
-| `hl-agentd`, or any process of the fleet's user | Act as **every workload registered on the host**, except admin and downstream ones | Act as workloads that are only registered on other hosts |
-| The SPIRE agent, or root on the host | The same, as today | The same |
+| A microVM | Use the GitHub token of its run. With delivery to the microVM, also act as its own agent's SPIFFE ID until the SVID expires. | Reach the SPIRE socket, get the SVID of `hl-agentd` or another agent, or use a host-only policy |
+| `hl-agentd`, or any process of the fleet's user | Act as the fleet's user and as **every agent registered on the host**, and use the policies that trust them, host-only ones included | Act as another service on the host, or as an agent that's only registered on other hosts |
+| The SPIRE agent, or root on the host | Act as every workload registered on the host, as without the option | Act as workloads that are only registered on other hosts |
 
-**This makes `hl-agentd` a more valuable target.** SPIRE trusts the selectors that a delegate sends. `authorized_delegates` limits who may call, not which identities they get. Today, a compromised `hl-agentd` can only act as `agents`. As a delegate, it could also act as each `hl` service on the host, as `spiffe://<trust domain>/svc/<service>`, and as the host's `hlet`, if it has one. That includes what those IDs unlock: other services over mTLS, and the secrets that `hl`'s key broker derives for each service.
+**What this design gives up: any process of the fleet's user can get any agent's identity.** The entries select `user@<uid>.service`, so SPIRE can't tell `hl-agentd` from Rex, or from the process on the host that runs a microVM. Code that escapes a microVM can therefore act as every agent on the host, not only its own.
 
-**It isn't only `hl-agentd`.** The delegate's own entry selects `user@<uid>.service`, so SPIRE can't tell `hl-agentd` from Rex, or from the process on the host that runs a microVM. Code that escapes a microVM would be a delegate as well.
+**Why we accept it:** It adds little. Without the option, the same processes can use the fleet's identity, which every agent's policy trusts, to get every agent's GitHub token. What's added is whatever else trusts an agent's ID, such as an internal service later. The identities of the host's other services stay out of reach, so the option doesn't need a host of its own.
 
-**What the per-agent ID does and doesn't add.** It limits what a policy grants to a compromised microVM, and shows the agent in logs. It doesn't isolate agents from each other on the host: `hl-agentd` can still act as all of them.
+**An agent applied on its own has an entry even with the option off.** Processes of the fleet's user can then get that agent's identity, although `hl-agentd` doesn't use it. A policy that trusts the agent's ID trusts them too.
 
-What reduces the risk:
+**What the per-agent ID does and doesn't add.** It limits what a policy grants to a compromised microVM, and shows the agent in logs. It doesn't isolate agents from each other on the host: `hl-agentd` can still act as all of them. [A user per agent](#a-uid-or-system-unit-per-agent) would be tighter.
 
-- **Turn it on only on a host without sensitive services.** On a host that only runs agents, the delegate gains little: the other agents, which it controls anyway. Never use it on the host of the SPIRE server or of a service whose secrets matter more than the agents.
-- **Off by default.** A fleet that doesn't need separate subjects keeps today's boundary.
-- **Keep the way in narrow:** no mount of the admin folder, and no other member of the fleet user's group.
-- **Later, a small delegate of its own:** see [the alternative](#a-separate-process-as-the-delegate). It wouldn't change any SPIFFE ID or policy.
+What keeps the risk small:
 
-**Why we accept it:** The option is for hosts dedicated to agents, where the added identities are few. The [alternative without a delegate](#a-uid-or-system-unit-per-agent) keeps the boundary tighter, but needs a user or unit for each agent.
+- **Off by default.** A fleet that doesn't need separate subjects uses one identity.
+- **Keep the way in narrow:** no container of the fleet mounts the SPIRE socket.
 
 ## Moving an Existing Fleet
 
 The subject in the policy of each `stsIdentity` changes. For each agent:
 
-1. Apply the entries and the SPIRE agent's new config.
+1. Apply the entries, once the host runs an `hl-agentd` that chooses its own identity by name.
 2. Let the policy trust both subjects:
 
    ```yaml
@@ -154,78 +138,75 @@ The subject in the policy of each `stsIdentity` changes. For each agent:
 
 The policies of host-only identities don't change. octo-sts caches policies for some minutes, so wait between the steps. To go back, repeat step 2 and turn the option off.
 
+A fleet that already gets its agents' identities through the admin socket keeps its policies, because the SPIFFE IDs are the same. Its entries and its `hl-agentd` have to change together: between the two applies, minting fails for its agents.
+
 ## What `hl` Provides
 
-A module exports its agents as delegated identities, and the fleet asks for the admin socket. `hl` does the rest:
+A module exports its agents' identities, each with the unit that may get it. `hl` renders an entry for each, from both the fleet and the lab's `workloads`. The SPIRE agent's config doesn't change.
 
-- **The SPIRE agent's config:** `admin_socket_path` and `authorized_delegates`, only on hosts whose fleet asks for it.
-- **SPIRE's version:** the lab chooses it, and `hl check` refuses one before 1.15.2 when a fleet uses a delegate.
-- **The admin folder:** the `tmpfiles.d` entry, with the group by number, and `ReadWritePaths` in the SPIRE agent's unit.
-- **Entries for agents:** `#Entries` has them from both the fleet and the lab's `workloads`.
+**This isn't built yet.** `hl` and `hl-agentd` still use [the admin socket](#spires-admin-socket). [#534](https://github.com/pdeslaur/hl-agents/issues/534) lists the steps to replace it.
 
-Two things are open:
-
-- **A lifetime per entry,** which delivery to a microVM needs.
-- **The reconciler that applies the entries,** `spire-entries`, has to accept the new selector type. It lives outside this repository, and we didn't check it.
+One thing is open: **a lifetime per entry,** which delivery to a microVM needs.
 
 ## What to Check on a Host
 
 What this record says about SPIRE comes from its documentation and source, and wasn't tried on a host. Check:
 
-- That `hl-agentd` can connect to the admin socket, also after a reboot and a restart of the SPIRE agent, and another user can't
-- That the socket gets the fleet user's group from its folder
-- That SPIRE accepts an entry with the selector `hl-agents:agent:<name>`, and `FetchJWTSVIDs` returns exactly that SVID
-- That a process of the fleet's user doesn't get an agent's SVID from the Workload API
-- On a host that enforces SELinux: the domain of `hl-agentd` (`ps -eZ`), and that it needs no rule
+- That SPIRE accepts several entries with the same unit as selector, and `FetchJWTSVID` with a `spiffe_id` returns exactly that SVID
+- That `hl-agentd` uses its own identity for host-only policies while its unit also matches agents' entries
+- That a process of another user doesn't get an agent's SVID
+- That a policy that trusts only one agent's ID gives a token to that agent, and not to another one
 - Before delivery to the microVM: that a `krun` guest sees renamed files in a mounted folder, and which SELinux label files get that are written after Podman relabeled the folder
 
 ## Alternatives Considered
 
 ### One identity for all agents, as today
-- **Pros:** Nothing to build. A compromised `hl-agentd` can only act as `agents`.
+- **Pros:** Nothing to build, and the fleet's user has only one identity to choose.
 - **Cons:** Trust policies and logs can't tell agents apart, and a microVM can't have an identity.
-- **Kept as the default:** It's the right choice for a host that also runs sensitive services.
+- **Kept as the default:** It's enough for a fleet whose policies don't have to tell agents apart.
+
+### SPIRE's admin socket
+The entries have a selector that no SPIRE attestor produces, `hl-agents:agent:<name>`. `hl-agentd` is an authorized delegate, and gets the agents' SVIDs by that selector from the [DelegatedIdentity API](https://github.com/spiffe/spire/blob/main/doc/spire_agent.md#delegated-identity-api), on the SPIRE agent's admin socket.
+- **Pros:** No process can get an agent's SVID from the Workload API socket. The fleet's user keeps one identity there, so a program can't use the wrong one by mistake.
+- **Cons:** SPIRE trusts the selectors that a delegate sends, so a delegate can act as every workload on the host, except admin and downstream ones. That includes `hl`'s services and the secrets that their IDs unlock. SPIRE attests the delegate by the same unit, so every process of the fleet's user is one. The option would only be safe on a host without sensitive services. It also needs a second socket, with a folder, group and mode of its own, and SPIRE 1.15.2 or later.
+- **Replaced:** We first chose it because an entry for the fleet user's unit lets every process of that user get the agents' SVIDs. But the admin socket gives the same processes those SVIDs and every other service's too. We had missed that a process can ask the Workload API for one of several identities by name, which makes a delegate unnecessary. A small separate delegate that only hands out agents' SVIDs would remove the extra power, but is one more privileged program, and gives `hl-agentd` no less than the Workload API does.
 
 ### A UID or system unit per agent
 SPIRE attests a process per agent itself, such as a small helper in `hl-agent-identity@claude.service`, which hands `hl-agentd` that agent's SVIDs. A systemd *user* unit isn't enough, because SPIRE only sees `user@<uid>.service`.
-- **Pros:** No delegate and no admin socket. A compromised `hl-agentd` could act as its agents, but not as other services.
-- **Cons:** A user or system unit, a socket and its permissions for each agent. `hl agent apply` would have to create them as root, and today it doesn't apply the host. Running each agent's Podman and Rex under its own user would isolate more, but multiplies the images, networks, proxies and sign-ins.
-- **Rejected:** Too many parts per agent for hosts that only run agents. It's the better choice if agents must share a host with sensitive services and still need IDs of their own.
-
-### A separate process as the delegate
-A small service with its own user and unit is the authorized delegate, and only gives `hl-agentd` the SVIDs of configured agents.
-- **Pros:** The same IDs and entries, but a compromised `hl-agentd`, or an escaped microVM, could only act as the agents.
-- **Cons:** One more privileged program, with a socket and an API of its own.
-- **Deferred:** It only changes where `hl-agentd` gets its SVIDs, so it can be added later. Do it before anyone needs the option on a host with other services.
+- **Pros:** SPIRE can tell agents apart on the host. If each agent's Podman and Rex also ran under its own user, code that escapes a microVM could only act as its own agent.
+- **Cons:** A user or system unit, a socket and its permissions for each agent. `hl agent apply` would have to create them as root, and today it doesn't apply the host. A helper alone adds little, because `hl-agentd` still gets every agent's SVIDs, and runs as the same user as the microVMs. Running each agent's Podman and Rex under its own user multiplies the images, networks, proxies and sign-ins.
+- **Rejected:** Too many parts per agent. It's still the tighter choice, for agents that must be isolated from each other on one host.
 
 ### Mounting the Workload API socket in the microVM
 This would bind-mount `/run/spire/agent/public/api.sock` into each `krun` guest.
 - **Pros:** The standard way for a container to get an SVID.
-- **Cons:** A Unix socket and the caller's credentials (`SO_PEERCRED`) don't cross the VM boundary. A bridge on the host would make each guest look like the bridge's own process, so SPIRE couldn't tell microVMs apart. If it did work, SPIRE would see the fleet's user and give the guest `hl-agentd`'s own SVID.
+- **Cons:** A Unix socket and the caller's credentials (`SO_PEERCRED`) don't cross the VM boundary. A bridge on the host would make each guest look like the bridge's own process, so SPIRE couldn't tell microVMs apart. If it did work, SPIRE would see the fleet's user and give the guest the SVIDs of `hl-agentd` and every agent.
 - **Rejected:** It can't work without a bridge, and isn't safe with one.
 
 ### A SPIRE agent in each microVM
 Each guest would join with a one-time join token.
-- **Pros:** The guest gets a full Workload API, and no delegate is needed.
-- **Cons:** Each run starts more slowly. `hl-agentd` needs access to the SPIRE server's API to create tokens and entries, which is more power than a delegate has. Each run leaves a node to clean up, and the guest has to reach the SPIRE server.
+- **Pros:** The guest gets a full Workload API, with only its own agent's identity.
+- **Cons:** Each run starts more slowly. `hl-agentd` needs access to the SPIRE server's API to create tokens and entries, which is more power than the identities of one host's agents. Each run leaves a node to clean up, and the guest has to reach the SPIRE server.
 - **Rejected:** It moves the trust from one host to the whole trust domain.
 
 ### SPIFFE's Broker API
 The SPIRE agent also has the newer [SPIFFE Broker API](https://github.com/spiffe/spire/blob/main/doc/spire_agent.md#spiffe-broker-api), where its own attestors, not the caller, find the selectors.
-- **Pros:** The caller can't make up selectors.
+- **Pros:** Unlike with the admin socket, the caller can't make up selectors.
 - **Cons:** It's experimental. It takes a PID or a Kubernetes object, and the PID of any process of the fleet's user gives the same unit.
-- **Rejected:** It can't tell our agents apart.
+- **Rejected:** It can't tell our agents apart any better than the Workload API, which is stable and already in use.
 
 ## Consequences
 
 ### Positive
 - **A policy can trust one agent,** and logs of SPIRE and octo-sts show which one asked.
 - **No state per run in SPIRE:** entries change only with the config.
+- **No new access to the host's other services:** the option works on any host that runs agents.
 - **Ready for microVMs:** the same ID works for mTLS once egress allows it.
 
 ### Negative / Trade-offs
-- **A compromised `hl-agentd` gains every identity on its host.** Hosts that use the option should only run agents.
+- **Any process of the fleet's user can get any agent's identity,** and for agents applied on their own, even with the option off.
+- **Every program of the fleet's user that uses SPIRE has to choose its identity.** One that takes the first SVID can act as the wrong one.
 - **More policies to maintain:** at least one subject per agent, and a careful move for existing fleets.
-- **One more way for a run to fail:** a missing entry or a closed admin socket stops the agents with an `stsIdentity`.
-- **It depends on `hl`:** both repositories have to agree on the ID and the selector.
+- **One more way for a run to fail:** a missing entry stops the agents with an `stsIdentity`.
+- **It depends on `hl`:** both repositories have to agree on the ID and the unit.
 - **Two hosts with an agent of the same name share its identity.**
